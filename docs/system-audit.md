@@ -6,7 +6,7 @@
 | --- | --- |
 | Collection | The collector ran successfully on the target MacBook under the active desktop account. Keep the device report and its preference values outside this public repository. |
 | Initial target | Use Apple silicon (`arm64`) and macOS 27.2 as the provisional deployment floor. Run the first interactive tests on the exact audited build and the built-in display. |
-| Development tools | The selected Command Line Tools contain Swift and the macOS SDK, which can build and test the Swift package core. Use full Xcode or an Xcode-equipped runner for the app and widget targets. [Apple Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) |
+| Development tools | The selected Command Line Tools contain Swift and the macOS SDK. The SwiftPM packaging script compiles the app and widget with that toolchain, and the test script runs the core and integration fixtures. [Apple Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) |
 | System changes | The collector reads system information and prints to standard output. This phase made no system settings changes. |
 
 ## Collect the MacBook baseline

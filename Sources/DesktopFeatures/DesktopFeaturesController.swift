@@ -1,0 +1,448 @@
+import AppKit
+import Combine
+import ImageIO
+import SwiftUI
+import UniformTypeIdentifiers
+
+public enum MascotCorner: String, CaseIterable, Codable, Identifiable {
+    case bottomRight, bottomLeft, topRight, topLeft
+
+    public var id: Self { self }
+
+    public var label: String {
+        switch self {
+        case .bottomRight: "Bottom right"
+        case .bottomLeft: "Bottom left"
+        case .topRight: "Top right"
+        case .topLeft: "Top left"
+        }
+    }
+}
+
+struct LauncherEntry: Codable, Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let path: String
+    let bundleID: String
+    let bookmark: Data
+    var favorite = false
+    var icon: Data?
+
+    func applicationURL() -> URL? {
+        var stale = false
+        let resolved = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [.withoutMounting, .withoutUI],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        )
+        let original = URL(fileURLWithPath: path, isDirectory: true)
+        return [resolved, original].compactMap { $0 }.first { Self.applicationIdentifier($0) == bundleID }
+    }
+
+    func referencesApplication(at url: URL) -> Bool {
+        guard let saved = applicationURL() else { return false }
+        if saved.path == url.path { return true }
+        guard let savedIdentity = Self.fileIdentity(saved), let newIdentity = Self.fileIdentity(url) else { return false }
+        return savedIdentity == newIdentity
+    }
+
+    static func fileIdentity(_ url: URL) -> AnyHashable? {
+        (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? AnyHashable
+    }
+
+    static func applicationIdentifier(_ url: URL) -> String? {
+        guard url.isFileURL, url.pathExtension.lowercased() == "app", let bundle = Bundle(url: url),
+              bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "APPL"
+        else { return nil }
+        return bundle.bundleIdentifier
+    }
+}
+
+struct DesktopFeaturesPalette: Equatable {
+    var accent: NSColor
+    var surface: NSColor
+    var foreground: NSColor
+    var dark: Bool
+    var accentInk: NSColor? = nil
+
+    static func standard(dark: Bool) -> Self {
+        .init(
+            accent: NSColor(srgbRed: 192 / 255, green: 57 / 255, blue: 43 / 255, alpha: 1),
+            surface: dark ? NSColor(srgbRed: 35 / 255, green: 34 / 255, blue: 32 / 255, alpha: 1) : .white,
+            foreground: dark ? NSColor(srgbRed: 240 / 255, green: 238 / 255, blue: 232 / 255, alpha: 1)
+                : NSColor(srgbRed: 28 / 255, green: 27 / 255, blue: 25 / 255, alpha: 1),
+            dark: dark
+        )
+    }
+
+    var outline: Color {
+        dark ? Color(nsColor: foreground).opacity(0.26)
+            : Color(red: 34 / 255, green: 48 / 255, blue: 74 / 255)
+    }
+
+    var fieldOutline: Color { dark ? Color(nsColor: foreground).opacity(0.40) : outline }
+
+    var shadow: Color {
+        dark ? .black.opacity(0.42) : outline.opacity(0.14)
+    }
+
+    var focus: Color {
+        if let accentInk { return Color(nsColor: accentInk) }
+        return dark ? Color(red: 228 / 255, green: 121 / 255, blue: 108 / 255) : Color(nsColor: accent)
+    }
+}
+
+@MainActor
+public final class DesktopFeaturesController: NSObject, ObservableObject {
+    private struct Preferences: Codable, Equatable {
+        var menuBarVisible = false
+        var mascotVisible = false
+        var mascotCorner: MascotCorner = .bottomRight
+        var applications: [LauncherEntry] = []
+    }
+
+    private struct Settings: Codable {
+        var version = 1
+        var original = Preferences()
+        var current = Preferences()
+    }
+
+    private enum FeatureError: LocalizedError {
+        case invalidStorage, appLimit, invalidApplication, invalidIcon, missingMascot, unavailableApplication, demo
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidStorage: "The launcher and companion preferences could not be read. Keep the existing file for recovery."
+            case .appLimit: "The launcher can hold up to 64 applications."
+            case .invalidApplication: "Choose an installed macOS application."
+            case .invalidIcon: "Choose a readable image no larger than 10 MB."
+            case .missingMascot: "The Baby A-Worthling artwork is unavailable in this build."
+            case .unavailableApplication: "The application moved or is no longer installed. Add it from its current location."
+            case .demo: "Application launches are disabled in preview mode."
+            }
+        }
+    }
+
+    private let storageURL: URL?
+    private let demoMode: Bool
+    private var storageBlocked = false
+    private let mascot: MascotPresentation
+    private var statusItem: NSStatusItem?
+    private var statusPopover: NSPopover?
+    private var launcherWindow: NSPanel?
+    private var iconCache: [UUID: NSImage] = [:]
+    private var themeIconURL: URL?
+    @Published private var settings = Settings()
+    @Published private(set) var palette: DesktopFeaturesPalette?
+    @Published private(set) var themeIcon: Data?
+    @Published public private(set) var lastError: String?
+    public var onOpenManager: (() -> Void)?
+
+    public var menuBarVisible: Bool { settings.current.menuBarVisible }
+    public var mascotVisible: Bool { settings.current.mascotVisible }
+    public var mascotCorner: MascotCorner { settings.current.mascotCorner }
+    public var mascotAvailable: Bool { mascot.isAvailable }
+    public var hasChangesToRestore: Bool { settings.current != settings.original }
+    var applications: [LauncherEntry] { settings.current.applications }
+
+    public init(storageURL: URL? = nil, spriteURL: URL? = nil, demoMode: Bool = false) {
+        self.demoMode = demoMode
+        self.storageURL = storageURL ?? (demoMode ? nil : URL.applicationSupportDirectory
+            .appending(path: "A-Worthy Desktop", directoryHint: .isDirectory)
+            .appending(path: "desktop-features.json"))
+        mascot = MascotPresentation(spriteURL: spriteURL)
+        super.init()
+        if let url = self.storageURL, FileManager.default.fileExists(atPath: url.path) {
+            do {
+                let stored = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: url))
+                guard stored.version == 1 else { throw FeatureError.invalidStorage }
+                settings = stored
+            } catch {
+                storageBlocked = true
+                lastError = FeatureError.invalidStorage.localizedDescription
+            }
+        }
+        synchronizePresentations()
+    }
+
+    public func setPalette(accent: NSColor, surface: NSColor, foreground: NSColor, dark: Bool, accentInk: NSColor? = nil) {
+        let next = DesktopFeaturesPalette(
+            accent: accent, surface: surface, foreground: foreground, dark: dark, accentInk: accentInk
+        )
+        if palette != next { palette = next }
+    }
+
+    public func setThemeIcon(_ url: URL?) {
+        guard themeIconURL != url else { return }
+        themeIconURL = url
+        themeIcon = url.flatMap { try? Self.readIcon($0) }
+    }
+
+    public func setMenuBarVisible(_ visible: Bool) {
+        modify { $0.menuBarVisible = visible }
+    }
+
+    public func setMascotVisible(_ visible: Bool) {
+        guard !visible || mascotAvailable else {
+            lastError = FeatureError.missingMascot.localizedDescription
+            return
+        }
+        modify { $0.mascotVisible = visible }
+    }
+
+    public func setMascotCorner(_ corner: MascotCorner) {
+        modify { $0.mascotCorner = corner }
+    }
+
+    public func playMascotAnimation() {
+        guard !demoMode, mascotVisible else { return }
+        mascot.playBurst()
+    }
+
+    public func pauseMascotAnimation() {
+        mascot.stopBurst()
+    }
+
+    public func restoreOriginals() throws {
+        lastError = nil
+        do {
+            var next = settings
+            next.current = next.original
+            try save(next)
+            statusPopover?.performClose(nil)
+            launcherWindow?.orderOut(nil)
+        } catch {
+            lastError = error.localizedDescription
+            throw error
+        }
+    }
+
+    public func showLauncher() {
+        guard !demoMode else { return }
+        if launcherWindow == nil {
+            let window = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 570, height: 505),
+                styleMask: [.titled, .closable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "A-Worthy Launcher"
+            window.contentMinSize = NSSize(width: 370, height: 385)
+            window.hidesOnDeactivate = false
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: DesktopLauncherView(controller: self))
+            window.center()
+            launcherWindow = window
+        }
+        statusPopover?.performClose(nil)
+        NSApp.activate()
+        launcherWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func chooseApplications() {
+        guard !demoMode else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.prompt = "Add"
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            self?.perform { try self?.addApplications(panel.urls) }
+        }
+    }
+
+    public func addApplications(_ urls: [URL]) throws {
+        lastError = nil
+        var next = settings
+        for item in urls {
+            let url = item.resolvingSymlinksInPath().standardizedFileURL
+            guard let bundleID = LauncherEntry.applicationIdentifier(url) else { throw FeatureError.invalidApplication }
+            guard !next.current.applications.contains(where: { $0.referencesApplication(at: url) }) else { continue }
+            guard next.current.applications.count < 64 else { throw FeatureError.appLimit }
+            let name = (Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                ?? url.deletingPathExtension().lastPathComponent
+            let bookmark = try url.bookmarkData(options: [.minimalBookmark])
+            next.current.applications.append(
+                .init(id: UUID(), name: name, path: url.path, bundleID: bundleID, bookmark: bookmark)
+            )
+        }
+        try save(next)
+    }
+
+    func toggleFavorite(_ entry: LauncherEntry) {
+        modify { preferences in
+            guard let index = preferences.applications.firstIndex(where: { $0.id == entry.id }) else { return }
+            preferences.applications[index].favorite.toggle()
+        }
+    }
+
+    func remove(_ entry: LauncherEntry) {
+        modify { $0.applications.removeAll { $0.id == entry.id } }
+    }
+
+    func clearIcon(for entry: LauncherEntry) {
+        setIcon(nil, for: entry)
+    }
+
+    func useThemeIcon(for entry: LauncherEntry) {
+        if let themeIcon { setIcon(themeIcon, for: entry) }
+    }
+
+    func chooseIcon(for entry: LauncherEntry) {
+        guard !demoMode else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.canChooseDirectories = false
+        panel.prompt = "Use Icon"
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            self?.perform {
+                self?.setIcon(try Self.readIcon(url), for: entry)
+            }
+        }
+    }
+
+    func icon(for entry: LauncherEntry) -> NSImage {
+        if let cached = iconCache[entry.id] { return cached }
+        let image: NSImage
+        if let data = entry.icon, let custom = NSImage(data: data) {
+            image = custom
+        } else if let app = entry.applicationURL() {
+            image = NSWorkspace.shared.icon(forFile: app.path)
+        } else {
+            image = NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()
+        }
+        iconCache[entry.id] = image
+        return image
+    }
+
+    func launch(_ entry: LauncherEntry) {
+        perform {
+            guard !demoMode else { throw FeatureError.demo }
+            guard let url = entry.applicationURL() else { throw FeatureError.unavailableApplication }
+            NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] _, error in
+                Task { @MainActor in
+                    if let error {
+                        self?.lastError = error.localizedDescription
+                    } else {
+                        self?.launcherWindow?.orderOut(nil)
+                    }
+                }
+            }
+        }
+    }
+
+    func clearError() {
+        lastError = nil
+    }
+
+    private func setIcon(_ icon: Data?, for entry: LauncherEntry) {
+        modify { preferences in
+            guard let index = preferences.applications.firstIndex(where: { $0.id == entry.id }) else { return }
+            preferences.applications[index].icon = icon
+        }
+    }
+
+    private static func readIcon(_ url: URL) throws -> Data {
+        guard url.isFileURL else { throw FeatureError.invalidIcon }
+        let properties = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard properties.isRegularFile == true, let bytes = properties.fileSize, bytes <= 10_000_000,
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 256,
+              ] as CFDictionary),
+              let data = NSBitmapImageRep(cgImage: thumbnail).representation(using: .png, properties: [:])
+        else { throw FeatureError.invalidIcon }
+        return data
+    }
+
+    private func modify(_ update: (inout Preferences) -> Void) {
+        perform {
+            var next = settings
+            update(&next.current)
+            try save(next)
+        }
+    }
+
+    private func perform(_ operation: () throws -> Void) {
+        lastError = nil
+        do {
+            try operation()
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    private func save(_ next: Settings) throws {
+        guard !storageBlocked else { throw FeatureError.invalidStorage }
+        guard next.current != settings.current else { return }
+        if let storageURL {
+            let parent = storageURL.deletingLastPathComponent()
+            if !FileManager.default.fileExists(atPath: parent.path) {
+                try FileManager.default.createDirectory(
+                    at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+                )
+            }
+            try JSONEncoder().encode(next).write(to: storageURL, options: .atomic)
+        }
+        if next.current.applications != settings.current.applications {
+            iconCache.removeAll()
+        }
+        settings = next
+        lastError = nil
+        synchronizePresentations()
+    }
+
+    private func synchronizePresentations() {
+        guard !demoMode else { return }
+        if menuBarVisible {
+            installStatusItem()
+        } else if let statusItem {
+            statusPopover?.performClose(nil)
+            statusPopover = nil
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+        if mascotVisible {
+            mascot.show(corner: mascotCorner)
+        } else {
+            mascot.hide()
+        }
+    }
+
+    private func installStatusItem() {
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "A-Worthy Desktop")
+        image?.isTemplate = true
+        item.button?.image = image
+        item.button?.target = self
+        item.button?.action = #selector(togglePopover)
+        item.button?.toolTip = "A-Worthy Desktop"
+        statusItem = item
+    }
+
+    @objc private func togglePopover() {
+        guard let button = statusItem?.button else { return }
+        if let statusPopover, statusPopover.isShown {
+            statusPopover.performClose(nil)
+            return
+        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: StatusPanel(
+            controller: self,
+            openManager: { [weak self] in
+                self?.statusPopover?.performClose(nil)
+                self?.onOpenManager?()
+            }
+        ))
+        statusPopover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+}

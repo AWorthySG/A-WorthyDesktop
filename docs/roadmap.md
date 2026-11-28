@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Phase 0 establishes the completed MacBook audit, architecture proposal and initial test matrix. Phase 1 starts with the Swift package and a read-only native preview. The current Command Line Tools can build and test the package. Use full Xcode or an Xcode-equipped runner for the app and extension targets. [System audit](system-audit.md)
+The local review build implements the five phases below. It includes the native app, widget extension, assets produced from the local brand archive, and the per-target backup and restore flow. Interactive checks involving the live desktop or widget gallery remain approval steps. [System audit](system-audit.md)
 
 | Phase | Deliverables | Exit criteria |
 | --- | --- | --- |

@@ -1,0 +1,402 @@
+import AppKit
+import DesktopCore
+import DesktopFeatures
+import DesktopIntegrations
+import DesktopPresentation
+import SwiftUI
+import WidgetKit
+
+struct DesktopPreferences: Codable {
+    var appearance: AppearanceChoice = .system
+    var importedTheme: UUID?
+}
+
+@MainActor
+private final class PreferenceAdapter: SurfaceAdapter {
+    private let url: URL
+
+    init(url: URL) { self.url = url }
+
+    func capture(_ target: DesktopTarget) throws -> Data? {
+        do { return try Data(contentsOf: url) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    func validate(_ state: Data?, for target: DesktopTarget) throws {
+        if let state { _ = try JSONDecoder().decode(DesktopPreferences.self, from: state) }
+    }
+
+    func write(_ state: Data?, to target: DesktopTarget) throws {
+        if let state { try state.write(to: url, options: .atomic) }
+        else if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+}
+
+struct SavedTheme: Identifiable {
+    let id: UUID
+    let name: String
+}
+
+struct ManagedPreview: Identifiable {
+    let id = UUID()
+    let change: DesktopChange
+    let snapshot: [DesktopPlannedChange]
+    let title: String
+    let detail: String
+}
+
+enum DesktopPage: String, CaseIterable, Identifiable {
+    case themes = "Themes"
+    case surfaces = "Desktop surfaces"
+    case launcher = "Launcher"
+    case companion = "Companion"
+    case recovery = "Restore"
+
+    var id: Self { self }
+
+    var symbol: String {
+        switch self {
+        case .themes: "paintpalette"
+        case .surfaces: "macwindow"
+        case .launcher: "square.grid.2x2"
+        case .companion: "sparkles"
+        case .recovery: "arrow.counterclockwise"
+        }
+    }
+}
+
+@MainActor
+final class DesktopModel: ObservableObject {
+    @Published var page: DesktopPage = .themes
+    @Published var appearance: AppearanceChoice = .system
+    @Published private(set) var pack = BuiltInTheme.pack
+    @Published private(set) var packDirectory: URL?
+    @Published private(set) var savedThemes = [SavedTheme]()
+    @Published private(set) var selectedThemeID: UUID?
+    @Published private(set) var status: String?
+    @Published private(set) var issues = [DesktopIssue]()
+    @Published private(set) var guidedRecords = [GuidedSettingRecord]()
+    @Published private(set) var outstanding = [DesktopTarget]()
+    @Published private(set) var pendingRecovery = [DesktopTarget]()
+    @Published var selectedFolder: URL?
+    @Published var preview: ManagedPreview?
+    @Published var desktopActionsUnlocked = false
+    @Published var oneSpaceConfirmed = false
+
+    let features: DesktopFeaturesController
+    let bundledDirectory: URL?
+    let isDemo: Bool
+    private let root: URL
+    private let wallpaper: WallpaperAdapter
+    private let folderIcon = FolderIconAdapter()
+    private let guided: GuidedSettingsStore
+    private let preferences: PreferenceAdapter
+    private var transactions: DesktopTransactionStore?
+    private let settingsTarget = DesktopTarget(kind: "appearance", identifier: "theme")
+    private var saved = DesktopPreferences()
+
+    init(root: URL, bundledDirectory: URL?, demo: Bool) {
+        self.root = root
+        self.bundledDirectory = bundledDirectory
+        self.isDemo = demo
+        wallpaper = WallpaperAdapter(mediaDirectory: root.appendingPathComponent("Wallpapers"))
+        guided = GuidedSettingsStore(directory: root.appendingPathComponent("Guided"))
+        preferences = PreferenceAdapter(url: root.appendingPathComponent("appearance.json"))
+        let sprite = bundledDirectory?.appendingPathComponent("assets/baby.png")
+        features = DesktopFeaturesController(
+            storageURL: root.appendingPathComponent("features.json"),
+            spriteURL: sprite,
+            demoMode: demo
+        )
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            transactions = try DesktopTransactionStore(
+                directory: root.appendingPathComponent("Transactions"),
+                adapters: ["appearance": preferences, WallpaperAdapter.kind: wallpaper, FolderIconAdapter.kind: folderIcon]
+            )
+            try reloadPreferences()
+            refreshThemeLibrary()
+            refreshRecords()
+        } catch {
+            status = error.localizedDescription
+        }
+        features.onOpenManager = { [weak self] in
+            self?.page = .themes
+            NSApp.activate()
+            NSApp.windows.first { $0.identifier?.rawValue == "main" || $0.title == "A-Worthy Desktop" }?
+                .makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func clearStatus() { status = nil }
+
+    func style(for scheme: ColorScheme) -> ThemeStyle {
+        let mode = appearance.resolve(scheme)
+        return ThemeStyle(palette: pack.palette(for: mode), appearance: mode)
+    }
+
+    func refreshFeaturePalette(_ scheme: ColorScheme) {
+        let style = style(for: scheme)
+        features.setPalette(accent: style.appKitColor("accent"), surface: style.appKitColor("bg-card"),
+                            foreground: style.appKitColor("text"), dark: style.appearance == .dark,
+                            accentInk: style.appKitColor("accent-ink"))
+        features.setThemeIcon(resource("launcher-icon") ?? resource("brand-mark"))
+    }
+
+    func resource(_ name: String) -> URL? {
+        guard let packDirectory else { return nil }
+        return try? pack.assetURL(name, in: packDirectory)
+    }
+
+    func setAppearance(_ choice: AppearanceChoice) {
+        var updated = saved
+        updated.appearance = choice
+        perform { try savePreferences(updated) }
+    }
+
+    func useTheme(_ id: UUID?) {
+        var updated = saved
+        updated.importedTheme = id
+        perform { try savePreferences(updated) }
+    }
+
+    func importTheme() {
+        guard let source = chooseDirectory(prompt: "Import", message: "Choose a folder containing a theme.json manifest.") else {
+            return
+        }
+        perform {
+            let candidate = try ThemePack.load(from: source)
+            defer { refreshThemeLibrary() }
+            let id = UUID()
+            let destination = importedDirectory(for: id)
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            var canRemoveStaging = true
+            do {
+                try JSONEncoder().encode(candidate).write(to: destination.appendingPathComponent("theme.json"),
+                                                           options: .atomic)
+                for (key, relativePath) in candidate.assets {
+                    guard let asset = try candidate.assetURL(key, in: source) else { continue }
+                    let output = destination.appendingPathComponent(relativePath)
+                    try FileManager.default.createDirectory(at: output.deletingLastPathComponent(),
+                                                            withIntermediateDirectories: true)
+                    if !FileManager.default.fileExists(atPath: output.path) {
+                        try FileManager.default.copyItem(at: asset, to: output)
+                    }
+                }
+                _ = try ThemePack.load(from: destination)
+                var updated = saved
+                updated.importedTheme = id
+                canRemoveStaging = false
+                try savePreferences(updated)
+            } catch {
+                // A persisted transaction may reference the pack after the apply begins.
+                if canRemoveStaging {
+                    try? FileManager.default.removeItem(at: destination)
+                }
+                throw error
+            }
+        }
+    }
+
+    func chooseFolder() {
+        selectedFolder = chooseDirectory(prompt: "Choose Folder", message: "Choose a writable local folder with its default icon.")
+    }
+
+    func previewWallpaper(_ scheme: ColorScheme) {
+        perform {
+            guard desktopActionsUnlocked, oneSpaceConfirmed, !isDemo else { throw ModelError.desktopConfirmation }
+            try wallpaper.confirmSingleDesktopSpace()
+            let mode = appearance.resolve(scheme)
+            guard let image = resource("wallpaper-" + mode.rawValue) else { throw ModelError.missingAsset }
+            let change = try wallpaper.makeChange(imageAt: image)
+            try review(change, title: "Apply wallpaper?",
+                       detail: "Apply the " + mode.rawValue + " wallpaper to the active desktop. The current static wallpaper is backed up before any change.")
+        }
+    }
+
+    func previewFolder(_ scheme: ColorScheme) {
+        perform {
+            guard desktopActionsUnlocked, !isDemo else { throw ModelError.desktopConfirmation }
+            guard let selectedFolder else { throw ModelError.missingFolder }
+            let mode = appearance.resolve(scheme)
+            guard let image = resource("folder-" + mode.rawValue) else { throw ModelError.missingAsset }
+            let change = try folderIcon.makeChange(folder: selectedFolder, imageAt: image)
+            try review(change, title: "Change folder icon?",
+                       detail: "Apply the " + mode.rawValue + " icon to “" + selectedFolder.lastPathComponent + "”. The original icon state is saved first.")
+        }
+    }
+
+    func apply(_ item: ManagedPreview) {
+        preview = nil
+        perform {
+            guard desktopActionsUnlocked, !isDemo else { throw ModelError.desktopConfirmation }
+            let store = try transactionStore()
+            let failures = try store.apply([item.change], reviewing: item.snapshot)
+            issues = failures
+            status = failures.isEmpty ? "Applied and verified." : failures.map(\.message).joined(separator: "\n")
+        }
+    }
+
+    func restoreOriginals() {
+        perform {
+            if hasWallpaperChanges, desktopActionsUnlocked, oneSpaceConfirmed {
+                try? wallpaper.confirmSingleDesktopSpace()
+            }
+            guard !hasManagedDesktopChanges || (desktopActionsUnlocked && !isDemo) else {
+                throw ModelError.desktopConfirmation
+            }
+            issues = try transactionStore().restoreOriginals()
+            try reloadPreferences()
+            try features.restoreOriginals()
+            try updateWidget()
+            let guidedRestores = guidedRecords.filter { $0.stage != .restored }
+            if issues.isEmpty {
+                status = guidedRestores.isEmpty ? "Original appearance restored." :
+                    "App-managed appearance restored. Finish the guided steps below."
+            } else {
+                status = "Some targets still need attention. Your backups are available."
+            }
+        }
+    }
+
+    func saveGuided(_ setting: GuidedSetting, observed: String, desired: String) {
+        perform {
+            guard desktopActionsUnlocked, !isDemo else { throw ModelError.desktopConfirmation }
+            try guided.saveBaseline(for: setting, observed: observed, desired: desired)
+            status = "Baseline saved. Make the change in System Settings, then confirm the observed value here."
+        }
+    }
+
+    func verifyGuided(_ setting: GuidedSetting, observed: String, restore: Bool) {
+        perform {
+            if restore { try guided.verifyRestored(for: setting, observed: observed) }
+            else { try guided.verifyApplied(for: setting, observed: observed) }
+            status = restore ? "Original setting confirmed." : "Guided change confirmed."
+        }
+    }
+
+    func openSettings() { perform { try guided.openSystemSettings() } }
+    var hasManagedDesktopChanges: Bool {
+        (outstanding + pendingRecovery).contains { $0.kind == WallpaperAdapter.kind || $0.kind == FolderIconAdapter.kind }
+    }
+
+    var hasWallpaperChanges: Bool {
+        (outstanding + pendingRecovery).contains { $0.kind == WallpaperAdapter.kind }
+    }
+
+    func title(for target: DesktopTarget) -> String {
+        switch target.kind {
+        case WallpaperAdapter.kind: "Wallpaper"
+        case FolderIconAdapter.kind: "Folder icon"
+        default: "Theme and appearance"
+        }
+    }
+
+    private func transactionStore() throws -> DesktopTransactionStore {
+        guard let transactions else { throw ModelError.storageUnavailable }
+        return transactions
+    }
+
+    private func review(_ change: DesktopChange, title: String, detail: String) throws {
+        let plan = try transactionStore().plan([change])
+        guard !plan.isEmpty else {
+            status = "This surface already has the selected appearance."
+            return
+        }
+        preview = ManagedPreview(change: change, snapshot: plan, title: title, detail: detail)
+    }
+
+    private var themeLibraryDirectory: URL { root.appendingPathComponent("Themes", isDirectory: true) }
+
+    private func importedDirectory(for id: UUID) -> URL {
+        themeLibraryDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    private func refreshThemeLibrary() {
+        let directories = (try? FileManager.default.contentsOfDirectory(
+            at: themeLibraryDirectory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
+        )) ?? []
+        savedThemes = directories.compactMap { directory in
+            guard let id = UUID(uuidString: directory.lastPathComponent),
+                  let theme = try? ThemePack.load(from: directory) else { return nil }
+            return SavedTheme(id: id, name: theme.name)
+        }
+        .sorted { $0.name == $1.name ? $0.id.uuidString < $1.id.uuidString : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func reloadPreferences() throws {
+        let bytes = try preferences.capture(settingsTarget)
+        saved = try bytes.map { try JSONDecoder().decode(DesktopPreferences.self, from: $0) } ?? DesktopPreferences()
+        appearance = saved.appearance
+        selectedThemeID = nil
+        let candidates = [saved.importedTheme.map(importedDirectory), bundledDirectory].compactMap { $0 }
+        for location in candidates {
+            if let loaded = try? ThemePack.load(from: location) {
+                pack = loaded
+                packDirectory = location
+                if location != bundledDirectory { selectedThemeID = saved.importedTheme }
+                return
+            }
+        }
+        pack = BuiltInTheme.pack
+        packDirectory = nil
+    }
+
+    private func savePreferences(_ updated: DesktopPreferences) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        issues = try transactionStore().apply([
+            DesktopChange(target: settingsTarget, desired: try encoder.encode(updated))
+        ])
+        try reloadPreferences()
+        guard issues.isEmpty else { throw ModelError.preferenceWriteFailed }
+        try updateWidget()
+    }
+
+    private func updateWidget() throws {
+        if !isDemo, try WidgetThemeBridge.publish(WidgetTheme(pack: pack, appearance: appearance)) {
+            WidgetCenter.shared.reloadTimelines(ofKind: WidgetThemeBridge.kind)
+        }
+    }
+
+    private func refreshRecords() {
+        outstanding = transactions?.outstandingTargets ?? []
+        pendingRecovery = transactions?.pendingRecoveryTargets ?? []
+        do { guidedRecords = try guided.records() }
+        catch { status = error.localizedDescription }
+    }
+
+    private func perform(_ action: () throws -> Void) {
+        status = nil
+        defer { refreshRecords() }
+        do { try action() }
+        catch { status = error.localizedDescription }
+    }
+
+    private func chooseDirectory(prompt: String, message: String) -> URL? {
+        guard !isDemo else { return nil }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = prompt
+        panel.message = message
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+private enum ModelError: LocalizedError {
+    case desktopConfirmation, missingAsset, missingFolder, storageUnavailable, preferenceWriteFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .desktopConfirmation: "Enable desktop changes and confirm you are using a single Space when working with wallpaper."
+        case .missingAsset: "The selected theme doesn’t contain an asset for this appearance."
+        case .missingFolder: "Choose a folder first."
+        case .storageUnavailable: "The local transaction store is unavailable."
+        case .preferenceWriteFailed: "The appearance could not be saved. Review the recovery record."
+        }
+    }
+}
