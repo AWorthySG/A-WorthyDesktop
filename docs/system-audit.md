@@ -1,13 +1,13 @@
 # Phase 0 system audit
 
-## Current findings
+## Development baseline
 
 | Area | Status |
 | --- | --- |
-| GitHub repository | `AWorthySG/A-WorthyDesktop` is public. Its `main` branch started with a README and no application code. |
-| Execution environment | The available Codex workspace is Linux x86-64. The target MacBook is outside this session’s execution environment. |
-| MacBook compatibility | macOS version and build, hardware, displays, development tools, existing customisation software and protection status are pending collection on the MacBook. |
-| System changes | This phase has made zero changes to the MacBook. The collector reads system information and prints to standard output. |
+| Collection | The collector ran successfully on the target MacBook under the active desktop account. Keep the device report and its preference values outside this public repository. |
+| Initial target | Use Apple silicon (`arm64`) and macOS 27.2 as the provisional deployment floor. Run the first interactive tests on the exact audited build and the built-in display. |
+| Development tools | The selected Command Line Tools contain Swift and the macOS SDK, which can build and test the Swift package core. Use full Xcode or an Xcode-equipped runner for the app and widget targets. [Apple Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) |
+| System changes | The collector reads system information and prints to standard output. This phase made no system settings changes. |
 
 ## Collect the MacBook baseline
 
@@ -35,6 +35,6 @@ Review the report and share it privately. The script uses built-in macOS tools. 
 | Known desktop tools | Potential conflicts with launchers, Dock tools, desktop companions and theming utilities |
 | Scalar appearance and Dock preferences | A preflight view of explicitly stored preferences. Missing values can mean that macOS supplies its default. |
 
-Known-tool detection is limited to named tools and checked locations. If a relevant utility is installed elsewhere or via another mechanism, include its name and active function with the report. Preference values from this audit are informational. Each future write requires a separate, complete rollback snapshot for its exact surface.
+Known-tool detection is limited to named tools and checked locations. Check for utilities managing a surface before enabling changes to it. Missing preference values may be supplied by macOS, so confirm the effective setting before guiding a change. Each future write requires a separate, complete rollback snapshot for its exact surface.
 
-Use the report to select the deployment target, test hardware, and coexistence requirements before starting native application implementation. If any protection status is unclear or any existing software owns a proposed setting, resolve it during preflight before testing changes on that surface.
+Rerun the collector after a major OS or tooling change and before qualifying a new test machine. If a protection status is unclear or existing software manages a proposed setting, resolve it before testing changes on that surface.

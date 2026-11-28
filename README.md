@@ -1,10 +1,10 @@
 # A-Worthy Desktop
 
-A macOS theme pack and native companion app for a personal MacBook, based on the A-Worthy Education design system. The project begins with a read-only system audit and an implementation plan. The companion app and theme pack are planned.
+A macOS theme pack and native companion app for a personal MacBook, based on the A-Worthy Education design system. Phase 0 covers the completed MacBook audit and the design for building, testing and restoring each desktop surface. The companion app and theme pack are planned.
 
 ## Phase 0
 
-1. [System audit](docs/system-audit.md) records the current access and shows how to collect the MacBook baseline.
+1. [System audit](docs/system-audit.md) records the development baseline and shows how to rerun the collector.
 2. [Architecture proposal](docs/architecture.md) maps each surface to macOS capabilities and defines the backup and restore model.
 3. [Implementation roadmap](docs/roadmap.md) defines the phases, verification criteria and approval points.
 
