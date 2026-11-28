@@ -24,6 +24,7 @@ import UniformTypeIdentifiers
     controller.useThemeIcon(for: entry)
     controller.toggleFavorite(entry)
     controller.setMenuBarVisible(true)
+    controller.setTopBarVisible(true)
     controller.setMascotVisible(true)
     controller.setMascotCorner(.topLeft)
     controller.launch(entry)
@@ -31,6 +32,7 @@ import UniformTypeIdentifiers
 
     let reopened = DesktopFeaturesController(storageURL: file, spriteURL: sprite, demoMode: true)
     #expect(reopened.menuBarVisible)
+    #expect(reopened.topBarVisible)
     #expect(reopened.mascotVisible)
     #expect(reopened.mascotCorner == .topLeft)
     #expect(reopened.applications.first?.favorite == true)
@@ -39,6 +41,7 @@ import UniformTypeIdentifiers
     try reopened.restoreOriginals()
     let restored = DesktopFeaturesController(storageURL: file, spriteURL: sprite, demoMode: true)
     #expect(!restored.menuBarVisible)
+    #expect(!restored.topBarVisible)
     #expect(!restored.mascotVisible)
     #expect(restored.mascotCorner == .bottomRight)
     #expect(restored.applications.isEmpty)
@@ -63,6 +66,7 @@ import UniformTypeIdentifiers
     let controller = DesktopFeaturesController(storageURL: file, demoMode: true, stickerURLs: stickerURLs)
 
     #expect(controller.lastError == nil)
+    #expect(!controller.topBarVisible)
     #expect(controller.availableMascotStickers == [.reading, .cheer])
     #expect(controller.mascotSticker == .reading)
     #expect(controller.mascotPreviewImage != nil)

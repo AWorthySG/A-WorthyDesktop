@@ -4,9 +4,13 @@
 
 1. Open the local A-Worthy Desktop bundle. Switch between System, Light and Dark in **Themes**. The system appearance choice follows the Mac. Wallpapers and folder icons have explicit previews and confirmations.
 2. In **Launcher**, add applications and use keyboard search or favourite rows. Assign an individual image or use the available theme icon for an app entry. The original app opens through macOS.
-3. In **Companion**, choose a sticker from the A-Worthy archive and place it in a corner. You can also enable the A-Worthy menu bar item. The animation moves the original sticker briefly and uses a still pose when Reduce Motion is active. The companion stays out of pointer interaction while idle.
+3. In **Companion**, choose a sticker from the A-Worthy archive and place it in a corner. You can also enable the A-Worthy menu bar item or the separate desktop top bar. The animation moves the original sticker briefly and uses a still pose when Reduce Motion is active. The companion stays out of pointer interaction while idle.
 4. In **Desktop surfaces**, the reviewed wallpaper adapter requires one active display, exactly one desktop Space, and a readable static PNG, JPEG or single-image HEIC as the current wallpaper. The folder adapter starts with a writable local folder with its default icon. Use a disposable folder for the first round trip. Dock and native menu bar changes use settings you observe and confirm yourself.
 5. In **Restore**, restore saved app and desktop changes. A conflict leaves its backup in place and appears in the recovery list. Complete any guided steps there, including when the original native setting must be reselected in System Settings. Widgets can be removed through the widget gallery.
+
+## A-Worthy top bar
+
+In **Companion**, enable **Show A-Worthy top bar**. The app places its own Nunito strip below the macOS menu bar with network and battery status, a clock, launcher search and a shortcut to the A-Worthy Theme Manager. The strip appears over the desktop at a level below normal app windows. The menu bar item has a separate toggle. Use **Restore original appearance** to restore your saved A-Worthy controls.
 
 ## Local data and removal
 

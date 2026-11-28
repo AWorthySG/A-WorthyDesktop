@@ -118,6 +118,12 @@ struct CompanionPage: View {
                         .foregroundStyle(design.color("text-sec"))
                     Toggle("Show A-Worthy in the menu bar", isOn: Binding(get: { controller.menuBarVisible },
                                                                          set: controller.setMenuBarVisible))
+                    Divider().padding(.vertical, 3)
+                    Toggle("Show A-Worthy top bar", isOn: Binding(get: { controller.topBarVisible },
+                                                                  set: controller.setTopBarVisible))
+                    Text("Adds an A-Worthy strip below the macOS menu bar with Wi-Fi, battery, the clock and shortcuts.")
+                        .font(DesktopTypography.font(13))
+                        .foregroundStyle(design.color("text-sec"))
                 }
             }
             if let message = controller.lastError {

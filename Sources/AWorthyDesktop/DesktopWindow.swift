@@ -458,7 +458,7 @@ private struct FeatureRecoveryStatus: View {
 
     var body: some View {
         if controller.hasChangesToRestore {
-            Label("Launcher, menu bar and companion", systemImage: "checkmark.shield")
+            Label("Launcher, top bar and companion", systemImage: "checkmark.shield")
         } else if !hasOtherChanges {
             Text("No app-managed changes to restore.").foregroundStyle(design.color("text-sec"))
         }

@@ -115,6 +115,7 @@ struct DesktopFeaturesPalette: Equatable {
 public final class DesktopFeaturesController: NSObject, ObservableObject {
     private struct Preferences: Codable, Equatable {
         var menuBarVisible = false
+        var topBarVisible: Bool?
         var mascotVisible = false
         var mascotCorner: MascotCorner = .bottomRight
         var mascotSticker: MascotSticker?
@@ -147,6 +148,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private let demoMode: Bool
     private var storageBlocked = false
     private let mascot: MascotPresentation
+    private let topBar = TopBarPresentation()
     private var statusItem: NSStatusItem?
     private var statusPopover: NSPopover?
     private var launcherWindow: NSPanel?
@@ -161,6 +163,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     public var onOpenManager: (() -> Void)?
 
     public var menuBarVisible: Bool { settings.current.menuBarVisible }
+    public var topBarVisible: Bool { settings.current.topBarVisible == true }
     public var mascotVisible: Bool { settings.current.mascotVisible }
     public var mascotCorner: MascotCorner { settings.current.mascotCorner }
     public var availableMascotStickers: [MascotSticker] { MascotSticker.allCases.filter { stickers[$0] != nil } }
@@ -200,7 +203,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         let next = DesktopFeaturesPalette(
             accent: accent, surface: surface, foreground: foreground, dark: dark, accentInk: accentInk
         )
-        if palette != next { palette = next }
+        if palette != next {
+            palette = next
+            synchronizeTopBar()
+        }
     }
 
     public func setThemeIcon(_ url: URL?) {
@@ -222,6 +228,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public func setMenuBarVisible(_ visible: Bool) {
         modify { $0.menuBarVisible = visible }
+    }
+
+    public func setTopBarVisible(_ visible: Bool) {
+        modify { $0.topBarVisible = visible ? true : nil }
     }
 
     public func setMascotVisible(_ visible: Bool) {
@@ -470,6 +480,20 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         } else {
             mascot.hide()
         }
+        synchronizeTopBar()
+    }
+
+    private func synchronizeTopBar() {
+        guard !demoMode else { return }
+        guard topBarVisible else {
+            topBar.hide()
+            return
+        }
+        topBar.show(
+            palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua),
+            openManager: { [weak self] in self?.onOpenManager?() },
+            openLauncher: { [weak self] in self?.showLauncher() }
+        )
     }
 
     private func installStatusItem() {
