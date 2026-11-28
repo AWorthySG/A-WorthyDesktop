@@ -14,7 +14,7 @@ From this repository:
 ./scripts/package-app.sh
 ```
 
-The private design archive and optional mascot atlas are local inputs. The importer generates wallpapers, folder icons and an application icon from the archive, and copies only the declared brand artwork. You can omit the mascot argument. To build without private artwork, omit the import step and use the in-app theme palette to review the layout. Keep the archive, private theme, signed personal build and audit report outside public Git.
+The private design archive supplies seven original mascot stickers. The importer generates two sticker wallpapers and small mascot icons from the archive. The optional former mascot atlas is a fallback for packs without stickers. You can omit the mascot argument. To build without private artwork, omit the import step and use the in-app theme palette to review the layout. Keep the archive, private theme, signed personal build and audit report outside public Git.
 
 The package opens in review mode. Explore the appearance, launcher and companion controls first. Wallpaper and folder changes require unlocking desktop controls and confirming the individual previews. Dock and native menu bar controls use guided steps in System Settings. Application icon overlays are scoped to the A-Worthy launcher.
 

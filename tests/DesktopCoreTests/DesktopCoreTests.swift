@@ -225,4 +225,13 @@ private let folder = DesktopTarget(kind: "test", identifier: "folder")
     #expect(throws: ThemePackError.self) { try ThemePack.load(from: directory) }
     try png.write(to: localAsset)
     #expect(try ThemePack.load(from: directory).assetURL("wallpaper", in: directory)?.lastPathComponent == "light.png")
+
+    let sticker = directory.appendingPathComponent("reading.webp")
+    let stickerPack = ThemePack(id: "education", name: "Education", light: light, dark: dark,
+                                assets: ["sticker-reading": "reading.webp"])
+    try JSONEncoder().encode(stickerPack).write(to: manifest)
+    try Data([82, 73, 70, 70, 30, 0, 0, 0] + Array("WEBPVP8L".utf8)).write(to: sticker)
+    #expect(try ThemePack.load(from: directory).assetURL("sticker-reading", in: directory) == sticker)
+    try Data([82, 73, 70, 70, 30, 0, 0, 0] + Array("WAVEVP8L".utf8)).write(to: sticker)
+    #expect(throws: ThemePackError.self) { try ThemePack.load(from: directory) }
 }

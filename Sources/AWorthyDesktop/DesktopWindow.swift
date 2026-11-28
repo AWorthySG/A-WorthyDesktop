@@ -195,7 +195,7 @@ struct DesktopWindow: View {
                             .font(DesktopTypography.font(35, weight: 900))
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
-                        Text("A themed workspace with coordinated wallpapers, folder icons and a desktop companion.")
+                        Text("Choose a light or dark look, then pick a sticker for your desktop companion.")
                             .font(DesktopTypography.font(14, weight: 550))
                             .foregroundStyle(design.color("text-sec"))
                             .fixedSize(horizontal: false, vertical: true)

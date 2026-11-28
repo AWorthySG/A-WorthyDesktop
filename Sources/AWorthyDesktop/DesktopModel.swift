@@ -85,6 +85,7 @@ final class DesktopModel: ObservableObject {
 
     let features: DesktopFeaturesController
     let bundledDirectory: URL?
+    private let bundledStickerURLs: [String: URL]
     let isDemo: Bool
     private let root: URL
     private let wallpaper: WallpaperAdapter
@@ -102,11 +103,15 @@ final class DesktopModel: ObservableObject {
         wallpaper = WallpaperAdapter(mediaDirectory: root.appendingPathComponent("Wallpapers"))
         guided = GuidedSettingsStore(directory: root.appendingPathComponent("Guided"))
         preferences = PreferenceAdapter(url: root.appendingPathComponent("appearance.json"))
-        let sprite = bundledDirectory?.appendingPathComponent("assets/baby.png")
+        let bundledPack = bundledDirectory.flatMap { try? ThemePack.load(from: $0) }
+        let sprite = bundledDirectory.flatMap { directory in try? bundledPack?.assetURL("mascot", in: directory) }
+        let stickers = Self.stickerURLs(in: bundledPack, directory: bundledDirectory)
+        bundledStickerURLs = stickers
         features = DesktopFeaturesController(
             storageURL: root.appendingPathComponent("features.json"),
             spriteURL: sprite,
-            demoMode: demo
+            demoMode: demo,
+            stickerURLs: stickers
         )
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
@@ -142,6 +147,15 @@ final class DesktopModel: ObservableObject {
                             foreground: style.appKitColor("text"), dark: style.appearance == .dark,
                             accentInk: style.appKitColor("accent-ink"))
         features.setThemeIcon(resource("launcher-icon") ?? resource("brand-mark"))
+        let activeStickers = Self.stickerURLs(in: pack, directory: packDirectory)
+        features.setStickerURLs(bundledStickerURLs.merging(activeStickers) { _, active in active })
+    }
+
+    private static func stickerURLs(in pack: ThemePack?, directory: URL?) -> [String: URL] {
+        guard let pack, let directory else { return [:] }
+        return pack.assets.keys.filter { $0.hasPrefix("sticker-") }.reduce(into: [:]) { urls, key in
+            urls[key] = try? pack.assetURL(key, in: directory)
+        }
     }
 
     func resource(_ name: String) -> URL? {

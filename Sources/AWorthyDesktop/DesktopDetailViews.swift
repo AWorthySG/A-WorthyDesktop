@@ -96,31 +96,18 @@ struct CompanionPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             StickerCard(design: design) {
-                VStack(alignment: .leading, spacing: 15) {
-                    CardTitle(title: "Baby A-Worthling", symbol: "sparkles", design: design)
-                    Text("Choose a corner for the companion. It stays still when idle and follows macOS Reduce Motion.")
-                        .font(DesktopTypography.font(14))
-                        .foregroundStyle(design.color("text-sec"))
-                    Toggle("Show desktop companion", isOn: Binding(get: { controller.mascotVisible },
-                                                                  set: controller.setMascotVisible))
-                        .disabled(!controller.mascotAvailable)
-                    if !controller.mascotAvailable {
-                        Text("This bundle needs the private Baby A-Worthling sprite.")
-                            .font(DesktopTypography.font(12, weight: 700))
-                            .foregroundStyle(design.color("text-sec"))
+                HStack(alignment: .center, spacing: 24) {
+                    companionControls
+                    if let preview = controller.mascotPreviewImage {
+                        Image(nsImage: preview)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(12)
+                            .frame(width: 174, height: 194)
+                            .background(design.color("bg-muted"), in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(design.color("ink"), lineWidth: 1))
+                            .accessibilityHidden(true)
                     }
-                    Picker("Position", selection: Binding(get: { controller.mascotCorner }, set: controller.setMascotCorner)) {
-                        ForEach(MascotCorner.allCases) { corner in Text(corner.label).tag(corner) }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .disabled(!controller.mascotVisible)
-                    HStack {
-                        Button("Play animation", systemImage: "play.fill", action: controller.playMascotAnimation)
-                            .buttonStyle(StickerButton(design: design, primary: true))
-                        Button("Pause", systemImage: "pause.fill", action: controller.pauseMascotAnimation)
-                            .buttonStyle(StickerButton(design: design))
-                    }
-                    .disabled(!controller.mascotVisible)
                 }
             }
             StickerCard(design: design) {
@@ -137,5 +124,42 @@ struct CompanionPage: View {
                 Text(message).foregroundStyle(design.color("accent-ink"))
             }
         }
+    }
+
+    private var companionControls: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            CardTitle(title: "A-Worthy desktop companion", symbol: "sparkles", design: design)
+            Text("Choose a sticker and a corner. The companion stays still when idle and follows macOS Reduce Motion.")
+                .font(DesktopTypography.font(14))
+                .foregroundStyle(design.color("text-sec"))
+            if !controller.availableMascotStickers.isEmpty {
+                Picker("Sticker", selection: Binding(get: { controller.mascotSticker }, set: { sticker in
+                    if let sticker { controller.setMascotSticker(sticker) }
+                })) {
+                    ForEach(controller.availableMascotStickers) { sticker in Text(sticker.label).tag(Optional(sticker)) }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            } else if !controller.mascotAvailable {
+                Text("This theme doesn’t include a companion sticker.")
+                    .font(DesktopTypography.font(12, weight: 700))
+                    .foregroundStyle(design.color("text-sec"))
+            }
+            Toggle("Show desktop companion", isOn: Binding(get: { controller.mascotVisible },
+                                                          set: controller.setMascotVisible))
+                .disabled(!controller.mascotAvailable)
+            Picker("Position", selection: Binding(get: { controller.mascotCorner }, set: controller.setMascotCorner)) {
+                ForEach(MascotCorner.allCases) { corner in Text(corner.label).tag(corner) }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(!controller.mascotVisible)
+            HStack {
+                Button("Play animation", systemImage: "play.fill", action: controller.playMascotAnimation)
+                    .buttonStyle(StickerButton(design: design, primary: true))
+                Button("Pause", systemImage: "pause.fill", action: controller.pauseMascotAnimation)
+                    .buttonStyle(StickerButton(design: design))
+            }
+            .disabled(!controller.mascotVisible)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

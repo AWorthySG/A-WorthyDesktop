@@ -45,6 +45,42 @@ import UniformTypeIdentifiers
 }
 
 @MainActor
+@Test func companionStickerSurvivesReopeningAndRestoresTheDefault() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "features.json")
+    let art = try makeSprite(at: directory)
+    let stickerURLs = ["sticker-reading": art, "sticker-cheer": art]
+    let oldPreferences: [String: Any] = [
+        "menuBarVisible": false,
+        "mascotVisible": false,
+        "mascotCorner": "bottomRight",
+        "applications": [],
+    ]
+    try JSONSerialization.data(withJSONObject: [
+        "version": 1, "original": oldPreferences, "current": oldPreferences,
+    ]).write(to: file)
+    let controller = DesktopFeaturesController(storageURL: file, demoMode: true, stickerURLs: stickerURLs)
+
+    #expect(controller.lastError == nil)
+    #expect(controller.availableMascotStickers == [.reading, .cheer])
+    #expect(controller.mascotSticker == .reading)
+    #expect(controller.mascotPreviewImage != nil)
+    controller.setMascotSticker(.cheer)
+    #expect(controller.mascotSticker == .cheer)
+    controller.setStickerURLs(["sticker-reading": art])
+    #expect(controller.mascotSticker == .reading)
+    controller.setStickerURLs(stickerURLs)
+    #expect(controller.mascotSticker == .cheer)
+
+    let reopened = DesktopFeaturesController(storageURL: file, demoMode: true, stickerURLs: stickerURLs)
+    #expect(reopened.mascotSticker == .cheer)
+    try reopened.restoreOriginals()
+    #expect(reopened.mascotSticker == .reading)
+    #expect(!reopened.hasChangesToRestore)
+}
+
+@MainActor
 @Test func invalidApplicationBatchPreservesEarlierLauncherState() throws {
     let directory = try makeTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }

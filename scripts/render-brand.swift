@@ -5,7 +5,20 @@ import Foundation
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let assets = root.appendingPathComponent("assets", isDirectory: true)
 let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("theme.json"))) as! [String: Any]
-let logo = NSImage(contentsOf: assets.appendingPathComponent("brand-mark.jpeg"))!
+func source(_ filename: String) throws -> NSImage {
+    let url = assets.appendingPathComponent(filename)
+    guard let image = NSImage(contentsOf: url) else {
+        throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url])
+    }
+    return image
+}
+
+let reading = try source("sticker-reading.webp")
+let cheer = try source("sticker-cheer.webp")
+let dad = try source("sticker-dad.webp")
+let celebrate = try source("sticker-celebrate.jpg")
+let home = try source("mascot-home.webp")
+let documents = try source("mascot-documents.webp")
 
 func color(_ hex: String) -> NSColor {
     let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16)!
@@ -49,59 +62,111 @@ func sparkle(_ point: CGPoint, _ radius: CGFloat, _ fill: NSColor) {
     path.fill()
 }
 
+func drawSticker(
+    _ image: NSImage,
+    in rect: CGRect,
+    angle: CGFloat,
+    framed: Bool,
+    on context: CGContext
+) {
+    context.saveGState()
+    context.translateBy(x: rect.midX, y: rect.midY)
+    context.rotate(by: angle * .pi / 180)
+    context.interpolationQuality = .high
+    let bounds = CGRect(x: -rect.width / 2, y: -rect.height / 2, width: rect.width, height: rect.height)
+    if framed {
+        context.setShadow(offset: CGSize(width: 12, height: -20), blur: 35,
+                          color: NSColor.black.withAlphaComponent(0.30).cgColor)
+        rounded(bounds.insetBy(dx: -30, dy: -30), radius: 77, fill: .white)
+        context.setShadow(offset: .zero, blur: 0, color: nil)
+    } else {
+        context.setShadow(offset: CGSize(width: 11, height: -20), blur: 23,
+                          color: NSColor.black.withAlphaComponent(0.20).cgColor)
+    }
+    image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1,
+               respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+    context.restoreGState()
+}
+
+let navy = color("#22304A")
+let paper = color("#FAF6EE")
+let ochre = color("#F5B941")
+let rust = color("#C0392B")
+
 for mode in ["light", "dark"] {
     let palette = (manifest[mode] as! [String: [String: String]])["colors"]!
     let background = color(palette["bg"]!)
-    let navy = color("#22304A")
-    let paper = color("#FAF6EE")
-    let ochre = color("#F5B941")
-    let rust = color("#C0392B")
     let dark = mode == "dark"
-    let outline = dark ? paper.withAlphaComponent(0.45) : navy
+    let wallpaper = assets.appendingPathComponent("wallpaper-\(mode).png")
 
-    try draw(3072, 1996, to: assets.appendingPathComponent("wallpaper-\(mode).png")) { context in
+    try draw(3072, 1996, to: wallpaper) { context in
         context.setFillColor(background.cgColor)
         context.fill(CGRect(x: 0, y: 0, width: 3072, height: 1996))
-        context.setFillColor((dark ? paper : navy).withAlphaComponent(dark ? 0.14 : 0.17).cgColor)
+        context.setFillColor((dark ? paper : navy).withAlphaComponent(dark ? 0.15 : 0.20).cgColor)
         for y in stride(from: 22, to: 1996, by: 36) {
             for x in stride(from: 22, to: 3072, by: 36) {
-                context.fillEllipse(in: CGRect(x: x, y: y, width: 3, height: 3))
+                context.fillEllipse(in: CGRect(x: x, y: y, width: 4, height: 4))
             }
         }
-        rounded(CGRect(x: 1134, y: 542, width: 850, height: 850), radius: 110,
-                fill: (dark ? NSColor.black : navy).withAlphaComponent(0.25))
-        rounded(CGRect(x: 1111, y: 566, width: 850, height: 850), radius: 110,
-                fill: .white, stroke: outline, line: 6)
-        logo.draw(in: CGRect(x: 1189, y: 644, width: 694, height: 694))
-        sparkle(CGPoint(x: 1031, y: 747), 36, rust)
-        sparkle(CGPoint(x: 2045, y: 1283), 52, ochre)
-        sparkle(CGPoint(x: 2143, y: 1175), 20, dark ? paper : navy)
+
+        let backing = dark ? color("#282841") : color("#E4EDF3")
+        context.setFillColor(backing.cgColor)
+        context.fillEllipse(in: CGRect(x: 715, y: 453, width: 1135, height: 1135))
+        let accent = dark ? color("#472D2D") : color("#F8E6BE")
+        context.setFillColor(accent.cgColor)
+        context.fillEllipse(in: CGRect(x: 1425, y: 526, width: 922, height: 922))
+
+        if dark {
+            drawSticker(dad, in: CGRect(x: 756, y: 540, width: 890, height: 890),
+                        angle: 7, framed: false, on: context)
+            drawSticker(celebrate, in: CGRect(x: 1604, y: 650, width: 635, height: 635),
+                        angle: -8, framed: true, on: context)
+        } else {
+            drawSticker(reading, in: CGRect(x: 710, y: 545, width: 940, height: 940),
+                        angle: 7, framed: false, on: context)
+            drawSticker(cheer, in: CGRect(x: 1560, y: 574, width: 806, height: 806),
+                        angle: -8, framed: false, on: context)
+        }
+
+        sparkle(CGPoint(x: 661, y: 1238), 49, ochre)
+        sparkle(CGPoint(x: 1316, y: 1435), 24, dark ? paper : navy)
+        sparkle(CGPoint(x: 1495, y: 1319), 48, ochre)
+        sparkle(CGPoint(x: 2063, y: 522), 25, dark ? paper : rust)
+        sparkle(CGPoint(x: 2379, y: 1155), 44, dark ? ochre : rust)
+        sparkle(CGPoint(x: 2455, y: 1065), 18, ochre)
     }
 
-    try draw(512, 512, to: assets.appendingPathComponent("folder-\(mode).png")) { _ in
+    let folder = assets.appendingPathComponent("folder-\(mode).png")
+    try draw(512, 512, to: folder) { context in
+        context.interpolationQuality = .high
+        let back = dark ? color("#66352D") : color("#F5CD98")
+        let front = dark ? color("#362929") : color("#FFF0EE")
         rounded(CGRect(x: 49, y: 102, width: 423, height: 270), radius: 39,
                 fill: (dark ? NSColor.black : navy).withAlphaComponent(0.27))
         rounded(CGRect(x: 39, y: 121, width: 422, height: 251), radius: 37,
-                fill: dark ? color("#66352D") : color("#F5CD98"), stroke: navy, line: 8)
+                fill: back, stroke: navy, line: 8)
         rounded(CGRect(x: 41, y: 323, width: 174, height: 77), radius: 27,
-                fill: dark ? color("#66352D") : color("#F5CD98"), stroke: navy, line: 8)
+                fill: back, stroke: navy, line: 8)
         rounded(CGRect(x: 39, y: 121, width: 422, height: 221), radius: 37,
-                fill: dark ? color("#362929") : color("#FFF0EE"), stroke: dark ? ochre : navy, line: 8)
-        sparkle(CGPoint(x: 256, y: 231), 62, dark ? ochre : rust)
+                fill: front, stroke: dark ? ochre : navy, line: 8)
+        documents.draw(in: CGRect(x: 171, y: 150, width: 162, height: 162))
     }
 }
 
-try draw(256, 256, to: assets.appendingPathComponent("brand-badge.png")) { _ in
-    NSColor.white.setFill()
-    NSBezierPath(rect: CGRect(x: 0, y: 0, width: 256, height: 256)).fill()
-    logo.draw(in: CGRect(x: 12, y: 16, width: 232, height: 224),
-              from: CGRect(x: 68, y: 117, width: 275, height: 266),
-              operation: .sourceOver, fraction: 1)
+try draw(256, 256, to: assets.appendingPathComponent("launcher-icon.png")) { context in
+    context.interpolationQuality = .high
+    home.draw(in: CGRect(x: 8, y: 8, width: 240, height: 240))
 }
 
-try draw(1024, 1024, to: root.appendingPathComponent("app-icon.png")) { _ in
-    let navy = color("#22304A")
+try draw(256, 256, to: assets.appendingPathComponent("brand-badge.png")) { context in
+    context.interpolationQuality = .high
+    rounded(CGRect(x: 0, y: 0, width: 256, height: 256), radius: 53, fill: paper)
+    home.draw(in: CGRect(x: 24, y: 24, width: 208, height: 208))
+}
+
+try draw(1024, 1024, to: root.appendingPathComponent("app-icon.png")) { context in
+    context.interpolationQuality = .high
     rounded(CGRect(x: 69, y: 48, width: 885, height: 885), radius: 201, fill: navy.withAlphaComponent(0.28))
-    rounded(CGRect(x: 57, y: 71, width: 885, height: 885), radius: 201, fill: .white, stroke: navy, line: 12)
-    logo.draw(in: CGRect(x: 146, y: 160, width: 707, height: 707))
+    rounded(CGRect(x: 57, y: 71, width: 885, height: 885), radius: 201, fill: paper, stroke: navy, line: 12)
+    home.draw(in: CGRect(x: 165, y: 179, width: 661, height: 661))
 }

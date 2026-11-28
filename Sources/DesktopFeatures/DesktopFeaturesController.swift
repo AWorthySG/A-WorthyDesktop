@@ -19,6 +19,24 @@ public enum MascotCorner: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+public enum MascotSticker: String, CaseIterable, Codable, Identifiable {
+    case reading, cheer, wave, celebrate, fishing, login, dad
+
+    public var id: Self { self }
+    public var assetKey: String { "sticker-" + rawValue }
+    public var label: String {
+        switch self {
+        case .reading: "Reading"
+        case .cheer: "Cheering"
+        case .wave: "Waving"
+        case .celebrate: "Celebrating"
+        case .fishing: "Fishing"
+        case .login: "Welcome"
+        case .dad: "Dad"
+        }
+    }
+}
+
 struct LauncherEntry: Codable, Identifiable, Equatable {
     let id: UUID
     let name: String
@@ -99,6 +117,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         var menuBarVisible = false
         var mascotVisible = false
         var mascotCorner: MascotCorner = .bottomRight
+        var mascotSticker: MascotSticker?
         var applications: [LauncherEntry] = []
     }
 
@@ -133,6 +152,8 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private var launcherWindow: NSPanel?
     private var iconCache: [UUID: NSImage] = [:]
     private var themeIconURL: URL?
+    private var stickerURLs: [String: URL] = [:]
+    @Published private var stickers: [MascotSticker: NSImage] = [:]
     @Published private var settings = Settings()
     @Published private(set) var palette: DesktopFeaturesPalette?
     @Published private(set) var themeIcon: Data?
@@ -142,11 +163,19 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     public var menuBarVisible: Bool { settings.current.menuBarVisible }
     public var mascotVisible: Bool { settings.current.mascotVisible }
     public var mascotCorner: MascotCorner { settings.current.mascotCorner }
-    public var mascotAvailable: Bool { mascot.isAvailable }
+    public var availableMascotStickers: [MascotSticker] { MascotSticker.allCases.filter { stickers[$0] != nil } }
+    public var mascotSticker: MascotSticker? {
+        if let saved = settings.current.mascotSticker, stickers[saved] != nil { return saved }
+        return availableMascotStickers.first
+    }
+    public var mascotPreviewImage: NSImage? { selectedStickerImage ?? mascot.legacyPreviewImage }
+    public var mascotAvailable: Bool { mascotPreviewImage != nil }
+    private var selectedStickerImage: NSImage? { mascotSticker.flatMap { stickers[$0] } }
     public var hasChangesToRestore: Bool { settings.current != settings.original }
     var applications: [LauncherEntry] { settings.current.applications }
 
-    public init(storageURL: URL? = nil, spriteURL: URL? = nil, demoMode: Bool = false) {
+    public init(storageURL: URL? = nil, spriteURL: URL? = nil, demoMode: Bool = false,
+                stickerURLs: [String: URL] = [:]) {
         self.demoMode = demoMode
         self.storageURL = storageURL ?? (demoMode ? nil : URL.applicationSupportDirectory
             .appending(path: "A-Worthy Desktop", directoryHint: .isDirectory)
@@ -163,6 +192,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
                 lastError = FeatureError.invalidStorage.localizedDescription
             }
         }
+        loadStickerURLs(stickerURLs)
         synchronizePresentations()
     }
 
@@ -177,6 +207,17 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         guard themeIconURL != url else { return }
         themeIconURL = url
         themeIcon = url.flatMap { try? Self.readIcon($0) }
+    }
+
+    public func setStickerURLs(_ urls: [String: URL]) {
+        guard urls != stickerURLs else { return }
+        loadStickerURLs(urls)
+        synchronizePresentations()
+    }
+
+    public func setMascotSticker(_ sticker: MascotSticker) {
+        guard stickers[sticker] != nil, sticker != mascotSticker else { return }
+        modify { $0.mascotSticker = sticker }
     }
 
     public func setMenuBarVisible(_ visible: Bool) {
@@ -346,6 +387,22 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         }
     }
 
+    private func loadStickerURLs(_ urls: [String: URL]) {
+        stickerURLs = urls
+        var images: [MascotSticker: NSImage] = [:]
+        for sticker in MascotSticker.allCases {
+            guard let url = urls[sticker.assetKey], url.isFileURL,
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceThumbnailMaxPixelSize: 640,
+                  ] as CFDictionary) else { continue }
+            images[sticker] = NSImage(cgImage: image, size: .zero)
+        }
+        stickers = images
+    }
+
     private static func readIcon(_ url: URL) throws -> Data {
         guard url.isFileURL else { throw FeatureError.invalidIcon }
         let properties = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -409,7 +466,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             self.statusItem = nil
         }
         if mascotVisible {
-            mascot.show(corner: mascotCorner)
+            mascot.show(corner: mascotCorner, sticker: selectedStickerImage)
         } else {
             mascot.hide()
         }

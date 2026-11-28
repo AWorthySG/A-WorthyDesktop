@@ -51,6 +51,9 @@ done
 
 if [[ -f "$theme/theme.json" ]]; then
     /usr/bin/ditto "$theme" "$app/Contents/Resources/Theme"
+    if [[ -f "$theme/assets/launcher-icon.png" ]]; then
+        cp "$theme/assets/launcher-icon.png" "$ext/Contents/Resources/Mascot.png"
+    fi
     if [[ -f "$theme/app-icon.png" ]]; then
         iconset="$staging/AppIcon.iconset"
         mkdir "$iconset"

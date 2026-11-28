@@ -5,15 +5,19 @@ import ImageIO
 final class MascotPresentation: NSObject {
     private static let frameWidth = 192
     private static let frameHeight = 208
-    private static let displaySize = NSSize(width: 165, height: 179)
+    private static let displaySize = NSSize(width: 190, height: 209)
+    private static let verticalInset: CGFloat = 12
     private static let burstCells = [(0, 0), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (1, 7), (0, 0)]
 
     private let frames: [NSImage]
     private var panel: NSPanel?
+    private var imageView: NSImageView?
+    private var sticker: NSImage?
     private var animation: Task<Void, Never>?
     private var corner: MascotCorner = .bottomRight
 
-    var isAvailable: Bool { frames.count == Self.burstCells.count }
+    var legacyPreviewImage: NSImage? { frames.count == Self.burstCells.count ? frames.first : nil }
+    private var restingImage: NSImage? { sticker ?? legacyPreviewImage }
 
     init(spriteURL: URL?) {
         if let spriteURL,
@@ -34,9 +38,15 @@ final class MascotPresentation: NSObject {
         super.init()
     }
 
-    func show(corner: MascotCorner) {
-        guard isAvailable else { return }
+    func show(corner: MascotCorner, sticker: NSImage?) {
+        let changedSticker = self.sticker !== sticker
+        self.sticker = sticker
+        guard restingImage != nil else {
+            hide()
+            return
+        }
         self.corner = corner
+        if changedSticker { stopBurst() }
         if panel == nil {
             let window = NSPanel(
                 contentRect: NSRect(origin: .zero, size: Self.displaySize),
@@ -55,10 +65,14 @@ final class MascotPresentation: NSObject {
             window.animationBehavior = .none
             window.isReleasedWhenClosed = false
             window.isExcludedFromWindowsMenu = true
-            let imageView = NSImageView(image: frames[0])
+            let container = NSView(frame: NSRect(origin: .zero, size: Self.displaySize))
+            let imageView = NSImageView(frame: container.bounds.insetBy(dx: 0, dy: Self.verticalInset))
+            imageView.image = restingImage
             imageView.imageScaling = .scaleProportionallyUpOrDown
             imageView.setAccessibilityElement(false)
-            window.contentView = imageView
+            container.addSubview(imageView)
+            window.contentView = container
+            self.imageView = imageView
             panel = window
             NSWorkspace.shared.notificationCenter.addObserver(
                 self, selector: #selector(accessibilityChanged),
@@ -72,10 +86,8 @@ final class MascotPresentation: NSObject {
         guard let panel else { return }
         let wasVisible = panel.isVisible
         placePanel()
-        if !wasVisible {
-            panel.orderFrontRegardless()
-            playBurst()
-        }
+        if !wasVisible { panel.orderFrontRegardless() }
+        if !wasVisible || changedSticker { playBurst() }
     }
 
     func hide() {
@@ -84,20 +96,25 @@ final class MascotPresentation: NSObject {
     }
 
     func playBurst() {
-        guard panel?.isVisible == true, isAvailable else { return }
+        guard panel?.isVisible == true, restingImage != nil else { return }
         stopBurst()
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
 
         animation = Task { [weak self] in
             guard let self else { return }
-            for index in frames.indices.dropFirst() {
-                do {
-                    try await Task.sleep(for: .milliseconds(105))
-                } catch {
-                    return
+            if sticker != nil {
+                let frames = 14
+                for frame in 1...frames {
+                    do { try await Task.sleep(for: .milliseconds(24)) } catch { return }
+                    let progress = Double(frame) / Double(frames)
+                    moveSticker(by: CGFloat(sin(progress * .pi)) * 10)
                 }
-                guard !Task.isCancelled else { return }
-                display(frames[index])
+                moveSticker(by: 0)
+            } else {
+                for image in frames.dropFirst() {
+                    do { try await Task.sleep(for: .milliseconds(105)) } catch { return }
+                    imageView?.image = image
+                }
             }
         }
     }
@@ -105,13 +122,12 @@ final class MascotPresentation: NSObject {
     func stopBurst() {
         animation?.cancel()
         animation = nil
-        if let still = frames.first {
-            display(still)
-        }
+        imageView?.image = restingImage
+        moveSticker(by: 0)
     }
 
-    private func display(_ image: NSImage) {
-        (panel?.contentView as? NSImageView)?.image = image
+    private func moveSticker(by offset: CGFloat) {
+        imageView?.setFrameOrigin(NSPoint(x: 0, y: Self.verticalInset + offset))
     }
 
     private func placePanel() {

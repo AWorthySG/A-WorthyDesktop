@@ -60,6 +60,9 @@ enum DesktopMain {
             throw CocoaError(.fileReadCorruptFile)
         }
         if operation == "--smoke-test" {
+            let expectedStickers = Set(model.pack.assets.keys.filter { $0.hasPrefix("sticker-") })
+            let loadedStickers = Set(model.features.availableMascotStickers.map(\.assetKey))
+            guard expectedStickers.isSubset(of: loadedStickers) else { throw CocoaError(.fileReadCorruptFile) }
             model.setAppearance(.light)
             guard model.appearance == .light && model.status == nil else { throw CocoaError(.fileWriteUnknown) }
             model.setAppearance(.dark)
@@ -71,11 +74,12 @@ enum DesktopMain {
             print("A-Worthy Desktop smoke test passed. Theme, font, appearance persistence and restore verified.")
             return
         }
-        guard arguments.count == 3, let choice = AppearanceChoice(rawValue: arguments[2]) else {
+        guard (3...4).contains(arguments.count), let choice = AppearanceChoice(rawValue: arguments[2]) else {
             throw CocoaError(.fileNoSuchFile)
         }
         _ = NSApplication.shared
         model.appearance = choice
+        if arguments.count == 4, let page = DesktopPage(rawValue: arguments[3]) { model.page = page }
         let scheme: ColorScheme = choice == .dark ? .dark : .light
         let scene = DesktopWindow(model: model, snapshot: true)
             .frame(width: 1070, height: 708)

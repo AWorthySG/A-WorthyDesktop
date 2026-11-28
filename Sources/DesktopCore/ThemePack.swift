@@ -172,6 +172,10 @@ public struct ThemePack: Codable, Equatable, Sendable {
             return bytes.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
         case "jpeg", "jpg":
             return bytes.starts(with: [0xff, 0xd8, 0xff])
+        case "webp":
+            guard bytes.count >= 16, bytes.starts(with: "RIFF".utf8),
+                  bytes[8..<12].elementsEqual("WEBP".utf8) else { return false }
+            return ["VP8 ", "VP8L", "VP8X"].contains(String(decoding: bytes[12..<16], as: UTF8.self))
         case "gif":
             return bytes.starts(with: "GIF87a".utf8) || bytes.starts(with: "GIF89a".utf8)
         case "tif", "tiff":

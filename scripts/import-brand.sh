@@ -20,11 +20,28 @@ import zipfile
 
 archive, output, sprite = sys.argv[1:]
 output = Path(output)
+sticker_files = {
+    "celebrate": "sticker-celebrate.jpg",
+    "cheer": "sticker-cheer.webp",
+    "dad": "sticker-dad.webp",
+    "fishing": "sticker-fishing.jpg",
+    "login": "sticker-login.webp",
+    "reading": "sticker-reading.webp",
+    "wave": "sticker-wave.jpg",
+}
 with zipfile.ZipFile(archive) as brand:
     source = json.loads(brand.read("A-Worthy/tokens.json"))
     assert source["name"] == "A-Worthy" and source["version"] == 1
     assets = output / "assets"
     (assets / "brand-mark.jpeg").write_bytes(brand.read("A-Worthy/assets/Logos/logo-aworthy.jpeg"))
+    for filename in sticker_files.values():
+        (assets / filename).write_bytes(brand.read(f"A-Worthy/assets/Mascots/{filename}"))
+    (assets / "mascot-home.webp").write_bytes(
+        brand.read("A-Worthy/assets/Mascot icons/lms/dashboard_home.webp")
+    )
+    (assets / "mascot-documents.webp").write_bytes(
+        brand.read("A-Worthy/assets/Mascot icons/board/documents.webp")
+    )
 
 roles = set("bg bg-sidebar bg-card bg-muted bg-hover text text-sec ink ink-shadow accent accent-ink".split())
 colors = {token["name"]: token["value"] for token in source["color"]["tokens"] if token["name"] in roles}
@@ -41,10 +58,12 @@ manifest = {
     "assets": {
         "brand-mark": "assets/brand-mark.jpeg",
         "brand-badge": "assets/brand-badge.png",
+        "launcher-icon": "assets/launcher-icon.png",
         "wallpaper-light": "assets/wallpaper-light.png",
         "wallpaper-dark": "assets/wallpaper-dark.png",
         "folder-light": "assets/folder-light.png",
         "folder-dark": "assets/folder-dark.png",
+        **{f"sticker-{pose}": f"assets/{filename}" for pose, filename in sticker_files.items()},
     },
 }
 if sprite:

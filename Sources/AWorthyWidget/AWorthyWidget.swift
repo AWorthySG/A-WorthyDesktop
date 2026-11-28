@@ -1,3 +1,4 @@
+import AppKit
 import DesktopPresentation
 import SwiftUI
 import WidgetKit
@@ -30,7 +31,14 @@ struct ThemeWidgetView: View {
         let style = entry.theme.style(for: scheme)
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Image(systemName: "sparkle").widgetAccentable()
+                if let url = Bundle.main.url(forResource: "Mascot", withExtension: "png"),
+                   let mascot = NSImage(contentsOf: url) {
+                    Image(nsImage: mascot).resizable().scaledToFit()
+                        .frame(width: 26, height: 26)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "sparkle").widgetAccentable()
+                }
                 Text("A-Worthy").font(DesktopTypography.font(12, weight: 850))
             }
             .foregroundStyle(renderingMode == .fullColor ? style.color("accent-ink") : .primary)
