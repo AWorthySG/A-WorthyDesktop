@@ -2,3 +2,6 @@
 .clawness/*
 !.clawness/memory.md
 !.clawness/rules/
+
+# Claude chat exports — personal conversation logs
+.claude/chat-exports/
