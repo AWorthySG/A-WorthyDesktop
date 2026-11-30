@@ -1,0 +1,409 @@
+import AppKit
+import Combine
+import CoreText
+import IOKit.ps
+import Network
+import SwiftUI
+
+/// An off-screen render of the same controls as the desktop panel.
+@MainActor
+public struct AworthyTopBarSnapshot: View {
+    public static let height: CGFloat = 56
+    public static let preferredWidth: CGFloat = 720
+
+    private let palette: DesktopFeaturesPalette
+    private let connectedViaWiFi: Bool?
+    private let batteryPercent: Int?
+    private let charging: Bool
+    private let date: Date
+    private let width: CGFloat
+
+    public init(dark: Bool, connectedViaWiFi: Bool?, batteryPercent: Int?, charging: Bool = false,
+                date: Date = Date(), width: CGFloat = Self.preferredWidth) {
+        palette = .standard(dark: dark)
+        self.connectedViaWiFi = connectedViaWiFi
+        self.batteryPercent = batteryPercent
+        self.charging = charging
+        self.date = date
+        self.width = width
+    }
+
+    public var body: some View {
+        TopBarContent(palette: palette, connectedViaWiFi: connectedViaWiFi, batteryPercent: batteryPercent,
+                      charging: charging, date: date, openManager: {}, openLauncher: {})
+            .frame(width: width, height: Self.height)
+    }
+}
+
+@MainActor
+final class TopBarPresentation: NSObject {
+    private var panel: NSPanel?
+    private var host: TopBarHostingView?
+    private var status: TopBarStatus?
+    private var displayID: CGDirectDisplayID?
+
+    func show(palette: DesktopFeaturesPalette, openManager: @escaping () -> Void,
+              openLauncher: @escaping () -> Void) {
+        if panel == nil {
+            guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+            displayID = Self.id(of: screen)
+            let status = TopBarStatus()
+            let host = TopBarHostingView(rootView: LiveTopBar(
+                palette: palette, status: status, openManager: openManager, openLauncher: openLauncher
+            ))
+            let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: true)
+            panel.contentView = host
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.hidesOnDeactivate = false
+            panel.isMovable = false
+            panel.isExcludedFromWindowsMenu = true
+            panel.isReleasedWhenClosed = false
+            panel.animationBehavior = .none
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+            self.status = status
+            self.host = host
+            self.panel = panel
+            NotificationCenter.default.addObserver(self, selector: #selector(reposition),
+                                                   name: NSApplication.didChangeScreenParametersNotification,
+                                                   object: nil)
+            reposition()
+        } else if let status {
+            // Keep the observers and panel while theme colors change.
+            host?.rootView = LiveTopBar(palette: palette, status: status,
+                                        openManager: openManager, openLauncher: openLauncher)
+        }
+    }
+
+    func hide() {
+        guard let panel else { return }
+        NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification,
+                                                  object: nil)
+        status?.stop()
+        panel.close()
+        self.panel = nil
+        host = nil
+        status = nil
+        displayID = nil
+    }
+
+    @objc private func reposition() {
+        guard let panel else { return }
+        let screen = NSScreen.screens.first { Self.id(of: $0) == displayID } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let screen else {
+            panel.orderOut(nil)
+            status?.stop()
+            return
+        }
+        displayID = Self.id(of: screen)
+        let visible = screen.visibleFrame
+        let height = AworthyTopBarSnapshot.height
+        let width = min(AworthyTopBarSnapshot.preferredWidth, visible.width - 28)
+        let safeTop = min(visible.maxY, screen.frame.maxY - max(28, screen.safeAreaInsets.top))
+        guard width >= 282, safeTop - visible.minY >= height + 7 else {
+            panel.orderOut(nil)
+            status?.stop()
+            return
+        }
+        panel.setFrame(NSRect(x: visible.midX - width / 2, y: safeTop - height - 7,
+                              width: width, height: height), display: true)
+        panel.orderFrontRegardless()
+        status?.start()
+    }
+
+    private static func id(of screen: NSScreen) -> CGDirectDisplayID? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+}
+
+@MainActor
+private final class TopBarHostingView: NSHostingView<LiveTopBar> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+private final class TopBarStatus: ObservableObject {
+    @Published private(set) var connectedViaWiFi: Bool?
+    @Published private(set) var batteryPercent: Int?
+    @Published private(set) var charging = false
+    private var monitor: NWPathMonitor?
+    private var batteryTimer: Timer?
+    private var generation = UUID()
+
+    func start() {
+        guard monitor == nil else { return }
+        let monitor = NWPathMonitor()
+        let generation = self.generation
+        monitor.pathUpdateHandler = { [weak self] path in
+            let connected = path.status == .satisfied && path.usesInterfaceType(.wifi)
+            Task { @MainActor in
+                guard self?.generation == generation else { return }
+                self?.connectedViaWiFi = connected
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "A-Worthy Desktop top bar Wi-Fi"))
+        self.monitor = monitor
+        refreshBattery()
+        batteryTimer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshBattery() }
+        }
+    }
+
+    func stop() {
+        generation = UUID()
+        monitor?.cancel()
+        monitor = nil
+        batteryTimer?.invalidate()
+        batteryTimer = nil
+        connectedViaWiFi = nil
+    }
+
+    private func refreshBattery() {
+        if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+           let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] {
+            for source in sources {
+                guard let info = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any],
+                      info[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                      let current = info[kIOPSCurrentCapacityKey] as? Double,
+                      let maximum = info[kIOPSMaxCapacityKey] as? Double,
+                      maximum > 0, maximum.isFinite, current.isFinite else { continue }
+                batteryPercent = Int(min(100, max(0, (current / maximum * 100).rounded())))
+                charging = info[kIOPSIsChargingKey] as? Bool ?? false
+                return
+            }
+        }
+        batteryPercent = nil
+        charging = false
+    }
+}
+
+@MainActor
+private struct LiveTopBar: View {
+    let palette: DesktopFeaturesPalette
+    @ObservedObject var status: TopBarStatus
+    let openManager: () -> Void
+    let openLauncher: () -> Void
+
+    var body: some View {
+        TimelineView(.everyMinute) { entry in
+            TopBarContent(palette: palette, connectedViaWiFi: status.connectedViaWiFi,
+                          batteryPercent: status.batteryPercent, charging: status.charging,
+                          date: entry.date, openManager: openManager, openLauncher: openLauncher)
+        }
+    }
+}
+
+@MainActor
+private struct TopBarContent: View {
+    let palette: DesktopFeaturesPalette
+    let connectedViaWiFi: Bool?
+    let batteryPercent: Int?
+    let charging: Bool
+    let date: Date
+    let openManager: () -> Void
+    let openLauncher: () -> Void
+
+    private var ink: Color { Color(nsColor: palette.foreground) }
+    private var paper: Color { Color(nsColor: palette.surface) }
+    private var muted: Color { ink.opacity(0.69) }
+    private var wifiInk: Color {
+        guard connectedViaWiFi == true else { return muted }
+        return palette.dark ? Color(red: 0.63, green: 0.86, blue: 0.71) : Color(red: 0.10, green: 0.41, blue: 0.25)
+    }
+    private var wifiLabel: String {
+        switch connectedViaWiFi {
+        case true?: "Wi-Fi is the active network route"
+        case false?: "Wi-Fi is not the active network route"
+        case nil: "Wi-Fi route status unavailable"
+        }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let compact = proxy.size.width < 580
+            HStack(spacing: compact ? 7 : 12) {
+                brand(compact: compact)
+                if !compact { rule }
+                action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
+                Spacer(minLength: 4)
+                statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: compact)
+                    .accessibilityLabel(wifiLabel)
+                if let batteryPercent {
+                    statusChip(charging ? .charging : .battery, title: "\(batteryPercent)%",
+                               color: charging ? wifiInk : ink, compact: false)
+                        .accessibilityLabel(charging ? "Battery \(batteryPercent) percent, charging"
+                                            : "Battery \(batteryPercent) percent")
+                }
+                if !compact { rule }
+                Text(date, format: .dateTime.hour().minute())
+                    .font(TopBarTypography.font(compact ? 12 : 13, weight: 800))
+                    .monospacedDigit()
+                    .fixedSize()
+                    .accessibilityLabel("Time")
+                    .accessibilityValue(date.formatted(.dateTime.hour().minute()))
+                action(.settings, title: "Theme settings", compact: true, invoke: openManager)
+            }
+            .padding(.horizontal, compact ? 8 : 12)
+            .frame(width: max(0, proxy.size.width - 6), height: max(0, proxy.size.height - 8))
+            .background {
+                let casing = RoundedRectangle(cornerRadius: 15)
+                casing.fill(palette.shadow).offset(x: 2, y: 3)
+                casing.fill(paper)
+                casing.strokeBorder(palette.outline, lineWidth: 2)
+            }
+            .padding(.leading, 2)
+            .padding(.top, 2)
+        }
+        .foregroundStyle(ink)
+        .colorScheme(palette.dark ? .dark : .light)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("A-Worthy top bar")
+    }
+
+    private var rule: some View {
+        Rectangle().fill(palette.outline.opacity(0.5))
+            .frame(width: 1, height: 21)
+            .accessibilityHidden(true)
+    }
+
+    private func brand(compact: Bool) -> some View {
+        HStack(spacing: 7) {
+            TopBarGlyph(.spark)
+                .stroke(palette.focus, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                .frame(width: 22, height: 22)
+                .background(palette.focus.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                .accessibilityHidden(true)
+            if !compact {
+                Text("A-Worthy")
+                    .font(TopBarTypography.font(16, weight: 950))
+                    .fixedSize()
+            }
+        }
+        .accessibilityLabel("A-Worthy")
+    }
+
+    private func action(_ icon: TopBarGlyph.Kind, title: String, compact: Bool, invoke: @escaping () -> Void) -> some View {
+        Button(action: invoke) {
+            HStack(spacing: 6) {
+                symbol(icon, color: palette.focus)
+                if !compact {
+                    Text(title).font(TopBarTypography.font(13, weight: 850)).fixedSize()
+                }
+            }
+            .padding(.horizontal, compact ? 6 : 9)
+            .frame(height: 31)
+            .background(palette.focus.opacity(0.15), in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9).strokeBorder(palette.focus.opacity(0.36), lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+
+    private func statusChip(_ icon: TopBarGlyph.Kind, title: String, color: Color, compact: Bool) -> some View {
+        HStack(spacing: 5) {
+            symbol(icon, color: color)
+            if !compact {
+                Text(title)
+                    .font(TopBarTypography.font(12, weight: 850))
+                    .monospacedDigit()
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, compact ? 6 : 8)
+        .frame(height: 31)
+        .foregroundStyle(color)
+        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+        .accessibilityElement(children: .ignore)
+    }
+
+    private func symbol(_ kind: TopBarGlyph.Kind, color: Color) -> some View {
+        TopBarGlyph(kind)
+            .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+            .frame(width: 18, height: 18)
+            .accessibilityHidden(true)
+    }
+}
+
+@MainActor
+private enum TopBarTypography {
+    private static let base: CTFont? = {
+        if let url = Bundle.main.url(forResource: "Nunito", withExtension: "ttf"),
+           let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+           let descriptor = descriptors.first {
+            _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            return CTFontCreateWithFontDescriptor(descriptor, 14, nil)
+        }
+        for name in ["Nunito", "Nunito-Regular"] {
+            if let font = NSFont(name: name, size: 14) { return font as CTFont }
+        }
+        return nil
+    }()
+
+    static func font(_ size: CGFloat, weight: Int) -> Font {
+        guard let base else { return .system(size: size, weight: .bold, design: .rounded) }
+        let variation = [NSNumber(value: 0x77676874): NSNumber(value: weight)]
+        let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontVariationAttribute: variation] as CFDictionary)
+        return Font(CTFontCreateCopyWithAttributes(base, size, nil, descriptor))
+    }
+}
+
+private struct TopBarGlyph: Shape {
+    enum Kind { case spark, search, wifi, battery, charging, settings }
+    let kind: Kind
+
+    init(_ kind: Kind) { self.kind = kind }
+
+    func path(in rect: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width / 24, y: rect.minY + y * rect.height / 24)
+        }
+        func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            let origin = point(x, y), far = point(x + w, y + h)
+            return CGRect(origin: origin, size: CGSize(width: far.x - origin.x, height: far.y - origin.y))
+        }
+        var path = Path()
+        switch kind {
+        case .spark:
+            path.move(to: point(12, 4))
+            for vertex in [(14.1, 9.7), (20, 12), (14.1, 14.3), (12, 20), (9.9, 14.3),
+                           (4, 12), (9.9, 9.7)] as [(CGFloat, CGFloat)] {
+                path.addLine(to: point(vertex.0, vertex.1))
+            }
+            path.closeSubpath()
+        case .search:
+            path.addEllipse(in: box(4, 4, 12, 12))
+            path.move(to: point(14.5, 14.5)); path.addLine(to: point(20, 20))
+        case .wifi:
+            path.move(to: point(3, 8)); path.addQuadCurve(to: point(21, 8), control: point(12, 0.8))
+            path.move(to: point(6, 12)); path.addQuadCurve(to: point(18, 12), control: point(12, 7))
+            path.move(to: point(9.2, 16)); path.addQuadCurve(to: point(14.8, 16), control: point(12, 13.5))
+            path.addEllipse(in: box(11.4, 19, 1.2, 1.2))
+        case .battery, .charging:
+            path.addRoundedRect(in: box(2, 6, 17, 12), cornerSize: CGSize(width: 2, height: 2))
+            path.move(to: point(22, 10)); path.addLine(to: point(22, 14))
+            if kind == .charging {
+                path.move(to: point(12, 8)); path.addLine(to: point(9, 12.3))
+                path.addLine(to: point(12, 12.3)); path.addLine(to: point(10, 16))
+            } else {
+                path.move(to: point(6, 12)); path.addLine(to: point(14, 12))
+            }
+        case .settings:
+            for index in 0..<24 {
+                let angle = CGFloat(index) * .pi / 12
+                let radius: CGFloat = index.isMultiple(of: 3) ? 7.2 : 9.3
+                let position = point(12 + radius * cos(angle), 12 + radius * sin(angle))
+                if index == 0 { path.move(to: position) } else { path.addLine(to: position) }
+            }
+            path.closeSubpath()
+            path.addEllipse(in: box(9.5, 9.5, 5, 5))
+        }
+        return path
+    }
+}
