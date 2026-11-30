@@ -121,15 +121,15 @@ struct DesktopWindow: View {
                         model.page = page
                     } label: {
                         HStack(spacing: 11) {
-                            Image(systemName: page.symbol)
-                                .frame(width: 17)
+                            MascotIcon(model: model, sticker: page.sticker, symbol: page.symbol, size: 30)
                                 .foregroundStyle(model.page == page ? design.color("accent-ink") : design.color("text-sec"))
+                                .opacity(model.page == page ? 1 : 0.88)
                             Text(page == .surfaces ? "Desktop" : page.rawValue)
                                 .font(DesktopTypography.font(14, weight: model.page == page ? 850 : 675))
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
+                        .padding(.vertical, 5)
                         .contentShape(Rectangle())
                         .background(model.page == page ? design.color("bg-card") : .clear,
                                     in: RoundedRectangle(cornerRadius: 9))
@@ -164,7 +164,9 @@ struct DesktopWindow: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if model.page == .themes {
-                Button("Import theme", systemImage: "square.and.arrow.down", action: model.importTheme)
+                Button { model.importTheme() } label: {
+                    MascotLabel(title: "Import theme", model: model, sticker: "icon-import", symbol: "square.and.arrow.down")
+                }
                     .buttonStyle(StickerButton(design: design))
             }
         }
@@ -200,7 +202,9 @@ struct DesktopWindow: View {
                             .foregroundStyle(design.color("text-sec"))
                             .fixedSize(horizontal: false, vertical: true)
                         if model.pack.id == "a-worthy", model.packDirectory == model.bundledDirectory {
-                            Button("Customize desktop") { model.page = .surfaces }
+                            Button { model.page = .surfaces } label: {
+                    MascotLabel(title: "Customize desktop", model: model, sticker: "icon-desktop", symbol: "macwindow")
+                }
                                 .buttonStyle(StickerButton(design: design, primary: true))
                                 .padding(.top, 3)
                         } else {
@@ -250,7 +254,9 @@ struct DesktopWindow: View {
                         Text("Review backups and return to your original appearance.")
                             .font(DesktopTypography.font(13, weight: 600))
                             .foregroundStyle(design.color("text-sec"))
-                        Button("View recovery", systemImage: "arrow.right") { model.page = .recovery }
+                        Button { model.page = .recovery } label: {
+                    MascotLabel(title: "View recovery", model: model, sticker: "icon-restore", symbol: "arrow.right")
+                }
                             .buttonStyle(StickerButton(design: design))
                     }
                 }
@@ -321,7 +327,9 @@ struct DesktopWindow: View {
                             .foregroundStyle(design.color("text-sec"))
                         Toggle("I use one desktop Space, or Show on all Spaces is on", isOn: $model.oneSpaceConfirmed)
                             .font(DesktopTypography.font(12, weight: 700))
-                        Button("Review wallpaper", systemImage: "photo") { model.previewWallpaper(scheme) }
+                        Button { model.previewWallpaper(scheme) } label: {
+                    MascotLabel(title: "Review wallpaper", model: model, sticker: "icon-themes", symbol: "photo")
+                }
                             .buttonStyle(StickerButton(design: design, primary: true))
                             .disabled(!model.desktopActionsUnlocked || !model.oneSpaceConfirmed)
                     }
@@ -332,7 +340,9 @@ struct DesktopWindow: View {
                         Text(model.selectedFolder.map(\.lastPathComponent) ?? "Choose a local folder with its default icon.")
                             .font(DesktopTypography.font(13))
                             .foregroundStyle(design.color("text-sec"))
-                        Button("Choose folder", systemImage: "folder", action: model.chooseFolder)
+                        Button { model.chooseFolder() } label: {
+                    MascotLabel(title: "Choose folder", model: model, sticker: "icon-folder", symbol: "folder")
+                }
                             .buttonStyle(StickerButton(design: design))
                         Button("Review icon") { model.previewFolder(scheme) }
                             .buttonStyle(StickerButton(design: design, primary: true))
@@ -462,5 +472,60 @@ private struct FeatureRecoveryStatus: View {
         } else if !hasOtherChanges {
             Text("No app-managed changes to restore.").foregroundStyle(design.color("text-sec"))
         }
+    }
+}
+
+/// A theme mascot sticker used as an icon, with an SF Symbol fallback for themes without one.
+struct MascotIcon: View {
+    @ObservedObject var model: DesktopModel
+    let sticker: String
+    let symbol: String
+    var size: CGFloat = 22
+
+    var body: some View {
+        Group {
+            if let image = MascotImageCache.shared.image(model.resource(sticker)) {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.55, weight: .semibold))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A button label with a mascot sticker in place of the usual symbol.
+struct MascotLabel: View {
+    let title: String
+    @ObservedObject var model: DesktopModel
+    let sticker: String
+    let symbol: String
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            MascotIcon(model: model, sticker: sticker, symbol: symbol, size: 24)
+        }
+    }
+}
+
+/// Decodes each sticker once; the sidebar redraws on every page change.
+@MainActor
+final class MascotImageCache {
+    static let shared = MascotImageCache()
+    private var images: [URL: NSImage] = [:]
+
+    func image(_ url: URL?) -> NSImage? {
+        guard let url else { return nil }
+        if let cached = images[url] { return cached }
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        images[url] = image
+        return image
     }
 }
