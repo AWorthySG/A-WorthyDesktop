@@ -129,10 +129,31 @@ final class DesktopModel: ObservableObject {
         features.onOpenManager = { [weak self] in
             self?.page = .themes
             NSApp.activate()
-            NSApp.windows.first { $0.identifier?.rawValue == "main" || $0.title == "A-Worthy Desktop" }?
-                .makeKeyAndOrderFront(nil)
+            if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" || $0.title == "A-Worthy Desktop" }),
+               window.isVisible || window.isMiniaturized {
+                window.makeKeyAndOrderFront(nil)
+            } else {
+                self?.openManagerWindow?()
+            }
+        }
+        features.onModeAppearance = { [weak self] appearance in
+            switch appearance {
+            case .unchanged: break
+            case .system: self?.setAppearance(.system)
+            case .light: self?.setAppearance(.light)
+            case .dark: self?.setAppearance(.dark)
+            }
+        }
+        features.onAgendaChange = { [weak self] snapshot in
+            guard let self, !self.isDemo else { return }
+            if (try? AgendaBridge.publish(snapshot)) == true {
+                WidgetCenter.shared.reloadTimelines(ofKind: AgendaBridge.kind)
+            }
         }
     }
+
+    /// Set by the window scene so the top bar and menu bar item can reopen a closed manager window.
+    var openManagerWindow: (() -> Void)?
 
     func clearStatus() { status = nil }
 

@@ -11,7 +11,7 @@ let package = Package(
     targets: [
         .target(name: "DesktopCore"),
         .target(name: "DesktopIntegrations", dependencies: ["DesktopCore"]),
-        .target(name: "DesktopFeatures"),
+        .target(name: "DesktopFeatures", dependencies: ["DesktopCore"]),
         .target(name: "DesktopPresentation", dependencies: ["DesktopCore"]),
         .executableTarget(
             name: "AWorthyDesktop",
@@ -24,6 +24,6 @@ let package = Package(
         ),
         .testTarget(name: "DesktopCoreTests", dependencies: ["DesktopCore"], path: "tests/DesktopCoreTests"),
         .testTarget(name: "DesktopIntegrationsTests", dependencies: ["DesktopCore", "DesktopIntegrations"], path: "tests/DesktopIntegrationsTests"),
-        .testTarget(name: "DesktopFeaturesTests", dependencies: ["DesktopFeatures"], path: "tests/DesktopFeaturesTests"),
+        .testTarget(name: "DesktopFeaturesTests", dependencies: ["DesktopCore", "DesktopFeatures"], path: "tests/DesktopFeaturesTests"),
     ]
 )

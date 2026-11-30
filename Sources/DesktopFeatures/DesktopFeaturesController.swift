@@ -1,7 +1,9 @@
 import AppKit
 import Combine
+import DesktopCore
 import ImageIO
 import SwiftUI
+import ServiceManagement
 import UniformTypeIdentifiers
 
 public enum MascotCorner: String, CaseIterable, Codable, Identifiable {
@@ -120,6 +122,13 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         var mascotCorner: MascotCorner = .bottomRight
         var mascotSticker: MascotSticker?
         var applications: [LauncherEntry] = []
+        // Added after version 1 shipped. Optional so older preference files still decode.
+        var launcherHotkey: LauncherHotkey?
+        var shortcuts: [LauncherShortcut]?
+        var modes: [WorkMode]?
+        var activeModeID: UUID?
+        var agendaVisible: Bool?
+        var launchAtLogin: Bool?
     }
 
     private struct Settings: Codable {
@@ -130,6 +139,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     private enum FeatureError: LocalizedError {
         case invalidStorage, appLimit, invalidApplication, invalidIcon, missingMascot, unavailableApplication, demo
+        case shortcutLimit, unavailableShortcut, unknownMode, lastShortcut
 
         var errorDescription: String? {
             switch self {
@@ -140,6 +150,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             case .missingMascot: "The Baby A-Worthling artwork is unavailable in this build."
             case .unavailableApplication: "The application moved or is no longer installed. Add it from its current location."
             case .demo: "Application launches are disabled in preview mode."
+            case .shortcutLimit: "The launcher can hold up to 64 shortcuts."
+            case .unavailableShortcut: "The folder or file moved or was deleted. Add it again from its current location."
+            case .unknownMode: "That work mode no longer exists."
+            case .lastShortcut: "Keep at least one shortcut in each work mode."
             }
         }
     }
@@ -149,6 +163,11 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private var storageBlocked = false
     private let mascot: MascotPresentation
     private let topBar = TopBarPresentation()
+    private let hotkey = GlobalHotkey()
+    private var appliedLoginPreference: Bool?
+    private var agendaUpdates: AnyCancellable?
+    let agenda = AgendaProvider()
+    @Published public private(set) var loginItemStatus: SMAppService.Status = .notRegistered
     private var statusItem: NSStatusItem?
     private var statusPopover: NSPopover?
     private var launcherWindow: NSPanel?
@@ -161,6 +180,29 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     @Published private(set) var themeIcon: Data?
     @Published public private(set) var lastError: String?
     public var onOpenManager: (() -> Void)?
+    /// Called when a work mode asks for a different A-Worthy appearance.
+    public var onModeAppearance: ((ModeAppearance) -> Void)?
+    /// Called when today's agenda changes, so the app can share it with the widget.
+    public var onAgendaChange: ((AgendaSnapshot) -> Void)? {
+        get { agenda.onChange }
+        set { agenda.onChange = newValue }
+    }
+
+    public var launcherHotkey: LauncherHotkey? { settings.current.launcherHotkey }
+    public var agendaVisible: Bool { settings.current.agendaVisible == true }
+    public var agendaAccess: AgendaAccess { agenda.access }
+    public var agendaSnapshot: AgendaSnapshot { agenda.snapshot }
+    public var launchAtLogin: Bool { settings.current.launchAtLogin == true }
+    public var shortcuts: [LauncherShortcut] { settings.current.shortcuts ?? [] }
+    public var modes: [WorkMode] { settings.current.modes ?? WorkMode.defaults }
+    public var activeMode: WorkMode? { modes.first { $0.id == settings.current.activeModeID } }
+    /// Shortcuts the launcher shows in the active work mode.
+    public var visibleShortcuts: [LauncherShortcut] {
+        guard let activeMode else { return shortcuts }
+        let visible = activeMode.resolve(applications: applications.map(\.id), shortcuts: shortcuts.map(\.id))
+            .visibleShortcuts
+        return shortcuts.filter { visible.contains($0.id) }
+    }
 
     public var menuBarVisible: Bool { settings.current.menuBarVisible }
     public var topBarVisible: Bool { settings.current.topBarVisible == true }
@@ -196,6 +238,11 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             }
         }
         loadStickerURLs(stickerURLs)
+        appliedLoginPreference = launchAtLogin
+        // Views that observe this controller also redraw when calendar access or the agenda changes.
+        agendaUpdates = agenda.objectWillChange.sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.objectWillChange.send() }
+        }
         synchronizePresentations()
     }
 
@@ -255,6 +302,186 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         mascot.stopBurst()
     }
 
+    // MARK: Launcher shortcut, login and agenda
+
+    /// Sets the key combination that opens the launcher from any app. `nil` turns it off.
+    public func setLauncherHotkey(_ hotkey: LauncherHotkey?) {
+        modify { $0.launcherHotkey = hotkey }
+    }
+
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        modify { $0.launchAtLogin = enabled ? true : nil }
+    }
+
+    public func openLoginItemsSettings() {
+        LoginItem.openSettings()
+    }
+
+    public func setAgendaVisible(_ visible: Bool) {
+        modify { $0.agendaVisible = visible ? true : nil }
+    }
+
+    public func requestAgendaAccess() {
+        agenda.requestAccess()
+    }
+
+    public func openAgendaPrivacySettings() {
+        agenda.openPrivacySettings()
+    }
+
+    // MARK: Launcher shortcuts
+
+    /// Adds a folder or a document chosen in Finder.
+    public func addShortcut(at url: URL, kind: LauncherShortcut.Kind) throws {
+        guard kind != .website else { throw ShortcutError.invalidAddress }
+        let item = url.resolvingSymlinksInPath().standardizedFileURL
+        let directory = (try item.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true
+        let isPackage = (try? item.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
+        if kind == .folder, !directory || isPackage { throw ShortcutError.notAFolder }
+        if kind == .document, directory && !isPackage { throw ShortcutError.notADocument }
+        guard !shortcuts.contains(where: { $0.kind == kind && $0.location == item.path }) else { return }
+        let shortcut = try LauncherShortcut(name: item.lastPathComponent, kind: kind, location: item.path,
+                                            bookmark: try item.bookmarkData(options: [.minimalBookmark]))
+        try appendShortcut(shortcut)
+    }
+
+    public func addWebsite(name: String?, address: String) throws {
+        let shortcut = try LauncherShortcut.website(name: name, address: address)
+        guard !shortcuts.contains(where: { $0.kind == .website && $0.location == shortcut.location }) else { return }
+        try appendShortcut(shortcut)
+    }
+
+    func chooseShortcut(kind: LauncherShortcut.Kind) {
+        guard !demoMode, kind != .website else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = kind == .folder
+        panel.canChooseFiles = kind == .document
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = URL.homeDirectory
+        panel.prompt = "Add"
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            self?.perform {
+                for url in panel.urls { try self?.addShortcut(at: url, kind: kind) }
+            }
+        }
+    }
+
+    func removeShortcut(_ shortcut: LauncherShortcut) {
+        modify { preferences in
+            preferences.shortcuts = (preferences.shortcuts ?? []).filter { $0.id != shortcut.id }
+            if preferences.shortcuts?.isEmpty == true { preferences.shortcuts = nil }
+        }
+    }
+
+    func icon(for shortcut: LauncherShortcut) -> NSImage {
+        if shortcut.kind != .website, let url = Self.resolve(shortcut) {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        return NSImage(systemSymbolName: shortcut.kind.symbol, accessibilityDescription: nil) ?? NSImage()
+    }
+
+    func open(_ shortcut: LauncherShortcut) {
+        perform {
+            guard !demoMode else { throw FeatureError.demo }
+            let target: URL?
+            switch shortcut.kind {
+            case .website: target = URL(string: shortcut.location)
+            case .folder, .document: target = Self.resolve(shortcut)
+            }
+            guard let target else { throw FeatureError.unavailableShortcut }
+            guard NSWorkspace.shared.open(target) else { throw FeatureError.unavailableShortcut }
+            launcherWindow?.orderOut(nil)
+        }
+    }
+
+    private func appendShortcut(_ shortcut: LauncherShortcut) throws {
+        var next = settings
+        var list = next.current.shortcuts ?? []
+        guard list.count < 64 else { throw FeatureError.shortcutLimit }
+        list.append(shortcut)
+        next.current.shortcuts = list
+        try save(next)
+    }
+
+    private static func resolve(_ shortcut: LauncherShortcut) -> URL? {
+        var stale = false
+        let resolved = shortcut.bookmark.flatMap {
+            try? URL(resolvingBookmarkData: $0, options: [.withoutMounting, .withoutUI], relativeTo: nil,
+                     bookmarkDataIsStale: &stale)
+        }
+        let original = URL(fileURLWithPath: shortcut.location)
+        return [resolved, original].compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    // MARK: Work modes
+
+    /// Switches the launcher favourites and visible shortcuts to the mode, then applies its appearance.
+    public func activateMode(_ id: UUID) {
+        perform {
+            guard let mode = modes.first(where: { $0.id == id }) else { throw FeatureError.unknownMode }
+            var next = settings
+            let resolved = mode.resolve(applications: applications.map(\.id), shortcuts: shortcuts.map(\.id))
+            for index in next.current.applications.indices {
+                next.current.applications[index].favorite = resolved.favorites.contains(next.current.applications[index].id)
+            }
+            next.current.modes = modes
+            next.current.activeModeID = id
+            try save(next)
+            if mode.appearance != .unchanged { onModeAppearance?(mode.appearance) }
+        }
+    }
+
+    /// Leaves the current mode. Favourites stay as they are and every shortcut is shown.
+    public func clearActiveMode() {
+        modify { $0.activeModeID = nil }
+    }
+
+    /// Records the current favourites and visible shortcuts in the mode.
+    public func updateMode(_ id: UUID) {
+        perform {
+            guard let index = modes.firstIndex(where: { $0.id == id }) else { throw FeatureError.unknownMode }
+            var list = modes
+            list[index] = list[index].capturing(favorites: applications.filter(\.favorite).map(\.id),
+                                                shortcuts: visibleShortcuts.map(\.id))
+            var next = settings
+            next.current.modes = list
+            try save(next)
+        }
+    }
+
+    public func setModeAppearance(_ appearance: ModeAppearance, for id: UUID) {
+        perform {
+            guard let index = modes.firstIndex(where: { $0.id == id }) else { throw FeatureError.unknownMode }
+            var list = modes
+            list[index].appearance = appearance
+            var next = settings
+            next.current.modes = list
+            try save(next)
+        }
+    }
+
+    func isShortcut(_ shortcut: LauncherShortcut, visibleIn mode: WorkMode) -> Bool {
+        mode.resolve(applications: [], shortcuts: shortcuts.map(\.id)).visibleShortcuts.contains(shortcut.id)
+    }
+
+    /// Shows or hides a shortcut in a mode. An empty list means "show all", so the last visible
+    /// shortcut cannot be hidden.
+    func setShortcut(_ shortcut: LauncherShortcut, visible: Bool, inMode id: UUID) {
+        perform {
+            guard let index = modes.firstIndex(where: { $0.id == id }) else { throw FeatureError.unknownMode }
+            let all = shortcuts.map(\.id)
+            var shown = Set(modes[index].resolve(applications: [], shortcuts: all).visibleShortcuts)
+            if visible { shown.insert(shortcut.id) } else { shown.remove(shortcut.id) }
+            guard !shown.isEmpty else { throw FeatureError.lastShortcut }
+            var list = modes
+            list[index].shortcuts = shown.count == all.count ? [] : all.filter(shown.contains)
+            var next = settings
+            next.current.modes = list
+            try save(next)
+        }
+    }
+
     public func restoreOriginals() throws {
         lastError = nil
         do {
@@ -282,6 +509,9 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             window.contentMinSize = NSSize(width: 370, height: 385)
             window.hidesOnDeactivate = false
             window.isReleasedWhenClosed = false
+            // Open on whichever desktop Space is active, including over full-screen apps.
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            window.level = .floating
             window.contentViewController = NSHostingController(rootView: DesktopLauncherView(controller: self))
             window.center()
             launcherWindow = window
@@ -289,6 +519,19 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         statusPopover?.performClose(nil)
         NSApp.activate()
         launcherWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Opens the launcher, or hides it when it is already the front window.
+    func toggleLauncher() {
+        if let launcherWindow, launcherWindow.isVisible, launcherWindow.isKeyWindow {
+            hideLauncher()
+        } else {
+            showLauncher()
+        }
+    }
+
+    func hideLauncher() {
+        launcherWindow?.orderOut(nil)
     }
 
     func chooseApplications() {
@@ -480,7 +723,36 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         } else {
             mascot.hide()
         }
+        synchronizeHotkey()
+        synchronizeLoginItem()
+        if agendaVisible { agenda.start() } else { agenda.stop() }
         synchronizeTopBar()
+    }
+
+    private func synchronizeHotkey() {
+        guard let launcherHotkey else {
+            hotkey.unregister()
+            return
+        }
+        do {
+            try hotkey.register(launcherHotkey) { [weak self] in self?.toggleLauncher() }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// Changes the login item only when the saved choice changes, so a choice made directly in
+    /// System Settings › General › Login Items is not overwritten at launch.
+    private func synchronizeLoginItem() {
+        if appliedLoginPreference != launchAtLogin {
+            do {
+                try LoginItem.set(launchAtLogin)
+                appliedLoginPreference = launchAtLogin
+            } catch {
+                lastError = "macOS did not change the login item: " + error.localizedDescription
+            }
+        }
+        loginItemStatus = LoginItem.status
     }
 
     private func synchronizeTopBar() {
@@ -491,6 +763,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         }
         topBar.show(
             palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua),
+            agenda: agendaVisible ? agenda : nil,
             openManager: { [weak self] in self?.onOpenManager?() },
             openLauncher: { [weak self] in self?.showLauncher() }
         )

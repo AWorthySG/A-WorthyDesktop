@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 public enum GuidedSetting: String, Codable, CaseIterable, Identifiable, Sendable {
-    case dockPosition, dockAutoHide, dockMagnification, dockRecentApps, menuBarAutoHide, menuBarSpotlight
+    case dockPosition, dockAutoHide, dockMagnification, dockRecentApps, menuBarAutoHide, menuBarSpotlight, wallpaperAllSpaces
 
     public var id: Self { self }
 
@@ -15,6 +15,7 @@ public enum GuidedSetting: String, Codable, CaseIterable, Identifiable, Sendable
         case .dockRecentApps: "Show suggested and recent apps in Dock"
         case .menuBarAutoHide: "Automatically hide and show the menu bar"
         case .menuBarSpotlight: "Show Spotlight in the menu bar"
+        case .wallpaperAllSpaces: "Show wallpaper on all Spaces"
         }
     }
 
@@ -24,6 +25,8 @@ public enum GuidedSetting: String, Codable, CaseIterable, Identifiable, Sendable
             "System Settings › Desktop & Dock"
         case .menuBarAutoHide, .menuBarSpotlight:
             "System Settings › Menu Bar"
+        case .wallpaperAllSpaces:
+            "System Settings › Wallpaper › Show on all Spaces"
         }
     }
 
@@ -38,7 +41,7 @@ public enum GuidedSetting: String, Codable, CaseIterable, Identifiable, Sendable
     public var suggestedValue: String {
         switch self {
         case .dockPosition: "Bottom"
-        case .dockAutoHide, .dockMagnification: "On"
+        case .dockAutoHide, .dockMagnification, .wallpaperAllSpaces: "On"
         case .dockRecentApps, .menuBarSpotlight: "Off"
         case .menuBarAutoHide: "In Full Screen Only"
         }

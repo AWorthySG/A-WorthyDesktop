@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import Testing
 import UniformTypeIdentifiers
+import DesktopCore
 @testable import DesktopFeatures
 
 @MainActor
@@ -151,4 +152,89 @@ private func makeSprite(at directory: URL) throws -> URL {
     CGImageDestinationAddImage(image, pixels, nil)
     try #require(CGImageDestinationFinalize(image))
     return file
+}
+
+@MainActor
+@Test func shortcutsModesAndEverydaySettingsPersistAndRestore() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "features.json")
+    let folder = directory.appending(path: "To mark", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let document = directory.appending(path: "Syllabus.pdf")
+    try Data("%PDF".utf8).write(to: document)
+    let first = try makeApplication(in: directory, id: "com.example.first", name: "First")
+    let second = try makeApplication(in: directory, id: "com.example.second", name: "Second")
+    let controller = DesktopFeaturesController(storageURL: file, demoMode: true)
+
+    try controller.addApplications([first, second])
+    try controller.addShortcut(at: folder, kind: .folder)
+    try controller.addShortcut(at: folder, kind: .folder)
+    try controller.addShortcut(at: document, kind: .document)
+    try controller.addWebsite(name: "LMS", address: "lms.example.org")
+    #expect(controller.shortcuts.map(\.name) == ["To mark", "Syllabus.pdf", "LMS"])
+    #expect(throws: ShortcutError.notAFolder) { try controller.addShortcut(at: document, kind: .folder) }
+    #expect(throws: ShortcutError.notADocument) { try controller.addShortcut(at: folder, kind: .document) }
+
+    // Saving a mode records favourites; activating another mode replaces them.
+    let marking = try #require(controller.modes.first { $0.name == "Marking" })
+    let teaching = try #require(controller.modes.first { $0.name == "Teaching" })
+    var requested: [ModeAppearance] = []
+    controller.onModeAppearance = { requested.append($0) }
+    controller.activateMode(marking.id)
+    let firstEntry = try #require(controller.applications.first { $0.name == "First" })
+    controller.toggleFavorite(firstEntry)
+    controller.setShortcut(controller.shortcuts[2], visible: false, inMode: marking.id)
+    controller.updateMode(marking.id)
+    controller.activateMode(teaching.id)
+    #expect(controller.applications.allSatisfy { !$0.favorite })
+    #expect(controller.visibleShortcuts.count == 3)
+    controller.activateMode(marking.id)
+    #expect(controller.applications.filter(\.favorite).map(\.name) == ["First"])
+    #expect(controller.visibleShortcuts.map(\.name) == ["To mark", "Syllabus.pdf"])
+    #expect(requested == [.light, .light, .light])
+
+    // Hiding the last visible shortcut is refused because an empty list means "show all".
+    controller.setShortcut(controller.shortcuts[0], visible: false, inMode: marking.id)
+    controller.setShortcut(controller.shortcuts[1], visible: false, inMode: marking.id)
+    #expect(controller.lastError != nil)
+    #expect(controller.visibleShortcuts.count == 1)
+
+    controller.setLauncherHotkey(.optionSpace)
+    controller.setLaunchAtLogin(true)
+    controller.setAgendaVisible(true)
+
+    let reopened = DesktopFeaturesController(storageURL: file, demoMode: true)
+    #expect(reopened.launcherHotkey == .optionSpace)
+    #expect(reopened.launchAtLogin)
+    #expect(reopened.agendaVisible)
+    #expect(reopened.activeMode?.id == marking.id)
+    #expect(reopened.shortcuts.count == 3)
+
+    try reopened.restoreOriginals()
+    let restored = DesktopFeaturesController(storageURL: file, demoMode: true)
+    #expect(restored.launcherHotkey == nil)
+    #expect(!restored.launchAtLogin)
+    #expect(!restored.agendaVisible)
+    #expect(restored.activeMode == nil)
+    #expect(restored.shortcuts.isEmpty)
+    #expect(restored.modes == WorkMode.defaults)
+}
+
+@MainActor
+@Test func preferencesSavedBeforeVersionZeroPointTwoStillLoad() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "features.json")
+    let preferences: [String: Any] = [
+        "menuBarVisible": true, "mascotVisible": false, "mascotCorner": "bottomRight", "applications": [],
+    ]
+    let stored: [String: Any] = ["version": 1, "original": preferences, "current": preferences]
+    try JSONSerialization.data(withJSONObject: stored).write(to: file)
+
+    let controller = DesktopFeaturesController(storageURL: file, demoMode: true)
+    #expect(controller.lastError == nil)
+    #expect(controller.menuBarVisible)
+    #expect(controller.launcherHotkey == nil && !controller.launchAtLogin && !controller.agendaVisible)
+    #expect(controller.shortcuts.isEmpty && controller.modes == WorkMode.defaults)
 }

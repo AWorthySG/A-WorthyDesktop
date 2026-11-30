@@ -1,7 +1,9 @@
 import AppKit
+import DesktopCore
 import DesktopFeatures
 import DesktopIntegrations
 import DesktopPresentation
+import ServiceManagement
 import SwiftUI
 
 private typealias ViewState<Value> = SwiftUI.State<Value>
@@ -24,7 +26,7 @@ struct GuidedSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            CardTitle(title: restoring ? "Guided restore" : "Dock and menu bar", symbol: "slider.horizontal.3", design: design)
+            CardTitle(title: restoring ? "Guided restore" : "Dock, menu bar and wallpaper", symbol: "slider.horizontal.3", design: design)
             Text(restoring ? "Set the saved value in System Settings, then confirm what you see." :
                  "Check the existing value in System Settings. Save it here before making a guided change.")
                 .font(DesktopTypography.font(13))
@@ -126,8 +128,56 @@ struct CompanionPage: View {
                         .foregroundStyle(design.color("text-sec"))
                 }
             }
+            StickerCard(design: design) { everyday }
             if let message = controller.lastError {
                 Text(message).foregroundStyle(design.color("accent-ink"))
+            }
+        }
+    }
+
+    private var everyday: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            CardTitle(title: "Every desktop, every day", symbol: "bolt", design: design)
+            Text("The top bar, companion and launcher appear on every desktop Space. Restore original appearance turns all of these off again.")
+                .font(DesktopTypography.font(13))
+                .foregroundStyle(design.color("text-sec"))
+            Picker("Open the launcher from any app", selection: Binding(
+                get: { controller.launcherHotkey },
+                set: controller.setLauncherHotkey
+            )) {
+                Text("Off").tag(LauncherHotkey?.none)
+                ForEach(LauncherHotkey.allCases) { Text($0.label).tag(Optional($0)) }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            Divider().padding(.vertical, 3)
+            Toggle("Open A-Worthy Desktop when I log in", isOn: Binding(get: { controller.launchAtLogin },
+                                                                       set: controller.setLaunchAtLogin))
+            if controller.launchAtLogin && controller.loginItemStatus == .requiresApproval {
+                HStack {
+                    Text("macOS needs your approval in Login Items.")
+                        .font(DesktopTypography.font(12, weight: 700))
+                        .foregroundStyle(design.color("accent-ink"))
+                    Button("Open Login Items", action: controller.openLoginItemsSettings)
+                        .buttonStyle(StickerButton(design: design))
+                }
+            }
+            Text("At login the app starts without its window, so only your desktop surfaces appear.")
+                .font(DesktopTypography.font(12))
+                .foregroundStyle(design.color("text-sec"))
+            Divider().padding(.vertical, 3)
+            Toggle("Show today’s calendar and reminders", isOn: Binding(get: { controller.agendaVisible },
+                                                                       set: controller.setAgendaVisible))
+            Text("Adds your next lesson to the top bar and a Today list to the menu bar panel and widget. A-Worthy only reads Calendar and Reminders.")
+                .font(DesktopTypography.font(12))
+                .foregroundStyle(design.color("text-sec"))
+            if controller.agendaVisible && controller.agendaAccess == .denied {
+                HStack {
+                    Text("Calendar or Reminders access is off.")
+                        .font(DesktopTypography.font(12, weight: 700))
+                        .foregroundStyle(design.color("accent-ink"))
+                    Button("Open Privacy Settings", action: controller.openAgendaPrivacySettings)
+                        .buttonStyle(StickerButton(design: design))
+                }
             }
         }
     }

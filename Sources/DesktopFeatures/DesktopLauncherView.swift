@@ -1,6 +1,27 @@
+import DesktopCore
 import SwiftUI
 
 private typealias ViewState<Value> = SwiftUI.State<Value>
+
+/// One row in the launcher: an application or a folder, document or website shortcut.
+enum LauncherItem: Identifiable {
+    case app(LauncherEntry)
+    case shortcut(LauncherShortcut)
+
+    var id: UUID {
+        switch self {
+        case .app(let entry): entry.id
+        case .shortcut(let shortcut): shortcut.id
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .app(let entry): entry.name
+        case .shortcut(let shortcut): shortcut.name
+        }
+    }
+}
 
 @MainActor
 public struct DesktopLauncherView: View {
@@ -14,7 +35,8 @@ public struct DesktopLauncherView: View {
     @FocusState private var searchFocused: Bool
     @ViewState private var query = ""
     @ViewState private var layout: Layout = .applications
-    @ViewState private var selection: LauncherEntry.ID?
+    @ViewState private var selection: UUID?
+    @ViewState private var addingWebsite = false
 
     public init(controller: DesktopFeaturesController) {
         self.controller = controller
@@ -24,14 +46,19 @@ public struct DesktopLauncherView: View {
         controller.palette ?? .standard(dark: colorScheme == .dark)
     }
 
-    private var results: [LauncherEntry] {
-        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return controller.applications.filter {
+    private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var results: [LauncherItem] {
+        let applications = controller.applications.filter {
             (layout == .applications || $0.favorite) && (search.isEmpty || $0.name.localizedStandardContains(search))
         }.sorted {
             if $0.favorite != $1.favorite { return $0.favorite }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
+        // Searching covers every shortcut, including those hidden in the active work mode.
+        let shortcuts = layout == .dock ? [] :
+            (search.isEmpty ? controller.visibleShortcuts : controller.shortcuts.filter { $0.matches(search) })
+        return shortcuts.map(LauncherItem.shortcut) + applications.map(LauncherItem.app)
     }
 
     public var body: some View {
@@ -41,14 +68,13 @@ public struct DesktopLauncherView: View {
                     .font(featureFont(size: 27, weight: .black))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Add Applications", systemImage: "plus", action: controller.chooseApplications)
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                modeMenu
+                addMenu
             }
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass")
                     .accessibilityHidden(true)
-                TextField("Search saved applications", text: $query)
+                TextField("Search apps, folders, files and websites", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onSubmit(launchSelection)
@@ -97,21 +123,72 @@ public struct DesktopLauncherView: View {
         .background(Color(nsColor: palette.surface))
         .tint(Color(nsColor: palette.accent))
         .preferredColorScheme(controller.palette.map { $0.dark ? .dark : .light })
-        .onAppear { searchFocused = true }
+        .onAppear {
+            query = ""
+            searchFocused = true
+        }
+        .onExitCommand { controller.hideLauncher() }
         .onChange(of: results.map(\.id), initial: true) {
             if !results.contains(where: { $0.id == selection }) {
                 selection = results.first?.id
             }
         }
+        .sheet(isPresented: $addingWebsite) {
+            WebsiteShortcutForm(controller: controller, palette: palette, isPresented: $addingWebsite)
+        }
+    }
+
+    private var modeMenu: some View {
+        Menu {
+            ForEach(controller.modes) { mode in
+                Button {
+                    controller.activateMode(mode.id)
+                } label: {
+                    Label(mode.name, systemImage: controller.activeMode?.id == mode.id ? "checkmark" : mode.symbol)
+                }
+            }
+            if let active = controller.activeMode {
+                Divider()
+                Button("Save Current Favourites to “\(active.name)”") { controller.updateMode(active.id) }
+                Picker("Appearance in “\(active.name)”", selection: Binding(
+                    get: { active.appearance },
+                    set: { controller.setModeAppearance($0, for: active.id) }
+                )) {
+                    ForEach(ModeAppearance.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                Button("Leave “\(active.name)”", action: controller.clearActiveMode)
+            }
+        } label: {
+            Label(controller.activeMode?.name ?? "Work mode",
+                  systemImage: controller.activeMode?.symbol ?? "rectangle.stack")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Switch the launcher favourites and appearance for Teaching, Marking or Personal use")
+    }
+
+    private var addMenu: some View {
+        Menu {
+            Button("Applications…", systemImage: "app", action: controller.chooseApplications)
+            Button("Folders…", systemImage: "folder") { controller.chooseShortcut(kind: .folder) }
+            Button("Documents…", systemImage: "doc.text") { controller.chooseShortcut(kind: .document) }
+            Button("Website…", systemImage: "globe") { addingWebsite = true }
+        } label: {
+            Label("Add", systemImage: "plus")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .fixedSize()
     }
 
     private var emptyState: some View {
-        let message = if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            "No applications match your search."
+        let message = if !search.isEmpty {
+            "Nothing matches your search."
         } else if layout == .dock {
             "Star an application to place it in your Dock layout."
         } else {
-            "Choose the applications you want in your launcher."
+            "Add the applications, folders, documents and websites you open most."
         }
         return Text(message)
             .font(featureFont(size: 15))
@@ -128,9 +205,9 @@ public struct DesktopLauncherView: View {
                     columns: [GridItem(.adaptive(minimum: layout == .dock ? 126 : 325), spacing: 10)],
                     alignment: .leading, spacing: 10
                 ) {
-                    ForEach(results) { entry in
-                        tile(entry)
-                            .id(entry.id)
+                    ForEach(results) { item in
+                        tile(item)
+                            .id(item.id)
                     }
                 }
                 .padding(.trailing, 3)
@@ -144,19 +221,19 @@ public struct DesktopLauncherView: View {
         }
     }
 
-    private func tile(_ entry: LauncherEntry) -> some View {
+    private func tile(_ item: LauncherItem) -> some View {
         let dock = layout == .dock
-        let outline = entry.id == selection ? palette.focus : palette.outline
+        let outline = item.id == selection ? palette.focus : palette.outline
         return Group {
             if dock {
                 VStack(spacing: 4) {
-                    launchButton(entry, dock: true)
-                    controls(entry)
+                    launchButton(item, dock: true)
+                    controls(item)
                 }
             } else {
                 HStack(spacing: 4) {
-                    launchButton(entry, dock: false)
-                    controls(entry)
+                    launchButton(item, dock: false)
+                    controls(item)
                 }
             }
         }
@@ -174,19 +251,23 @@ public struct DesktopLauncherView: View {
         }
     }
 
-    private func launchButton(_ entry: LauncherEntry, dock: Bool) -> some View {
-        Button {
-            selection = entry.id
-            controller.launch(entry)
+    private func launchButton(_ item: LauncherItem, dock: Bool) -> some View {
+        let image: NSImage = switch item {
+        case .app(let entry): controller.icon(for: entry)
+        case .shortcut(let shortcut): controller.icon(for: shortcut)
+        }
+        return Button {
+            selection = item.id
+            open(item)
         } label: {
             let stack = dock ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 9))
             stack {
-                Image(nsImage: controller.icon(for: entry))
+                Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
                     .frame(width: dock ? 42 : 25, height: dock ? 42 : 25)
                     .accessibilityHidden(true)
-                Text(entry.name)
+                Text(item.name)
                     .font(featureFont(size: 13, weight: .semibold))
                     .lineLimit(1)
             }
@@ -195,11 +276,19 @@ public struct DesktopLauncherView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Open \(entry.name)")
-        .help("Open \(entry.name)")
+        .accessibilityLabel("Open \(item.name)")
+        .help("Open \(item.name)")
     }
 
-    private func controls(_ entry: LauncherEntry) -> some View {
+    @ViewBuilder
+    private func controls(_ item: LauncherItem) -> some View {
+        switch item {
+        case .app(let entry): applicationControls(entry)
+        case .shortcut(let shortcut): shortcutControls(shortcut)
+        }
+    }
+
+    private func applicationControls(_ entry: LauncherEntry) -> some View {
         HStack(spacing: 5) {
             Button {
                 controller.toggleFavorite(entry)
@@ -230,16 +319,85 @@ public struct DesktopLauncherView: View {
         }
     }
 
+    private func shortcutControls(_ shortcut: LauncherShortcut) -> some View {
+        Menu {
+            Section("Show in work mode") {
+                ForEach(controller.modes) { mode in
+                    Toggle(mode.name, isOn: Binding(
+                        get: { controller.isShortcut(shortcut, visibleIn: mode) },
+                        set: { controller.setShortcut(shortcut, visible: $0, inMode: mode.id) }
+                    ))
+                }
+            }
+            Divider()
+            Button("Remove from Launcher", role: .destructive) { controller.removeShortcut(shortcut) }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Options for \(shortcut.name)")
+        .accessibilityLabel("Options for \(shortcut.name)")
+    }
+
+    private func open(_ item: LauncherItem) {
+        switch item {
+        case .app(let entry): controller.launch(entry)
+        case .shortcut(let shortcut): controller.open(shortcut)
+        }
+    }
+
     private func launchSelection() {
-        guard let entry = results.first(where: { $0.id == selection }) else { return }
-        controller.launch(entry)
+        guard let item = results.first(where: { $0.id == selection }) else { return }
+        open(item)
     }
 
     private func moveSelection(by direction: Int) -> KeyPress.Result {
-        guard !results.isEmpty else { return .ignored }
-        let index = results.firstIndex(where: { $0.id == selection }) ?? (direction > 0 ? -1 : results.count)
-        selection = results[min(max(0, index + direction), results.count - 1)].id
+        let items = results
+        guard !items.isEmpty else { return .ignored }
+        let index = items.firstIndex(where: { $0.id == selection }) ?? (direction > 0 ? -1 : items.count)
+        selection = items[min(max(0, index + direction), items.count - 1)].id
         return .handled
+    }
+}
+
+@MainActor
+private struct WebsiteShortcutForm: View {
+    @ObservedObject var controller: DesktopFeaturesController
+    let palette: DesktopFeaturesPalette
+    @Binding var isPresented: Bool
+    @ViewState private var name = ""
+    @ViewState private var address = ""
+    @ViewState private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add a website").font(featureFont(size: 18, weight: .black))
+            TextField("Address, for example lms.school.edu.sg", text: $address)
+            TextField("Name (optional)", text: $name)
+            if let error {
+                Text(error).foregroundStyle(palette.focus).font(featureFont(size: 12))
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { isPresented = false }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add") {
+                    do {
+                        try controller.addWebsite(name: name, address: address)
+                        isPresented = false
+                    } catch {
+                        self.error = error.localizedDescription
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .font(featureFont(size: 13))
+        .padding(20)
+        .frame(width: 380)
     }
 }
 
@@ -265,6 +423,12 @@ struct StatusPanel: View {
                     systemImage: "sparkles"
                 ) { controller.setMascotVisible(!controller.mascotVisible) }
             }
+            if controller.agendaVisible {
+                Divider()
+                StatusAgenda(agenda: controller.agenda, palette: palette)
+            }
+            Divider()
+            Button("Quit A-Worthy Desktop", systemImage: "power") { NSApp.terminate(nil) }
             if let error = controller.lastError {
                 Text(error)
                     .font(featureFont(size: 12))
@@ -278,6 +442,18 @@ struct StatusPanel: View {
         .foregroundStyle(Color(nsColor: palette.foreground))
         .background(Color(nsColor: palette.surface))
         .preferredColorScheme(controller.palette.map { $0.dark ? .dark : .light })
+    }
+}
+
+@MainActor
+private struct StatusAgenda: View {
+    @ObservedObject var agenda: AgendaProvider
+    let palette: DesktopFeaturesPalette
+
+    var body: some View {
+        TimelineView(.everyMinute) { entry in
+            TodayList(agenda: agenda.snapshot, date: entry.date, palette: palette, inset: 0, width: nil)
+        }
     }
 }
 

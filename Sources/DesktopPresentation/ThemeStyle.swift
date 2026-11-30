@@ -128,3 +128,28 @@ public enum WidgetThemeBridge {
         return WidgetTheme(pack: BuiltInTheme.pack, appearance: .system)
     }
 }
+
+/// Shares today's agenda with the Today widget through the App Group container.
+/// Without a signed App Group build the widget shows set-up instructions instead.
+public enum AgendaBridge {
+    public static let kind = "AWorthyTodayWidget"
+
+    private static var file: URL? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "AWorthyAppGroup") as? String else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+            .appendingPathComponent("agenda.json", isDirectory: false)
+    }
+
+    @discardableResult
+    public static func publish(_ snapshot: AgendaSnapshot) throws -> Bool {
+        guard WidgetThemeBridge.isConfigured else { return false }
+        guard let file else { throw CocoaError(.fileWriteNoPermission) }
+        try JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
+        return true
+    }
+
+    public static func current() -> AgendaSnapshot? {
+        guard let file, let bytes = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(AgendaSnapshot.self, from: bytes)
+    }
+}

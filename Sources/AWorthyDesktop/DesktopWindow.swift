@@ -316,10 +316,10 @@ struct DesktopWindow: View {
                 StickerCard(design: design) {
                     VStack(alignment: .leading, spacing: 12) {
                         CardTitle(title: "Wallpaper", symbol: "photo", design: design)
-                        Text("Static wallpaper on one display and one desktop Space.")
+                        Text("Static wallpaper on one display. With more than one desktop Space, first turn on Show wallpaper on all Spaces in the guided steps.")
                             .font(DesktopTypography.font(13))
                             .foregroundStyle(design.color("text-sec"))
-                        Toggle("I’m using a single desktop Space", isOn: $model.oneSpaceConfirmed)
+                        Toggle("I use one desktop Space, or Show on all Spaces is on", isOn: $model.oneSpaceConfirmed)
                             .font(DesktopTypography.font(12, weight: 700))
                         Button("Review wallpaper", systemImage: "photo") { model.previewWallpaper(scheme) }
                             .buttonStyle(StickerButton(design: design, primary: true))
@@ -369,7 +369,7 @@ struct DesktopWindow: View {
                     if model.hasManagedDesktopChanges {
                         unlock
                         if model.hasWallpaperChanges {
-                            Toggle("I’m using a single desktop Space", isOn: $model.oneSpaceConfirmed)
+                            Toggle("I use one desktop Space, or Show on all Spaces is on", isOn: $model.oneSpaceConfirmed)
                         }
                     }
                     Button("Restore original appearance") { confirmRestore = true }

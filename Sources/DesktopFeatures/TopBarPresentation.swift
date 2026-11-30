@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import CoreText
+import DesktopCore
 import IOKit.ps
 import Network
 import SwiftUI
@@ -42,14 +43,14 @@ final class TopBarPresentation: NSObject {
     private var status: TopBarStatus?
     private var displayID: CGDirectDisplayID?
 
-    func show(palette: DesktopFeaturesPalette, openManager: @escaping () -> Void,
+    func show(palette: DesktopFeaturesPalette, agenda: AgendaProvider?, openManager: @escaping () -> Void,
               openLauncher: @escaping () -> Void) {
         if panel == nil {
             guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
             displayID = Self.id(of: screen)
             let status = TopBarStatus()
             let host = TopBarHostingView(rootView: LiveTopBar(
-                palette: palette, status: status, openManager: openManager, openLauncher: openLauncher
+                palette: palette, status: status, agenda: agenda, openManager: openManager, openLauncher: openLauncher
             ))
             let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: true)
@@ -73,7 +74,7 @@ final class TopBarPresentation: NSObject {
             reposition()
         } else if let status {
             // Keep the observers and panel while theme colors change.
-            host?.rootView = LiveTopBar(palette: palette, status: status,
+            host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda,
                                         openManager: openManager, openLauncher: openLauncher)
         }
     }
@@ -184,16 +185,35 @@ private final class TopBarStatus: ObservableObject {
 private struct LiveTopBar: View {
     let palette: DesktopFeaturesPalette
     @ObservedObject var status: TopBarStatus
+    let agenda: AgendaProvider?
     let openManager: () -> Void
     let openLauncher: () -> Void
 
     var body: some View {
+        if let agenda {
+            AgendaTopBar(agenda: agenda, bar: self)
+        } else {
+            content(agenda: nil)
+        }
+    }
+
+    func content(agenda snapshot: AgendaSnapshot?) -> some View {
         TimelineView(.everyMinute) { entry in
             TopBarContent(palette: palette, connectedViaWiFi: status.connectedViaWiFi,
                           batteryPercent: status.batteryPercent, charging: status.charging,
-                          date: entry.date, openManager: openManager, openLauncher: openLauncher)
+                          date: entry.date, openManager: openManager, openLauncher: openLauncher,
+                          agenda: snapshot)
         }
     }
+}
+
+/// Redraws the top bar when today's agenda changes.
+@MainActor
+private struct AgendaTopBar: View {
+    @ObservedObject var agenda: AgendaProvider
+    let bar: LiveTopBar
+
+    var body: some View { bar.content(agenda: agenda.snapshot) }
 }
 
 @MainActor
@@ -205,6 +225,8 @@ private struct TopBarContent: View {
     let date: Date
     let openManager: () -> Void
     let openLauncher: () -> Void
+    var agenda: AgendaSnapshot? = nil
+    @State fileprivate var showingToday = false
 
     private var ink: Color { Color(nsColor: palette.foreground) }
     private var paper: Color { Color(nsColor: palette.surface) }
@@ -228,6 +250,7 @@ private struct TopBarContent: View {
                 brand(compact: compact)
                 if !compact { rule }
                 action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
+                if let agenda { agendaChip(agenda, compact: compact) }
                 Spacer(minLength: 4)
                 statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: compact)
                     .accessibilityLabel(wifiLabel)
@@ -261,6 +284,44 @@ private struct TopBarContent: View {
         .colorScheme(palette.dark ? .dark : .light)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("A-Worthy top bar")
+    }
+
+    private func agendaChip(_ agenda: AgendaSnapshot, compact: Bool) -> some View {
+        let next = agenda.nextEvent(at: date)
+        let tasks = agenda.todayTasks(at: date).count
+        let title: String
+        let label: String
+        if let next {
+            let countdown = AgendaSnapshot.countdown(to: next, at: date)
+            title = compact ? countdown : next.title + " · " + countdown
+            label = next.title + ", " + (countdown == "Now" ? "happening now" : countdown)
+        } else if tasks > 0 {
+            title = "\(tasks) to do"
+            label = "\(tasks) reminders due today"
+        } else {
+            title = "Today"
+            label = "Nothing else on your calendar today"
+        }
+        return Button { showingToday.toggle() } label: {
+            HStack(spacing: 6) {
+                symbol(.calendar, color: palette.focus)
+                Text(title)
+                    .font(TopBarTypography.font(12, weight: 850))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: compact ? 90 : 200, alignment: .leading)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 31)
+            .background(palette.focus.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help("Show today’s calendar and reminders")
+        .popover(isPresented: $showingToday, arrowEdge: .bottom) {
+            TodayList(agenda: agenda, date: date, palette: palette)
+        }
     }
 
     private var rule: some View {
@@ -355,7 +416,7 @@ private enum TopBarTypography {
 }
 
 private struct TopBarGlyph: Shape {
-    enum Kind { case spark, search, wifi, battery, charging, settings }
+    enum Kind { case spark, search, wifi, battery, charging, settings, calendar }
     let kind: Kind
 
     init(_ kind: Kind) { self.kind = kind }
@@ -403,7 +464,74 @@ private struct TopBarGlyph: Shape {
             }
             path.closeSubpath()
             path.addEllipse(in: box(9.5, 9.5, 5, 5))
+        case .calendar:
+            path.addRoundedRect(in: box(3.5, 5, 17, 15), cornerSize: CGSize(width: 2.5, height: 2.5))
+            path.move(to: point(3.5, 10)); path.addLine(to: point(20.5, 10))
+            path.move(to: point(8, 3)); path.addLine(to: point(8, 7))
+            path.move(to: point(16, 3)); path.addLine(to: point(16, 7))
         }
         return path
+    }
+}
+
+/// Today's timed events and the reminders due today, shown from the top bar and the menu bar panel.
+@MainActor
+struct TodayList: View {
+    let agenda: AgendaSnapshot
+    let date: Date
+    let palette: DesktopFeaturesPalette
+    /// Padding and width for the popover. The menu bar panel passes 0 and `nil` to fit its own layout.
+    var inset: CGFloat = 16
+    var width: CGFloat? = 290
+
+    var body: some View {
+        let events = agenda.events.filter { !$0.allDay && $0.end > date }.sorted { $0.start < $1.start }
+        let allDay = agenda.events.filter(\.allDay)
+        let tasks = agenda.todayTasks(at: date)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Today")
+                .font(TopBarTypography.font(17, weight: 950))
+                .accessibilityAddTraits(.isHeader)
+            if events.isEmpty && allDay.isEmpty && tasks.isEmpty {
+                Text("No more events or reminders today.")
+                    .font(TopBarTypography.font(13, weight: 650))
+                    .foregroundStyle(Color(nsColor: palette.foreground).opacity(0.69))
+            }
+            ForEach(Array(allDay.enumerated()), id: \.offset) { _, event in
+                row(title: event.title, detail: "All day")
+            }
+            ForEach(Array(events.enumerated()), id: \.offset) { _, event in
+                row(title: event.title, detail: event.start <= date ? "Now, until " + event.end.formatted(date: .omitted, time: .shortened)
+                    : event.start.formatted(date: .omitted, time: .shortened))
+            }
+            if !tasks.isEmpty {
+                Divider()
+                Text("Reminders").font(TopBarTypography.font(13, weight: 900))
+                ForEach(Array(tasks.enumerated()), id: \.offset) { _, task in
+                    row(title: task.title, detail: task.due.map { due in
+                        due < Calendar.current.startOfDay(for: date) ? "Overdue"
+                            : due.formatted(date: .omitted, time: .shortened)
+                    } ?? "No due time")
+                }
+            }
+        }
+        .padding(inset)
+        .frame(width: width, alignment: .leading)
+        .foregroundStyle(Color(nsColor: palette.foreground))
+        .background(Color(nsColor: palette.surface))
+        .colorScheme(palette.dark ? .dark : .light)
+    }
+
+    private func row(title: String, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(TopBarTypography.font(13, weight: 800)).lineLimit(2)
+            Spacer(minLength: 8)
+            Text(detail)
+                .font(TopBarTypography.font(12, weight: 700))
+                .foregroundStyle(palette.focus)
+                .monospacedDigit()
+                .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
     }
 }

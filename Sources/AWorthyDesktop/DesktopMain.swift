@@ -3,7 +3,41 @@ import DesktopCore
 import DesktopPresentation
 import SwiftUI
 
+/// Keeps A-Worthy running after its window closes, so the top bar, companion, launcher shortcut and
+/// agenda stay on every desktop. Notes whether macOS opened the app as a login item.
+@MainActor
+final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
+    private(set) static var launchedAtLogin = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == AEEventID(kAEOpenApplication) else { return }
+        Self.launchedAtLogin = event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+            == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+/// Gives the model a way to reopen the manager window, and closes it after a login launch.
+private struct ManagerWindowHooks: ViewModifier {
+    let model: DesktopModel
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
+    @State private var handledLaunch = false
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            model.openManagerWindow = { openWindow(id: "main") }
+            guard !handledLaunch else { return }
+            handledLaunch = true
+            if DesktopAppDelegate.launchedAtLogin { dismissWindow(id: "main") }
+        }
+    }
+}
+
 private struct AWorthyDesktopApplication: App {
+    @NSApplicationDelegateAdaptor(DesktopAppDelegate.self) private var delegate
     @StateObject private var model: DesktopModel
 
     init() {
@@ -15,6 +49,7 @@ private struct AWorthyDesktopApplication: App {
     var body: some Scene {
         Window("A-Worthy Desktop", id: "main") {
             DesktopWindow(model: model)
+                .modifier(ManagerWindowHooks(model: model))
                 .preferredColorScheme(model.appearance == .system ? nil : model.appearance == .dark ? .dark : .light)
                 .onOpenURL { url in
                     if url.scheme == "aworthydesktop", url.host == "themes" { model.page = .themes }

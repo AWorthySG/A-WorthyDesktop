@@ -72,8 +72,14 @@ host_entitlements="$staging/host.plist"
 plutil -create xml1 "$widget_entitlements"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' "$widget_entitlements"
 host_options=()
-if [[ -n "$group" ]]; then
+if [[ "$identity" != "-" ]]; then
+    # The hardened runtime blocks EventKit unless the host declares calendar access.
     plutil -create xml1 "$host_entitlements"
+    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.personal-information.calendars bool true' "$host_entitlements"
+    host_options=(--entitlements "$host_entitlements")
+fi
+if [[ -n "$group" ]]; then
+    [[ -f "$host_entitlements" ]] || plutil -create xml1 "$host_entitlements"
     for entitlements in "$host_entitlements" "$widget_entitlements"; do
         /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' "$entitlements"
         /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups:0 string $group" "$entitlements"

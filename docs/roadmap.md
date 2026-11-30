@@ -31,3 +31,12 @@ Any automated Dock change needs a separate compatibility and restore test on the
 ## Approval before MacBook changes
 
 Obtain approval before any privileged or disruptive step, including installing full Xcode on the MacBook, requesting wider permissions, reloading the Dock, turning on launch at login or testing changes against the user’s live desktop. Name the exact action, scope, expected disruption and restore method when requesting approval. Verify backups for every affected target before the first write. Use disposable targets for early integration tests.
+
+## Release 0.2.0
+
+Adds a global launcher shortcut (Carbon hot key, no Accessibility permission), folder, document and website shortcuts, Teaching, Marking and Personal work modes, a read-only Today agenda from EventKit in the top bar, menu bar panel and a second widget, and an open-at-login option through `SMAppService`. The launcher opens on the active Space. A guided step covers **Show wallpaper on all Spaces**. Each new setting is stored with the existing feature preferences and returns to off on restore.
+
+Verify on the audited Mac before relying on it:
+- `kAELaunchedAsLogInItem` detection, which keeps the manager window closed at login, when the app is registered with `SMAppService.mainApp`.
+- That a wallpaper applied with Show on all Spaces turned on reaches every Space, and that restore returns all of them.
+- Calendar access under the hardened runtime when built with `AWORTHY_SIGN_IDENTITY`. The script adds `com.apple.security.personal-information.calendars`. Confirm that Reminders works with that entitlement too.
