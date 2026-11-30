@@ -8,8 +8,8 @@ final class WatermarkPresentation: NSObject {
     nonisolated static let columnShare: CGFloat = 0.25
     /// The logo's width as a share of that column, leaving a margin on both sides.
     nonisolated static let widthShare: CGFloat = 0.84
-    static let lightOpacity: CGFloat = 0.20
-    static let darkOpacity: CGFloat = 0.14
+    static let lightOpacity: CGFloat = 0.40
+    static let darkOpacity: CGFloat = 0.28
 
     private var panels: [NSPanel] = []
     private var image: NSImage?
