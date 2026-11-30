@@ -22,6 +22,7 @@ A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 o
 | Notification 5 minutes before a lesson, with **Join** and **Open Lesson Folder** | **Companion › Lessons** |
 | Add a reminder by typing `remind call the bookshop 4pm` in the launcher | The launcher's search field |
 | Student folders: lessons link to the folder named in their title, and the launcher finds them by name | **Companion › Lessons › Choose Folder…** (defaults to iCloud Drive's `02 Students`) |
+| **Next Lesson** widget: countdown, **Join** and the student's folder (needs a signed build with an App Group) | Widget gallery › **A-Worthy Next Lesson** |
 | Restore everything A-Worthy changed | **Restore** |
 
 All of these are off until you turn them on. The lesson features need **Show today’s calendar and reminders** on.

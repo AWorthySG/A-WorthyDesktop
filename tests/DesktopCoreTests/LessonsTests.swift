@@ -91,3 +91,27 @@ private func at(_ hour: Int, _ minute: Int = 0, day: Int = 1) -> Date {
     #expect(agenda.joinableEvent(at: at(16, 59)) == lesson)
     #expect(agenda.joinableEvent(at: at(17)) == nil)
 }
+
+@Test func lessonFolderLinksCarryTheTitleOnly() throws {
+    let event = AgendaEvent(title: "Ava & Mia: AMath P1?", start: at(16), end: at(17))
+    let link = try #require(LessonFolderLink.url(for: event))
+    #expect(link.scheme == "aworthydesktop" && link.host == "lesson-folder")
+    #expect(LessonFolderLink.eventTitle(in: link) == event.title)
+    #expect(LessonFolderLink.eventTitle(in: URL(string: "aworthydesktop://themes")!) == nil)
+    #expect(LessonFolderLink.eventTitle(in: URL(string: "https://lesson-folder.example/?title=x")!) == nil)
+    #expect(LessonFolderLink.eventTitle(in: URL(string: "aworthydesktop://lesson-folder?title=")!) == nil)
+}
+
+@Test func widgetRedrawsAtLessonBoundariesAndEveryQuarterHour() {
+    let now = at(15)
+    let agenda = AgendaSnapshot(events: [
+        AgendaEvent(title: "Ava", start: at(16, 10), end: at(17, 10)),
+        AgendaEvent(title: "Holiday", start: at(0), end: at(23), allDay: true),
+        AgendaEvent(title: "Late", start: at(23), end: at(23, 30)),
+    ])
+    let dates = agenda.widgetRefreshDates(from: now, hours: 6)
+    #expect(dates.first == now && dates == dates.sorted())
+    #expect(dates.contains(at(15, 55)) && dates.contains(at(16, 10)) && dates.contains(at(17, 10)))
+    #expect(dates.contains(at(15, 15)) && !dates.contains(at(23)))
+    #expect(Set(dates).count == dates.count)
+}
