@@ -417,6 +417,12 @@ struct StatusPanel: View {
             Button("Open Launcher", systemImage: "square.grid.2x2", action: controller.showLauncher)
             Button(controller.topBarVisible ? "Hide A-Worthy top bar" : "Show A-Worthy top bar",
                    systemImage: "menubar.rectangle") { controller.setTopBarVisible(!controller.topBarVisible) }
+            if controller.watermarkAvailable {
+                Button(controller.watermarkVisible ? "Hide desktop logo" : "Show desktop logo",
+                       systemImage: "rectangle.center.inset.filled") {
+                    controller.setWatermarkVisible(!controller.watermarkVisible)
+                }
+            }
             if controller.mascotAvailable {
                 Button(
                     controller.mascotVisible ? "Hide Baby A-Worthling" : "Show Baby A-Worthling",

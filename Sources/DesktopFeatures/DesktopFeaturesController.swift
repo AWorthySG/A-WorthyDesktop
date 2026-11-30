@@ -129,6 +129,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         var activeModeID: UUID?
         var agendaVisible: Bool?
         var launchAtLogin: Bool?
+        var watermarkVisible: Bool?
     }
 
     private struct Settings: Codable {
@@ -163,6 +164,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private var storageBlocked = false
     private let mascot: MascotPresentation
     private let topBar = TopBarPresentation()
+    private let watermark = WatermarkPresentation()
+    private var brandArtworkURLs: (mark: URL?, watermark: URL?) = (nil, nil)
+    private var brandMark: NSImage?
+    private var watermarkImage: NSImage?
     private let hotkey = GlobalHotkey()
     private var appliedLoginPreference: Bool?
     private var failedHotkey: LauncherHotkey?
@@ -207,6 +212,9 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public var menuBarVisible: Bool { settings.current.menuBarVisible }
     public var topBarVisible: Bool { settings.current.topBarVisible == true }
+    public var watermarkVisible: Bool { settings.current.watermarkVisible == true }
+    /// Whether the active theme has a logo to draw across the desktop.
+    public var watermarkAvailable: Bool { watermarkImage != nil }
     public var mascotVisible: Bool { settings.current.mascotVisible }
     public var mascotCorner: MascotCorner { settings.current.mascotCorner }
     public var availableMascotStickers: [MascotSticker] { MascotSticker.allCases.filter { stickers[$0] != nil } }
@@ -256,7 +264,19 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         if palette != next {
             palette = next
             synchronizeTopBar()
+            synchronizeWatermark()
         }
+    }
+
+    /// The theme's logo: `mark` replaces the spark in the top bar, `watermark` is drawn across the desktop.
+    public func setBrandArtwork(mark: URL?, watermark: URL?) {
+        guard brandArtworkURLs.mark != mark || brandArtworkURLs.watermark != watermark else { return }
+        brandArtworkURLs = (mark, watermark)
+        brandMark = mark.flatMap(NSImage.init(contentsOf:))
+        watermarkImage = watermark.flatMap(NSImage.init(contentsOf:))
+        objectWillChange.send()
+        synchronizeTopBar()
+        synchronizeWatermark()
     }
 
     public func setThemeIcon(_ url: URL?) {
@@ -282,6 +302,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public func setTopBarVisible(_ visible: Bool) {
         modify { $0.topBarVisible = visible ? true : nil }
+    }
+
+    public func setWatermarkVisible(_ visible: Bool) {
+        modify { $0.watermarkVisible = visible ? true : nil }
     }
 
     public func setMascotVisible(_ visible: Bool) {
@@ -740,6 +764,17 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         synchronizeLoginItem()
         if agendaVisible { agenda.start() } else { agenda.stop() }
         synchronizeTopBar()
+        synchronizeWatermark()
+    }
+
+    private func synchronizeWatermark() {
+        guard !demoMode else { return }
+        guard watermarkVisible, let watermarkImage else {
+            watermark.hide()
+            return
+        }
+        let dark = palette?.dark ?? (NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+        watermark.show(image: watermarkImage, dark: dark)
     }
 
     private func synchronizeHotkey() {
@@ -784,6 +819,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         topBar.show(
             palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua),
             agenda: agendaVisible ? agenda : nil,
+            brandMark: brandMark,
             openManager: { [weak self] in self?.onOpenManager?() },
             openLauncher: { [weak self] in self?.showLauncher() }
         )
