@@ -63,6 +63,17 @@ enum DesktopPage: String, CaseIterable, Identifiable {
         case .recovery: "arrow.counterclockwise"
         }
     }
+
+    /// The theme mascot icon for this page; `symbol` stands in when the theme has none.
+    var sticker: String {
+        switch self {
+        case .themes: "icon-themes"
+        case .surfaces: "icon-desktop"
+        case .launcher: "icon-launcher"
+        case .companion: "icon-companion"
+        case .recovery: "icon-restore"
+        }
+    }
 }
 
 @MainActor
