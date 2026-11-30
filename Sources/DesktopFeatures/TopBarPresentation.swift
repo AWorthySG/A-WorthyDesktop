@@ -52,8 +52,8 @@ final class TopBarPresentation: NSObject {
             let host = TopBarHostingView(rootView: LiveTopBar(
                 palette: palette, status: status, agenda: agenda, openManager: openManager, openLauncher: openLauncher
             ))
-            let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                backing: .buffered, defer: true)
+            let panel = TopBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                    backing: .buffered, defer: true)
             panel.contentView = host
             panel.isOpaque = false
             panel.backgroundColor = .clear
@@ -118,6 +118,12 @@ final class TopBarPresentation: NSObject {
     private static func id(of screen: NSScreen) -> CGDirectDisplayID? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
+}
+
+/// A borderless panel cannot become key by default, and a popover from a non-key window closes
+/// at once. As a non-activating panel it takes key focus without bringing the app forward.
+private final class TopBarPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
 }
 
 @MainActor
@@ -509,9 +515,9 @@ struct TodayList: View {
                 Text("Reminders").font(TopBarTypography.font(13, weight: 900))
                 ForEach(Array(tasks.enumerated()), id: \.offset) { _, task in
                     row(title: task.title, detail: task.due.map { due in
-                        due < Calendar.current.startOfDay(for: date) ? "Overdue"
-                            : due.formatted(date: .omitted, time: .shortened)
-                    } ?? "No due time")
+                        if due < Calendar.current.startOfDay(for: date) { return "Overdue" }
+                        return task.allDay == true ? "Today" : due.formatted(date: .omitted, time: .shortened)
+                    } ?? "No due date")
                 }
             }
         }

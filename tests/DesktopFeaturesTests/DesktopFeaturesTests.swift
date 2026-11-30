@@ -238,3 +238,27 @@ private func makeSprite(at directory: URL) throws -> URL {
     #expect(controller.launcherHotkey == nil && !controller.launchAtLogin && !controller.agendaVisible)
     #expect(controller.shortcuts.isEmpty && controller.modes == WorkMode.defaults)
 }
+
+@MainActor
+@Test func shortcutsAddedAfterSavingAModeStayVisible() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let controller = DesktopFeaturesController(storageURL: directory.appending(path: "features.json"), demoMode: true)
+    try controller.addWebsite(name: "LMS", address: "lms.example.org")
+    try controller.addWebsite(name: "Drive", address: "drive.google.com")
+    let marking = try #require(controller.modes.first { $0.name == "Marking" })
+    let teaching = try #require(controller.modes.first { $0.name == "Teaching" })
+
+    // Saving with every shortcut visible keeps the mode on "show all".
+    controller.activateMode(teaching.id)
+    controller.updateMode(teaching.id)
+    #expect(controller.activeMode?.shortcuts.isEmpty == true)
+
+    // A mode with an explicit list still shows shortcuts added later.
+    controller.activateMode(marking.id)
+    controller.setShortcut(controller.shortcuts[1], visible: false, inMode: marking.id)
+    try controller.addWebsite(name: "Mark scheme", address: "schemes.example.org")
+    #expect(controller.visibleShortcuts.map(\.name) == ["LMS", "Mark scheme"])
+    controller.activateMode(teaching.id)
+    #expect(controller.visibleShortcuts.count == 3)
+}

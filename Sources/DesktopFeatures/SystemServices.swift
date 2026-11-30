@@ -113,6 +113,7 @@ final class AgendaProvider: ObservableObject {
     }
 
     func stop() {
+        guard running else { return }
         running = false
         timer?.invalidate()
         timer = nil
@@ -123,9 +124,10 @@ final class AgendaProvider: ObservableObject {
     }
 
     func requestAccess() {
-        store.requestFullAccessToEvents { [weak self] _, _ in
+        // @Sendable keeps these EventKit callbacks off the main actor; EventKit calls them on its own queue.
+        store.requestFullAccessToEvents { @Sendable [weak self] _, _ in
             Task { @MainActor in
-                self?.store.requestFullAccessToReminders { _, _ in
+                self?.store.requestFullAccessToReminders { @Sendable _, _ in
                     Task { @MainActor in
                         self?.access = Self.currentAccess()
                         self?.refresh()
@@ -159,11 +161,15 @@ final class AgendaProvider: ObservableObject {
             return
         }
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
-        store.fetchReminders(matching: predicate) { [weak self] reminders in
-            let tasks = (reminders ?? []).map { reminder in
-                AgendaTask(title: reminder.title ?? "Reminder",
-                           due: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) })
+        store.fetchReminders(matching: predicate) { @Sendable [weak self] reminders in
+            let all = (reminders ?? []).map { reminder in
+                let components = reminder.dueDateComponents
+                return AgendaTask(title: reminder.title ?? "Reminder",
+                                  due: components.flatMap { Calendar.current.date(from: $0) },
+                                  allDay: components.map { $0.hour == nil })
             }
+            // Keep only what the Today list can show, so the shared file stays small.
+            let tasks = AgendaSnapshot(tasks: all).todayTasks(at: Date(), limit: 10)
             Task { @MainActor in self?.publish(events: events, tasks: tasks) }
         }
     }

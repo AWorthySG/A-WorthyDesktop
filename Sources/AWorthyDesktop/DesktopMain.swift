@@ -7,9 +7,11 @@ import SwiftUI
 /// agenda stay on every desktop. Notes whether macOS opened the app as a login item.
 @MainActor
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
-    private(set) static var launchedAtLogin = false
+    /// Cleared once the window has been closed for a login launch, so it can be reopened later.
+    static var launchedAtLogin = false
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
+    // The open-application Apple event is current while this runs, and before any window appears.
+    func applicationDidFinishLaunching(_ notification: Notification) {
         guard let event = NSAppleEventManager.shared().currentAppleEvent,
               event.eventID == AEEventID(kAEOpenApplication) else { return }
         Self.launchedAtLogin = event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
@@ -24,14 +26,14 @@ private struct ManagerWindowHooks: ViewModifier {
     let model: DesktopModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    @State private var handledLaunch = false
 
     func body(content: Content) -> some View {
         content.onAppear {
             model.openManagerWindow = { openWindow(id: "main") }
-            guard !handledLaunch else { return }
-            handledLaunch = true
-            if DesktopAppDelegate.launchedAtLogin { dismissWindow(id: "main") }
+            if DesktopAppDelegate.launchedAtLogin {
+                DesktopAppDelegate.launchedAtLogin = false
+                dismissWindow(id: "main")
+            }
         }
     }
 }

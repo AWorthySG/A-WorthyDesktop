@@ -110,3 +110,10 @@ private func time(_ hour: Int, _ minute: Int = 0, day: Int = 1) -> Date {
     #expect(snapshot.todayTasks(at: time(12), limit: 2, calendar: utc).count == 2)
     #expect(snapshot.todayTasks(at: time(12), limit: 0, calendar: utc).isEmpty)
 }
+
+@Test func agendaTasksSavedWithoutTheAllDayFieldStillDecode() throws {
+    let old = Data(#"{"events":[],"tasks":[{"title":"Mark 4B"}],"generated":0}"#.utf8)
+    let snapshot = try JSONDecoder().decode(AgendaSnapshot.self, from: old)
+    #expect(snapshot.tasks == [AgendaTask(title: "Mark 4B", due: nil)])
+    #expect(snapshot.tasks.first?.allDay == nil)
+}

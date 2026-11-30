@@ -165,6 +165,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private let topBar = TopBarPresentation()
     private let hotkey = GlobalHotkey()
     private var appliedLoginPreference: Bool?
+    private var failedHotkey: LauncherHotkey?
     private var agendaUpdates: AnyCancellable?
     let agenda = AgendaProvider()
     @Published public private(set) var loginItemStatus: SMAppService.Status = .notRegistered
@@ -401,6 +402,14 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         guard list.count < 64 else { throw FeatureError.shortcutLimit }
         list.append(shortcut)
         next.current.shortcuts = list
+        // Modes with an explicit list would otherwise hide the new shortcut until it is searched for.
+        if let modes = next.current.modes {
+            next.current.modes = modes.map { mode in
+                var updated = mode
+                if !updated.shortcuts.isEmpty { updated.shortcuts.append(shortcut.id) }
+                return updated
+            }
+        }
         try save(next)
     }
 
@@ -442,8 +451,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         perform {
             guard let index = modes.firstIndex(where: { $0.id == id }) else { throw FeatureError.unknownMode }
             var list = modes
+            let visible = visibleShortcuts.map(\.id)
+            // Store "show all" as an empty list, so shortcuts added later stay visible in this mode.
             list[index] = list[index].capturing(favorites: applications.filter(\.favorite).map(\.id),
-                                                shortcuts: visibleShortcuts.map(\.id))
+                                                shortcuts: visible.count == shortcuts.count ? [] : visible)
             var next = settings
             next.current.modes = list
             try save(next)
@@ -732,11 +743,16 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private func synchronizeHotkey() {
         guard let launcherHotkey else {
             hotkey.unregister()
+            failedHotkey = nil
             return
         }
+        // Report a taken combination once, not after every later save.
+        guard launcherHotkey != failedHotkey else { return }
         do {
             try hotkey.register(launcherHotkey) { [weak self] in self?.toggleLauncher() }
+            failedHotkey = nil
         } catch {
+            failedHotkey = launcherHotkey
             lastError = error.localizedDescription
         }
     }
@@ -749,6 +765,8 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
                 try LoginItem.set(launchAtLogin)
                 appliedLoginPreference = launchAtLogin
             } catch {
+                // Report once. The next attempt happens when the choice changes again.
+                appliedLoginPreference = launchAtLogin
                 lastError = "macOS did not change the login item: " + error.localizedDescription
             }
         }

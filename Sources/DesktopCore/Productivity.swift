@@ -184,10 +184,13 @@ public struct AgendaEvent: Codable, Equatable, Sendable {
 public struct AgendaTask: Codable, Equatable, Sendable {
     public var title: String
     public var due: Date?
+    /// True when the reminder has a due date but no time. `nil` when it has no due date.
+    public var allDay: Bool?
 
-    public init(title: String, due: Date?) {
+    public init(title: String, due: Date?, allDay: Bool? = nil) {
         self.title = title
         self.due = due
+        self.allDay = allDay
     }
 }
 
