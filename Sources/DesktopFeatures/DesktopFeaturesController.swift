@@ -244,7 +244,9 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         agendaUpdates = agenda.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.objectWillChange.send() }
         }
-        synchronizePresentations()
+        // SwiftUI builds this controller inside a view-graph update (@StateObject). Laying out the
+        // top bar's hosting view synchronously there aborts in AttributeGraph, so wait one turn.
+        DispatchQueue.main.async { [weak self] in self?.synchronizePresentations() }
     }
 
     public func setPalette(accent: NSColor, surface: NSColor, foreground: NSColor, dark: Bool, accentInk: NSColor? = nil) {

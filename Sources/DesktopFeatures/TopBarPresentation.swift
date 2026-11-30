@@ -223,6 +223,11 @@ private struct AgendaTopBar: View {
 }
 
 @MainActor
+private final class TodayPopoverState: ObservableObject {
+    @Published var isShown = false
+}
+
+@MainActor
 private struct TopBarContent: View {
     let palette: DesktopFeaturesPalette
     let connectedViaWiFi: Bool?
@@ -232,7 +237,8 @@ private struct TopBarContent: View {
     let openManager: () -> Void
     let openLauncher: () -> Void
     var agenda: AgendaSnapshot? = nil
-    @State fileprivate var showingToday = false
+    // A plain @State needs the SwiftUI macro plugin, which only full Xcode ships.
+    @StateObject private var today = TodayPopoverState()
 
     private var ink: Color { Color(nsColor: palette.foreground) }
     private var paper: Color { Color(nsColor: palette.surface) }
@@ -308,7 +314,7 @@ private struct TopBarContent: View {
             title = "Today"
             label = "Nothing else on your calendar today"
         }
-        return Button { showingToday.toggle() } label: {
+        return Button { today.isShown.toggle() } label: {
             HStack(spacing: 6) {
                 symbol(.calendar, color: palette.focus)
                 Text(title)
@@ -325,7 +331,7 @@ private struct TopBarContent: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .help("Show today’s calendar and reminders")
-        .popover(isPresented: $showingToday, arrowEdge: .bottom) {
+        .popover(isPresented: $today.isShown, arrowEdge: .bottom) {
             TodayList(agenda: agenda, date: date, palette: palette)
         }
     }
