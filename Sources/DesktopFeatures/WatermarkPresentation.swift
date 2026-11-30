@@ -1,11 +1,13 @@
 import AppKit
 
-/// Draws the theme logo faintly across the middle of every display, above the wallpaper and below
+/// Draws the theme logo faintly on the left of every display, above the wallpaper and below
 /// desktop icons. The windows ignore the mouse, so clicks still reach the desktop.
 @MainActor
 final class WatermarkPresentation: NSObject {
-    /// The logo's width as a share of the display's width.
-    nonisolated static let widthShare: CGFloat = 0.46
+    /// The logo sits in the left column of the display, clear of a centred photo wallpaper.
+    nonisolated static let columnShare: CGFloat = 0.25
+    /// The logo's width as a share of that column, leaving a margin on both sides.
+    nonisolated static let widthShare: CGFloat = 0.84
     static let lightOpacity: CGFloat = 0.20
     static let darkOpacity: CGFloat = 0.14
 
@@ -40,17 +42,18 @@ final class WatermarkPresentation: NSObject {
         image = nil
     }
 
-    /// The logo's frame, centred on a display of the given size.
+    /// The logo's frame on a display of the given size: centred in the left column, vertically centred.
     nonisolated static func logoFrame(for imageSize: NSSize, in bounds: NSRect) -> NSRect {
         guard imageSize.width > 0, imageSize.height > 0, bounds.width > 0, bounds.height > 0 else { return .zero }
-        var width = bounds.width * widthShare
+        let column = bounds.width * columnShare
+        var width = column * widthShare
         var height = width * imageSize.height / imageSize.width
         let maximumHeight = bounds.height * 0.4
         if height > maximumHeight {
             height = maximumHeight
             width = height * imageSize.width / imageSize.height
         }
-        return NSRect(x: (bounds.width - width) / 2, y: (bounds.height - height) / 2, width: width, height: height)
+        return NSRect(x: (column - width) / 2, y: (bounds.height - height) / 2, width: width, height: height)
             .integral
     }
 

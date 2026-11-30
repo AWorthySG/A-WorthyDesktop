@@ -286,17 +286,18 @@ private func makeSprite(at directory: URL) throws -> URL {
     #expect(!DesktopFeaturesController(storageURL: file, spriteURL: art, demoMode: true).watermarkVisible)
 }
 
-@Test func desktopLogoIsCentredAndFitsTheDisplay() {
+@Test func desktopLogoSitsInTheLeftColumnAndFitsTheDisplay() {
     let wide = WatermarkPresentation.logoFrame(for: NSSize(width: 931, height: 232),
                                                in: NSRect(x: 0, y: 0, width: 1000, height: 600))
-    #expect(wide.width == 460)
-    #expect(abs(wide.midX - 500) <= 1 && abs(wide.midY - 300) <= 1)
+    #expect(wide.width == 210)
+    #expect(wide.minX > 0 && wide.maxX < 250)
+    #expect(abs(wide.midX - 125) <= 1 && abs(wide.midY - 300) <= 1)
 
     // A tall logo is limited by height so it never covers most of the screen.
-    let tall = WatermarkPresentation.logoFrame(for: NSSize(width: 100, height: 400),
+    let tall = WatermarkPresentation.logoFrame(for: NSSize(width: 100, height: 800),
                                                in: NSRect(x: 0, y: 0, width: 1000, height: 600))
     #expect(tall.height == 240)
-    #expect(abs(tall.midX - 500) <= 1)
+    #expect(abs(tall.midX - 125) <= 1)
 
     #expect(WatermarkPresentation.logoFrame(for: .zero, in: NSRect(x: 0, y: 0, width: 10, height: 10)) == .zero)
 }
