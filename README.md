@@ -17,9 +17,14 @@ A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 o
 | Open at login, with no manager window | **Companion › Open A-Worthy Desktop when I log in** |
 | Themed wallpaper and folder icons, with backups | **Desktop** (unlock desktop controls first) |
 | Custom launcher icons for apps | An app's menu in the launcher › **Choose Launcher Icon…** or **Use Theme Icon** |
+| Join button for lessons with a Zoom, Meet, Teams, Lessonspace, Webex or Whereby link | Top bar, Today list and launcher, from 15 minutes before a lesson |
+| Switch work mode with your calendar: Teaching in lessons, Marking for "marking" events, Personal otherwise | **Companion › Lessons** |
+| Notification 5 minutes before a lesson, with **Join** and **Open Lesson Folder** | **Companion › Lessons** |
+| Add a reminder by typing `remind call the bookshop 4pm` in the launcher | The launcher's search field |
+| Student folders: lessons link to the folder named in their title, and the launcher finds them by name | **Companion › Lessons › Choose Folder…** (defaults to iCloud Drive's `02 Students`) |
 | Restore everything A-Worthy changed | **Restore** |
 
-All of these are off until you turn them on.
+All of these are off until you turn them on. The lesson features need **Show today’s calendar and reminders** on.
 
 ## Review and build
 
