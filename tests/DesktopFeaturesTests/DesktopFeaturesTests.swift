@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -261,4 +262,41 @@ private func makeSprite(at directory: URL) throws -> URL {
     #expect(controller.visibleShortcuts.map(\.name) == ["LMS", "Mark scheme"])
     controller.activateMode(teaching.id)
     #expect(controller.visibleShortcuts.count == 3)
+}
+
+@MainActor
+@Test func desktopLogoFollowsThemeArtworkAndRestoresOff() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "features.json")
+    let art = try makeSprite(at: directory)
+    let controller = DesktopFeaturesController(storageURL: file, spriteURL: art, demoMode: true)
+    #expect(!controller.watermarkVisible)
+    #expect(!controller.watermarkAvailable)
+
+    controller.setBrandArtwork(mark: art, watermark: art)
+    #expect(controller.watermarkAvailable)
+    controller.setBrandArtwork(mark: nil, watermark: directory.appending(path: "missing.png"))
+    #expect(!controller.watermarkAvailable)
+
+    controller.setWatermarkVisible(true)
+    let reopened = DesktopFeaturesController(storageURL: file, spriteURL: art, demoMode: true)
+    #expect(reopened.watermarkVisible)
+    try reopened.restoreOriginals()
+    #expect(!DesktopFeaturesController(storageURL: file, spriteURL: art, demoMode: true).watermarkVisible)
+}
+
+@Test func desktopLogoIsCentredAndFitsTheDisplay() {
+    let wide = WatermarkPresentation.logoFrame(for: NSSize(width: 931, height: 232),
+                                               in: NSRect(x: 0, y: 0, width: 1000, height: 600))
+    #expect(wide.width == 460)
+    #expect(abs(wide.midX - 500) <= 1 && abs(wide.midY - 300) <= 1)
+
+    // A tall logo is limited by height so it never covers most of the screen.
+    let tall = WatermarkPresentation.logoFrame(for: NSSize(width: 100, height: 400),
+                                               in: NSRect(x: 0, y: 0, width: 1000, height: 600))
+    #expect(tall.height == 240)
+    #expect(abs(tall.midX - 500) <= 1)
+
+    #expect(WatermarkPresentation.logoFrame(for: .zero, in: NSRect(x: 0, y: 0, width: 10, height: 10)) == .zero)
 }

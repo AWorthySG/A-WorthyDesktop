@@ -168,6 +168,7 @@ final class DesktopModel: ObservableObject {
                             foreground: style.appKitColor("text"), dark: style.appearance == .dark,
                             accentInk: style.appKitColor("accent-ink"))
         features.setThemeIcon(resource("launcher-icon") ?? resource("brand-mark"))
+        features.setBrandArtwork(mark: resource("logo-mark"), watermark: resource("logo-watermark"))
         let activeStickers = Self.stickerURLs(in: pack, directory: packDirectory)
         features.setStickerURLs(bundledStickerURLs.merging(activeStickers) { _, active in active })
     }

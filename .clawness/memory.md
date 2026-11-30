@@ -10,3 +10,4 @@
 ## Lessons
 - SwiftUI `@State` won't compile with Command Line Tools only (macro plugin missing); use @StateObject. TopBarPresentation.swift
 - Never lay out a hosting view inside DesktopFeaturesController.init: it runs during @StateObject setup and aborts.
+- Logo art lives in gitignored private-assets/theme (logo-mark, logo-watermark); package-app.sh uses it by default.

@@ -43,14 +43,15 @@ final class TopBarPresentation: NSObject {
     private var status: TopBarStatus?
     private var displayID: CGDirectDisplayID?
 
-    func show(palette: DesktopFeaturesPalette, agenda: AgendaProvider?, openManager: @escaping () -> Void,
-              openLauncher: @escaping () -> Void) {
+    func show(palette: DesktopFeaturesPalette, agenda: AgendaProvider?, brandMark: NSImage? = nil,
+              openManager: @escaping () -> Void, openLauncher: @escaping () -> Void) {
         if panel == nil {
             guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
             displayID = Self.id(of: screen)
             let status = TopBarStatus()
             let host = TopBarHostingView(rootView: LiveTopBar(
-                palette: palette, status: status, agenda: agenda, openManager: openManager, openLauncher: openLauncher
+                palette: palette, status: status, agenda: agenda, brandMark: brandMark,
+                openManager: openManager, openLauncher: openLauncher
             ))
             let panel = TopBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                     backing: .buffered, defer: true)
@@ -74,7 +75,7 @@ final class TopBarPresentation: NSObject {
             reposition()
         } else if let status {
             // Keep the observers and panel while theme colors change.
-            host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda,
+            host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
                                         openManager: openManager, openLauncher: openLauncher)
         }
     }
@@ -192,6 +193,7 @@ private struct LiveTopBar: View {
     let palette: DesktopFeaturesPalette
     @ObservedObject var status: TopBarStatus
     let agenda: AgendaProvider?
+    let brandMark: NSImage?
     let openManager: () -> Void
     let openLauncher: () -> Void
 
@@ -208,7 +210,7 @@ private struct LiveTopBar: View {
             TopBarContent(palette: palette, connectedViaWiFi: status.connectedViaWiFi,
                           batteryPercent: status.batteryPercent, charging: status.charging,
                           date: entry.date, openManager: openManager, openLauncher: openLauncher,
-                          agenda: snapshot)
+                          agenda: snapshot, brandMark: brandMark)
         }
     }
 }
@@ -237,6 +239,8 @@ private struct TopBarContent: View {
     let openManager: () -> Void
     let openLauncher: () -> Void
     var agenda: AgendaSnapshot? = nil
+    /// The theme's logo mark; the drawn spark stands in when a theme has none.
+    var brandMark: NSImage? = nil
     // A plain @State needs the SwiftUI macro plugin, which only full Xcode ships.
     @StateObject private var today = TodayPopoverState()
 
@@ -344,11 +348,21 @@ private struct TopBarContent: View {
 
     private func brand(compact: Bool) -> some View {
         HStack(spacing: 7) {
-            TopBarGlyph(.spark)
-                .stroke(palette.focus, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                .frame(width: 22, height: 22)
-                .background(palette.focus.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                .accessibilityHidden(true)
+            Group {
+                if let brandMark {
+                    Image(nsImage: brandMark)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: 22, height: 26)
+                } else {
+                    TopBarGlyph(.spark)
+                        .stroke(palette.focus, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                        .frame(width: 22, height: 22)
+                        .background(palette.focus.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                }
+            }
+            .accessibilityHidden(true)
             if !compact {
                 Text("A-Worthy")
                     .font(TopBarTypography.font(16, weight: 950))

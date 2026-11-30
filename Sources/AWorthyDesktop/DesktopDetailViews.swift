@@ -126,6 +126,13 @@ struct CompanionPage: View {
                     Text("Adds an A-Worthy strip below the macOS menu bar with Wi-Fi, battery, the clock and shortcuts.")
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
+                    Divider().padding(.vertical, 3)
+                    Toggle("Show A-Worthy logo on the desktop", isOn: Binding(get: { controller.watermarkVisible },
+                                                                              set: controller.setWatermarkVisible))
+                        .disabled(!controller.watermarkAvailable && !controller.watermarkVisible)
+                    Text("Draws the A-Worthy Education logo faintly across the middle of every display, behind your desktop icons.")
+                        .font(DesktopTypography.font(13))
+                        .foregroundStyle(design.color("text-sec"))
                 }
             }
             StickerCard(design: design) { everyday }
