@@ -133,6 +133,8 @@ public enum WidgetThemeBridge {
 /// Without a signed App Group build the widget shows set-up instructions instead.
 public enum AgendaBridge {
     public static let kind = "AWorthyTodayWidget"
+    /// The next-lesson widget reads the same agenda file.
+    public static let nextLessonKind = "AWorthyNextLessonWidget"
 
     private static var file: URL? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "AWorthyAppGroup") as? String else { return nil }

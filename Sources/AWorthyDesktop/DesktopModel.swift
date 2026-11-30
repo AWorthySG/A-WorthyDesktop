@@ -159,6 +159,7 @@ final class DesktopModel: ObservableObject {
             guard let self, !self.isDemo else { return }
             if (try? AgendaBridge.publish(snapshot)) == true {
                 WidgetCenter.shared.reloadTimelines(ofKind: AgendaBridge.kind)
+                WidgetCenter.shared.reloadTimelines(ofKind: AgendaBridge.nextLessonKind)
             }
         }
     }

@@ -145,3 +145,41 @@ public extension AgendaSnapshot {
         .min { $0.start < $1.start }
     }
 }
+
+/// Links the widget uses to ask the app to open a lesson's folder, so no file paths are shared with it.
+public enum LessonFolderLink {
+    public static let scheme = "aworthydesktop"
+    public static let host = "lesson-folder"
+
+    public static func url(for event: AgendaEvent) -> URL? {
+        var parts = URLComponents()
+        parts.scheme = scheme
+        parts.host = host
+        parts.queryItems = [URLQueryItem(name: "title", value: event.title)]
+        return parts.url
+    }
+
+    /// The lesson title in a link made by `url(for:)`, or nil for any other link.
+    public static func eventTitle(in url: URL) -> String? {
+        guard url.scheme == scheme, url.host == host,
+              let title = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first(where: { $0.name == "title" })?.value, !title.isEmpty
+        else { return nil }
+        return title
+    }
+}
+
+public extension AgendaSnapshot {
+    /// Moments the next-lesson widget should redraw: each lesson's start, end and the Join window
+    /// opening, plus every 15 minutes for the countdown, over the next `hours`.
+    func widgetRefreshDates(from now: Date, hours: Int = 6) -> [Date] {
+        let horizon = now.addingTimeInterval(Double(hours) * 3600)
+        var dates = Set((0...(hours * 4)).map { now.addingTimeInterval(Double($0) * 900) })
+        for event in events where !event.allDay {
+            for moment in [event.start.addingTimeInterval(-15 * 60), event.start, event.end] where moment > now && moment < horizon {
+                dates.insert(moment)
+            }
+        }
+        return dates.sorted()
+    }
+}

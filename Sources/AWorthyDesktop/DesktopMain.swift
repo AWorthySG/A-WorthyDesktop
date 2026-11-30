@@ -55,6 +55,7 @@ private struct AWorthyDesktopApplication: App {
                 .preferredColorScheme(model.appearance == .system ? nil : model.appearance == .dark ? .dark : .light)
                 .onOpenURL { url in
                     if url.scheme == "aworthydesktop", url.host == "themes" { model.page = .themes }
+                    if let title = LessonFolderLink.eventTitle(in: url) { model.features.openLessonFolder(titled: title) }
                 }
         }
         .defaultSize(width: 1070, height: 708)

@@ -431,6 +431,17 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         StudentFolders.match(eventTitle: event.title, folderNames: Array(studentFolders.keys)).flatMap { studentFolders[$0] }
     }
 
+    /// Opens the student folder for a lesson title, as asked by the next-lesson widget.
+    public func openLessonFolder(titled title: String) {
+        refreshStudentFolders()
+        let lesson = AgendaEvent(title: title, start: Date(), end: Date())
+        guard let folder = folder(for: lesson) else {
+            lastError = "No student folder matches “\(title)”. Check Companion › Lessons › Student folders."
+            return
+        }
+        openLessonTarget(folder)
+    }
+
     /// Opens a lesson link or a student folder, then hides the launcher.
     public func openLessonTarget(_ url: URL) {
         perform {
