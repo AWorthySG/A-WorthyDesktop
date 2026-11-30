@@ -172,12 +172,15 @@ public struct AgendaEvent: Codable, Equatable, Sendable {
     public var start: Date
     public var end: Date
     public var allDay: Bool
+    /// The online lesson link, if the event has one. Optional so older snapshots still decode.
+    public var joinURL: URL?
 
-    public init(title: String, start: Date, end: Date, allDay: Bool = false) {
+    public init(title: String, start: Date, end: Date, allDay: Bool = false, joinURL: URL? = nil) {
         self.title = title
         self.start = start
         self.end = end
         self.allDay = allDay
+        self.joinURL = joinURL
     }
 }
 

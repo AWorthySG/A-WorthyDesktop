@@ -44,13 +44,14 @@ final class TopBarPresentation: NSObject {
     private var displayID: CGDirectDisplayID?
 
     func show(palette: DesktopFeaturesPalette, agenda: AgendaProvider?, brandMark: NSImage? = nil,
+              lessons: LessonActions? = nil,
               openManager: @escaping () -> Void, openLauncher: @escaping () -> Void) {
         if panel == nil {
             guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
             displayID = Self.id(of: screen)
             let status = TopBarStatus()
             let host = TopBarHostingView(rootView: LiveTopBar(
-                palette: palette, status: status, agenda: agenda, brandMark: brandMark,
+                palette: palette, status: status, agenda: agenda, brandMark: brandMark, lessons: lessons,
                 openManager: openManager, openLauncher: openLauncher
             ))
             let panel = TopBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -76,7 +77,7 @@ final class TopBarPresentation: NSObject {
         } else if let status {
             // Keep the observers and panel while theme colors change.
             host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
-                                        openManager: openManager, openLauncher: openLauncher)
+                                        lessons: lessons, openManager: openManager, openLauncher: openLauncher)
         }
     }
 
@@ -194,6 +195,7 @@ private struct LiveTopBar: View {
     @ObservedObject var status: TopBarStatus
     let agenda: AgendaProvider?
     let brandMark: NSImage?
+    let lessons: LessonActions?
     let openManager: () -> Void
     let openLauncher: () -> Void
 
@@ -210,7 +212,7 @@ private struct LiveTopBar: View {
             TopBarContent(palette: palette, connectedViaWiFi: status.connectedViaWiFi,
                           batteryPercent: status.batteryPercent, charging: status.charging,
                           date: entry.date, openManager: openManager, openLauncher: openLauncher,
-                          agenda: snapshot, brandMark: brandMark)
+                          agenda: snapshot, brandMark: brandMark, lessons: lessons)
         }
     }
 }
@@ -241,6 +243,7 @@ private struct TopBarContent: View {
     var agenda: AgendaSnapshot? = nil
     /// The theme's logo mark; the drawn spark stands in when a theme has none.
     var brandMark: NSImage? = nil
+    var lessons: LessonActions? = nil
     // A plain @State needs the SwiftUI macro plugin, which only full Xcode ships.
     @StateObject private var today = TodayPopoverState()
 
@@ -266,7 +269,12 @@ private struct TopBarContent: View {
                 brand(compact: compact)
                 if !compact { rule }
                 action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
-                if let agenda { agendaChip(agenda, compact: compact) }
+                if let agenda {
+                    agendaChip(agenda, compact: compact)
+                    if let lessons, let lesson = agenda.joinableEvent(at: date), let link = lesson.joinURL {
+                        joinButton(lesson, link: link, compact: compact, open: lessons.open)
+                    }
+                }
                 Spacer(minLength: 4)
                 statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: compact)
                     .accessibilityLabel(wifiLabel)
@@ -300,6 +308,23 @@ private struct TopBarContent: View {
         .colorScheme(palette.dark ? .dark : .light)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("A-Worthy top bar")
+    }
+
+    private func joinButton(_ lesson: AgendaEvent, link: URL, compact: Bool, open: @escaping (URL) -> Void) -> some View {
+        Button { open(link) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "video.fill").font(.system(size: 11, weight: .bold))
+                Text("Join").font(TopBarTypography.font(12, weight: 900))
+            }
+            .foregroundStyle(paper)
+            .padding(.horizontal, 9)
+            .frame(height: 27)
+            .background(palette.focus, in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Join " + lesson.title)
+        .help("Open the lesson link for " + lesson.title)
     }
 
     private func agendaChip(_ agenda: AgendaSnapshot, compact: Bool) -> some View {
@@ -336,7 +361,7 @@ private struct TopBarContent: View {
         .accessibilityLabel(label)
         .help("Show today’s calendar and reminders")
         .popover(isPresented: $today.isShown, arrowEdge: .bottom) {
-            TodayList(agenda: agenda, date: date, palette: palette)
+            TodayList(agenda: agenda, date: date, palette: palette, actions: lessons)
         }
     }
 
@@ -509,6 +534,8 @@ struct TodayList: View {
     /// Padding and width for the popover. The menu bar panel passes 0 and `nil` to fit its own layout.
     var inset: CGFloat = 16
     var width: CGFloat? = 290
+    /// Adds Join and lesson folder buttons to events. The widget leaves it out.
+    var actions: LessonActions? = nil
 
     var body: some View {
         let events = agenda.events.filter { !$0.allDay && $0.end > date }.sorted { $0.start < $1.start }
@@ -527,8 +554,11 @@ struct TodayList: View {
                 row(title: event.title, detail: "All day")
             }
             ForEach(Array(events.enumerated()), id: \.offset) { _, event in
-                row(title: event.title, detail: event.start <= date ? "Now, until " + event.end.formatted(date: .omitted, time: .shortened)
-                    : event.start.formatted(date: .omitted, time: .shortened))
+                VStack(alignment: .leading, spacing: 4) {
+                    row(title: event.title, detail: event.start <= date ? "Now, until " + event.end.formatted(date: .omitted, time: .shortened)
+                        : event.start.formatted(date: .omitted, time: .shortened))
+                    if let actions { lessonButtons(event, actions: actions) }
+                }
             }
             if !tasks.isEmpty {
                 Divider()
@@ -548,6 +578,26 @@ struct TodayList: View {
         .colorScheme(palette.dark ? .dark : .light)
     }
 
+    @ViewBuilder
+    private func lessonButtons(_ event: AgendaEvent, actions: LessonActions) -> some View {
+        let folder = actions.folder(event)
+        if event.joinURL != nil || folder != nil {
+            HStack(spacing: 6) {
+                if let link = event.joinURL {
+                    Button("Join", systemImage: "video.fill") { actions.open(link) }
+                        .help("Open the lesson link")
+                }
+                if let folder {
+                    Button(folder.lastPathComponent, systemImage: "folder.fill") { actions.open(folder) }
+                        .help("Open the folder for this lesson")
+                }
+            }
+            .buttonStyle(.borderless)
+            .font(TopBarTypography.font(12, weight: 800))
+            .foregroundStyle(palette.focus)
+        }
+    }
+
     private func row(title: String, detail: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(TopBarTypography.font(13, weight: 800)).lineLimit(2)
@@ -560,4 +610,10 @@ struct TodayList: View {
         }
         .accessibilityElement(children: .combine)
     }
+}
+
+/// What the Today list and top bar can do with a lesson: find its folder and open a link or folder.
+struct LessonActions {
+    var folder: (AgendaEvent) -> URL?
+    var open: (URL) -> Void
 }

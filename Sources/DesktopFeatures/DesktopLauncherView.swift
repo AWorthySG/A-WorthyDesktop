@@ -1,3 +1,4 @@
+import CryptoKit
 import DesktopCore
 import SwiftUI
 
@@ -7,11 +8,25 @@ private typealias ViewState<Value> = SwiftUI.State<Value>
 enum LauncherItem: Identifiable {
     case app(LauncherEntry)
     case shortcut(LauncherShortcut)
+    /// A reminder typed as "remind …".
+    case reminder(QuickReminder)
+    /// The lesson link for a lesson under way or about to start.
+    case join(AgendaEvent, URL)
+    /// A student or class folder from the student folders location.
+    case studentFolder(String, URL)
+
+    private static let reminderID = UUID(uuidString: "6A0F1E2C-0004-4A57-9C1D-00000000B001")!
+    private static let joinID = UUID(uuidString: "6A0F1E2C-0004-4A57-9C1D-00000000B002")!
 
     var id: UUID {
         switch self {
         case .app(let entry): entry.id
         case .shortcut(let shortcut): shortcut.id
+        case .reminder: Self.reminderID
+        case .join: Self.joinID
+        case .studentFolder(_, let url):
+            // Stable across redraws, so the keyboard selection stays on the same folder.
+            UUID(uuid: Array(Insecure.MD5.hash(data: Data(url.path.utf8))).withUnsafeBytes { $0.load(as: uuid_t.self) })
         }
     }
 
@@ -19,6 +34,21 @@ enum LauncherItem: Identifiable {
         switch self {
         case .app(let entry): entry.name
         case .shortcut(let shortcut): shortcut.name
+        case .reminder(let reminder):
+            "Remind me: " + reminder.title
+                + (reminder.due.map { " · " + $0.formatted(.dateTime.weekday(.abbreviated).hour().minute()) } ?? "")
+        case .join(let event, _): "Join " + event.title
+        case .studentFolder(let name, _): name
+        }
+    }
+}
+
+extension LauncherItem {
+    /// Rows that do something other than open an item.
+    var isAction: Bool {
+        switch self {
+        case .reminder, .join: true
+        default: false
         }
     }
 }
@@ -58,7 +88,17 @@ public struct DesktopLauncherView: View {
         // Searching covers every shortcut, including those hidden in the active work mode.
         let shortcuts = layout == .dock ? [] :
             (search.isEmpty ? controller.visibleShortcuts : controller.shortcuts.filter { $0.matches(search) })
-        return shortcuts.map(LauncherItem.shortcut) + applications.map(LauncherItem.app)
+        var extras: [LauncherItem] = []
+        if layout == .applications {
+            if let reminder = QuickReminder.parse(search) { return [.reminder(reminder)] }
+            if search.isEmpty, controller.agendaVisible,
+               let lesson = controller.agendaSnapshot.joinableEvent(at: Date()), let link = lesson.joinURL {
+                extras.append(.join(lesson, link))
+            }
+            extras += StudentFolders.search(search, in: Array(controller.studentFolders.keys))
+                .compactMap { name in controller.studentFolders[name].map { .studentFolder(name, $0) } }
+        }
+        return extras + shortcuts.map(LauncherItem.shortcut) + applications.map(LauncherItem.app)
     }
 
     public var body: some View {
@@ -74,7 +114,7 @@ public struct DesktopLauncherView: View {
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass")
                     .accessibilityHidden(true)
-                TextField("Search apps, folders, files and websites", text: $query)
+                TextField("Search apps, files, websites and students, or type “remind …”", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onSubmit(launchSelection)
@@ -255,6 +295,9 @@ public struct DesktopLauncherView: View {
         let image: NSImage = switch item {
         case .app(let entry): controller.icon(for: entry)
         case .shortcut(let shortcut): controller.icon(for: shortcut)
+        case .reminder: NSImage(systemSymbolName: "checklist", accessibilityDescription: nil) ?? NSImage()
+        case .join: NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil) ?? NSImage()
+        case .studentFolder(_, let url): NSWorkspace.shared.icon(forFile: url.path)
         }
         return Button {
             selection = item.id
@@ -276,8 +319,8 @@ public struct DesktopLauncherView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Open \(item.name)")
-        .help("Open \(item.name)")
+        .accessibilityLabel(item.isAction ? item.name : "Open \(item.name)")
+        .help(item.isAction ? item.name : "Open \(item.name)")
     }
 
     @ViewBuilder
@@ -285,6 +328,7 @@ public struct DesktopLauncherView: View {
         switch item {
         case .app(let entry): applicationControls(entry)
         case .shortcut(let shortcut): shortcutControls(shortcut)
+        case .reminder, .join, .studentFolder: EmptyView()
         }
     }
 
@@ -344,6 +388,11 @@ public struct DesktopLauncherView: View {
         switch item {
         case .app(let entry): controller.launch(entry)
         case .shortcut(let shortcut): controller.open(shortcut)
+        case .reminder(let reminder):
+            controller.addQuickReminder(reminder)
+            if controller.lastError == nil { query = "" }
+        case .join(_, let link): controller.openLessonTarget(link)
+        case .studentFolder(_, let url): controller.openLessonTarget(url)
         }
     }
 
@@ -431,7 +480,7 @@ struct StatusPanel: View {
             }
             if controller.agendaVisible {
                 Divider()
-                StatusAgenda(agenda: controller.agenda, palette: palette)
+                StatusAgenda(agenda: controller.agenda, palette: palette, actions: controller.lessonActions)
             }
             Divider()
             Button("Quit A-Worthy Desktop", systemImage: "power") { NSApp.terminate(nil) }
@@ -455,10 +504,11 @@ struct StatusPanel: View {
 private struct StatusAgenda: View {
     @ObservedObject var agenda: AgendaProvider
     let palette: DesktopFeaturesPalette
+    let actions: LessonActions
 
     var body: some View {
         TimelineView(.everyMinute) { entry in
-            TodayList(agenda: agenda.snapshot, date: entry.date, palette: palette, inset: 0, width: nil)
+            TodayList(agenda: agenda.snapshot, date: entry.date, palette: palette, inset: 0, width: nil, actions: actions)
         }
     }
 }
