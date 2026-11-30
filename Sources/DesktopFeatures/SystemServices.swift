@@ -161,7 +161,7 @@ final class AgendaProvider: ObservableObject {
             return
         }
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
-        store.fetchReminders(matching: predicate) { @Sendable [weak self] reminders in
+        store.fetchReminders(matching: predicate) { @Sendable [weak self, events] reminders in
             let all = (reminders ?? []).map { reminder in
                 let components = reminder.dueDateComponents
                 return AgendaTask(title: reminder.title ?? "Reminder",
