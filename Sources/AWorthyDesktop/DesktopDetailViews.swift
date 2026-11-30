@@ -130,12 +130,13 @@ struct CompanionPage: View {
                     Toggle("Show A-Worthy logo on the desktop", isOn: Binding(get: { controller.watermarkVisible },
                                                                               set: controller.setWatermarkVisible))
                         .disabled(!controller.watermarkAvailable && !controller.watermarkVisible)
-                    Text("Draws the A-Worthy Education logo faintly across the middle of every display, behind your desktop icons.")
+                    Text("Draws the A-Worthy Education logo faintly on the left of every display, behind your desktop icons.")
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
                 }
             }
             StickerCard(design: design) { everyday }
+            StickerCard(design: design) { lessons }
             if let message = controller.lastError {
                 Text(message).foregroundStyle(design.color("accent-ink"))
             }
@@ -174,7 +175,7 @@ struct CompanionPage: View {
             Divider().padding(.vertical, 3)
             Toggle("Show today’s calendar and reminders", isOn: Binding(get: { controller.agendaVisible },
                                                                        set: controller.setAgendaVisible))
-            Text("Adds your next lesson to the top bar and a Today list to the menu bar panel and widget. A-Worthy only reads Calendar and Reminders.")
+            Text("Adds your next lesson to the top bar and a Today list to the menu bar panel and widget. A-Worthy reads Calendar and Reminders, and only writes reminders you add from the launcher.")
                 .font(DesktopTypography.font(12))
                 .foregroundStyle(design.color("text-sec"))
             if controller.agendaVisible && controller.agendaAccess == .denied {
@@ -186,6 +187,51 @@ struct CompanionPage: View {
                         .buttonStyle(StickerButton(design: design))
                 }
             }
+        }
+    }
+
+    private var lessons: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            CardTitle(title: "Lessons", symbol: "graduationcap", design: design)
+            Text("Lessons with a Zoom, Meet, Teams or Lessonspace link get a Join button in the top bar, the Today list and the launcher.")
+                .font(DesktopTypography.font(13))
+                .foregroundStyle(design.color("text-sec"))
+            Group {
+                Toggle("Switch work mode with my calendar", isOn: Binding(get: { controller.autoModes },
+                                                                         set: controller.setAutoModes))
+                Text("Teaching during a lesson, Marking during an event with “marking” in its title, Personal otherwise. A mode you pick by hand lasts until the next lesson starts or ends.")
+                    .font(DesktopTypography.font(12))
+                    .foregroundStyle(design.color("text-sec"))
+                Toggle("Nudge me 5 minutes before a lesson", isOn: Binding(get: { controller.lessonNudges },
+                                                                          set: controller.setLessonNudges))
+                Text("Shows a notification with Join and Open Lesson Folder, and the companion bounces.")
+                    .font(DesktopTypography.font(12))
+                    .foregroundStyle(design.color("text-sec"))
+            }
+            .disabled(!controller.agendaVisible)
+            if !controller.agendaVisible {
+                Text("Turn on “Show today’s calendar and reminders” to use these.")
+                    .font(DesktopTypography.font(12, weight: 700))
+                    .foregroundStyle(design.color("accent-ink"))
+            }
+            Divider().padding(.vertical, 3)
+            Text("Student folders")
+                .font(DesktopTypography.font(14, weight: 850))
+            Text(controller.studentFoldersRoot.map { root in
+                "\(controller.studentFolders.count) folders in “\(root.lastPathComponent)”. A lesson whose title contains a folder’s name opens that folder, and the launcher finds them by name."
+            } ?? "Choose the folder that holds one subfolder per student or class.")
+                .font(DesktopTypography.font(12))
+                .foregroundStyle(design.color("text-sec"))
+            HStack {
+                Button("Choose Folder…", action: controller.chooseStudentFoldersRoot)
+                    .buttonStyle(StickerButton(design: design))
+                Button("Reload", action: controller.refreshStudentFolders)
+                    .buttonStyle(StickerButton(design: design))
+                    .disabled(controller.studentFoldersRoot == nil)
+            }
+            Text("Tip: type “remind call the bookshop 4pm” in the launcher to add a reminder.")
+                .font(DesktopTypography.font(12))
+                .foregroundStyle(design.color("text-sec"))
         }
     }
 

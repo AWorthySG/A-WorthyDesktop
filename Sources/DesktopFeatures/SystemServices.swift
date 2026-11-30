@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import DesktopCore
 import EventKit
 import ServiceManagement
+import UserNotifications
 
 /// Registers one system-wide key combination that opens the launcher from any app.
 /// Uses the Carbon hot key API, which needs no Accessibility permission.
@@ -80,7 +81,7 @@ enum LoginItem {
 
 public enum AgendaAccess: Equatable, Sendable { case notRequested, granted, denied }
 
-/// Reads today's calendar events and open reminders. Nothing is written to Calendar or Reminders.
+/// Reads today's calendar events and open reminders. The only write is a reminder the user adds from the launcher.
 @MainActor
 final class AgendaProvider: ObservableObject {
     typealias Access = AgendaAccess
@@ -137,6 +138,35 @@ final class AgendaProvider: ObservableObject {
         }
     }
 
+    enum ReminderFailure: LocalizedError {
+        case noAccess, noList
+
+        var errorDescription: String? {
+            switch self {
+            case .noAccess: "Allow A-Worthy Desktop to use Reminders in System Settings › Privacy & Security, then try again."
+            case .noList: "Reminders has no default list. Choose one in the Reminders app."
+            }
+        }
+    }
+
+    /// Adds a reminder to the default Reminders list, with an alert at its due time.
+    func addReminder(_ reminder: QuickReminder) throws {
+        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
+            if EKEventStore.authorizationStatus(for: .reminder) == .notDetermined { requestAccess() }
+            throw ReminderFailure.noAccess
+        }
+        guard let list = store.defaultCalendarForNewReminders() else { throw ReminderFailure.noList }
+        let item = EKReminder(eventStore: store)
+        item.title = reminder.title
+        item.calendar = list
+        if let due = reminder.due {
+            item.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
+            item.addAlarm(EKAlarm(absoluteDate: due))
+        }
+        try store.save(item, commit: true)
+        refresh()
+    }
+
     func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
             NSWorkspace.shared.open(url)
@@ -152,7 +182,8 @@ final class AgendaProvider: ObservableObject {
         if EKEventStore.authorizationStatus(for: .event) == .fullAccess {
             let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
             events = store.events(matching: predicate).map {
-                AgendaEvent(title: $0.title ?? "Event", start: $0.startDate, end: $0.endDate, allDay: $0.isAllDay)
+                AgendaEvent(title: $0.title ?? "Event", start: $0.startDate, end: $0.endDate, allDay: $0.isAllDay,
+                            joinURL: LessonLink.find(in: [$0.url?.absoluteString, $0.location, $0.notes]))
             }
         }
         publish(events: events, tasks: snapshot.tasks)
@@ -187,5 +218,61 @@ final class AgendaProvider: ObservableObject {
         if statuses.contains(.fullAccess) { return .granted }
         if statuses.allSatisfy({ $0 == .notDetermined }) { return .notRequested }
         return .denied
+    }
+}
+
+/// Posts lesson-start notifications with Join and Open Folder buttons, and opens what the user picks.
+@MainActor
+final class LessonNotifier: NSObject, UNUserNotificationCenterDelegate {
+    private static let category = "aworthy.lesson"
+    private static let join = "aworthy.lesson.join"
+    private static let folder = "aworthy.lesson.folder"
+
+    private var center: UNUserNotificationCenter? {
+        // The notification centre needs an app bundle; tests and command-line runs have none.
+        Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
+    }
+
+    func prepare() {
+        guard let center else { return }
+        center.delegate = self
+        center.setNotificationCategories([UNNotificationCategory(
+            identifier: Self.category,
+            actions: [UNNotificationAction(identifier: Self.join, title: "Join", options: [.foreground]),
+                      UNNotificationAction(identifier: Self.folder, title: "Open Lesson Folder", options: [.foreground])],
+            intentIdentifiers: []
+        )])
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func post(_ event: AgendaEvent, folder: URL?) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = event.title
+        content.body = "Starts at " + event.start.formatted(date: .omitted, time: .shortened)
+            + (event.joinURL == nil ? "" : ". Choose Join to open the lesson link.")
+        content.sound = .default
+        content.categoryIdentifier = Self.category
+        content.userInfo = ["join": event.joinURL?.absoluteString ?? "", "folder": folder?.path ?? ""]
+        center.add(UNNotificationRequest(identifier: event.occurrenceKey, content: content, trigger: nil))
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
+        async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        let join = (info["join"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        let folder = (info["folder"] as? String).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
+        let target: URL? = switch response.actionIdentifier {
+        case Self.join: join
+        case Self.folder: folder
+        case UNNotificationDefaultActionIdentifier: join ?? folder
+        default: nil
+        }
+        guard let target, target.isFileURL || LessonLink.isLesson(target) else { return }
+        await MainActor.run { _ = NSWorkspace.shared.open(target) }
     }
 }

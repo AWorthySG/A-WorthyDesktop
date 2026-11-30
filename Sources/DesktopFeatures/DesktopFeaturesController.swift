@@ -130,6 +130,9 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         var agendaVisible: Bool?
         var launchAtLogin: Bool?
         var watermarkVisible: Bool?
+        var autoModes: Bool?
+        var lessonNudges: Bool?
+        var studentFoldersPath: String?
     }
 
     private struct Settings: Codable {
@@ -165,6 +168,14 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private let mascot: MascotPresentation
     private let topBar = TopBarPresentation()
     private let watermark = WatermarkPresentation()
+    private let notifier = LessonNotifier()
+    private var notifierPrepared = false
+    private var lessonTimer: Timer?
+    private var scheduleUpdates: AnyCancellable?
+    private var nudged = Set<String>()
+    private var lastScheduled: ScheduledMode?
+    /// Subfolders of the student folders location, by name.
+    @Published public private(set) var studentFolders: [String: URL] = [:]
     private var brandArtworkURLs: (mark: URL?, watermark: URL?) = (nil, nil)
     private var brandMark: NSImage?
     private var watermarkImage: NSImage?
@@ -213,6 +224,18 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     public var menuBarVisible: Bool { settings.current.menuBarVisible }
     public var topBarVisible: Bool { settings.current.topBarVisible == true }
     public var watermarkVisible: Bool { settings.current.watermarkVisible == true }
+    public var autoModes: Bool { settings.current.autoModes == true }
+    public var lessonNudges: Bool { settings.current.lessonNudges == true }
+    /// The chosen student folders location, or else iCloud Drive's "02 Students" when it exists.
+    public var studentFoldersRoot: URL? {
+        if let path = settings.current.studentFoldersPath { return URL(fileURLWithPath: path, isDirectory: true) }
+        return demoMode ? nil : Self.defaultStudentFolders
+    }
+    static var defaultStudentFolders: URL? {
+        let url = URL.homeDirectory.appending(path: "Library/Mobile Documents/com~apple~CloudDocs/02 Students",
+                                              directoryHint: .isDirectory)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
     /// Whether the active theme has a logo to draw across the desktop.
     public var watermarkAvailable: Bool { watermarkImage != nil }
     public var mascotVisible: Bool { settings.current.mascotVisible }
@@ -252,9 +275,15 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         agendaUpdates = agenda.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.objectWillChange.send() }
         }
+        scheduleUpdates = agenda.$snapshot.dropFirst().sink { [weak self] snapshot in
+            MainActor.assumeIsolated { self?.evaluateLessons(events: snapshot.events) }
+        }
         // SwiftUI builds this controller inside a view-graph update (@StateObject). Laying out the
         // top bar's hosting view synchronously there aborts in AttributeGraph, so wait one turn.
-        DispatchQueue.main.async { [weak self] in self?.synchronizePresentations() }
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshStudentFolders()
+            self?.synchronizePresentations()
+        }
     }
 
     public func setPalette(accent: NSColor, surface: NSColor, foreground: NSColor, dark: Bool, accentInk: NSColor? = nil) {
@@ -346,6 +375,130 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public func setAgendaVisible(_ visible: Bool) {
         modify { $0.agendaVisible = visible ? true : nil }
+    }
+
+    // MARK: Lessons
+
+    public func setAutoModes(_ enabled: Bool) {
+        lastScheduled = nil
+        modify { $0.autoModes = enabled ? true : nil }
+        if enabled { evaluateLessons(events: agenda.snapshot.events) }
+    }
+
+    public func setLessonNudges(_ enabled: Bool) {
+        modify { $0.lessonNudges = enabled ? true : nil }
+    }
+
+    public func setStudentFoldersRoot(_ url: URL?) {
+        modify { $0.studentFoldersPath = url?.path }
+        refreshStudentFolders()
+    }
+
+    public func chooseStudentFoldersRoot() {
+        guard !demoMode else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.directoryURL = studentFoldersRoot ?? URL.homeDirectory
+        panel.prompt = "Use Folder"
+        panel.message = "Choose the folder that holds one subfolder per student or class."
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            self?.setStudentFoldersRoot(url)
+        }
+    }
+
+    /// Re-reads the student folders location. Hidden folders and packages are skipped.
+    public func refreshStudentFolders() {
+        guard let root = studentFoldersRoot,
+              let items = try? FileManager.default.contentsOfDirectory(
+                at: root, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [.skipsHiddenFiles])
+        else {
+            if !studentFolders.isEmpty { studentFolders = [:] }
+            return
+        }
+        var found: [String: URL] = [:]
+        for url in items {
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+            guard values?.isDirectory == true, values?.isPackage != true else { continue }
+            found[url.lastPathComponent.trimmingCharacters(in: .whitespaces)] = url
+        }
+        if found != studentFolders { studentFolders = found }
+    }
+
+    /// The student or class folder whose name appears in the event's title.
+    public func folder(for event: AgendaEvent) -> URL? {
+        StudentFolders.match(eventTitle: event.title, folderNames: Array(studentFolders.keys)).flatMap { studentFolders[$0] }
+    }
+
+    /// Opens a lesson link or a student folder, then hides the launcher.
+    public func openLessonTarget(_ url: URL) {
+        perform {
+            guard !demoMode else { throw FeatureError.demo }
+            guard url.isFileURL || LessonLink.isLesson(url), NSWorkspace.shared.open(url) else {
+                throw FeatureError.unavailableShortcut
+            }
+            launcherWindow?.orderOut(nil)
+        }
+    }
+
+    public func addQuickReminder(_ reminder: QuickReminder) {
+        perform {
+            guard !demoMode else { throw FeatureError.demo }
+            try agenda.addReminder(reminder)
+            launcherWindow?.orderOut(nil)
+        }
+    }
+
+    /// Switches the work mode when the calendar asks for a different one, and nudges lessons about to start.
+    /// Returns the events nudged. Runs every 30 seconds while Today is on, and whenever the agenda changes.
+    @discardableResult
+    func evaluateLessons(events: [AgendaEvent], at now: Date = Date()) -> [AgendaEvent] {
+        if autoModes {
+            let scheduled = ScheduledMode.at(now, events: events)
+            // Only switch on a change, so a mode picked by hand lasts until the next lesson starts or ends.
+            if scheduled != lastScheduled {
+                lastScheduled = scheduled
+                if let mode = modes.first(where: { $0.name.caseInsensitiveCompare(scheduled.modeName) == .orderedSame }),
+                   activeMode?.id != mode.id {
+                    activateMode(mode.id)
+                }
+            }
+        }
+        guard lessonNudges else { return [] }
+        let due = LessonNudge.due(events, at: now, alreadyNudged: nudged)
+        for event in due {
+            nudged.insert(event.occurrenceKey)
+            guard !demoMode else { continue }
+            notifier.post(event, folder: folder(for: event))
+            if mascotVisible { mascot.playBurst() }
+        }
+        return due
+    }
+
+    var lessonActions: LessonActions {
+        LessonActions(folder: { [weak self] in self?.folder(for: $0) },
+                      open: { [weak self] in self?.openLessonTarget($0) })
+    }
+
+    private func synchronizeLessons() {
+        guard !demoMode else { return }
+        let needed = agendaVisible && (autoModes || lessonNudges)
+        if lessonNudges && !notifierPrepared {
+            notifier.prepare()
+            notifierPrepared = true
+        }
+        if needed, lessonTimer == nil {
+            lessonTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.evaluateLessons(events: self.agenda.snapshot.events)
+                }
+            }
+        } else if !needed {
+            lessonTimer?.invalidate()
+            lessonTimer = nil
+        }
     }
 
     public func requestAgendaAccess() {
@@ -554,6 +707,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             launcherWindow = window
         }
         statusPopover?.performClose(nil)
+        refreshStudentFolders()
         NSApp.activate()
         launcherWindow?.makeKeyAndOrderFront(nil)
     }
@@ -763,6 +917,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         synchronizeHotkey()
         synchronizeLoginItem()
         if agendaVisible { agenda.start() } else { agenda.stop() }
+        synchronizeLessons()
         synchronizeTopBar()
         synchronizeWatermark()
     }
@@ -820,6 +975,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua),
             agenda: agendaVisible ? agenda : nil,
             brandMark: brandMark,
+            lessons: lessonActions,
             openManager: { [weak self] in self?.onOpenManager?() },
             openLauncher: { [weak self] in self?.showLauncher() }
         )

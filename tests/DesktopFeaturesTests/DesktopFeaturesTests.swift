@@ -301,3 +301,61 @@ private func makeSprite(at directory: URL) throws -> URL {
 
     #expect(WatermarkPresentation.logoFrame(for: .zero, in: NSRect(x: 0, y: 0, width: 10, height: 10)) == .zero)
 }
+
+@MainActor
+@Test func calendarSwitchesWorkModesOnlyWhenTheScheduleChanges() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let controller = DesktopFeaturesController(storageURL: directory.appending(path: "f.json"), demoMode: true)
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let lesson = AgendaEvent(title: "Ava AMath", start: start, end: start + 3600)
+    let marking = AgendaEvent(title: "Marking prelims", start: start + 3600, end: start + 7200)
+
+    controller.evaluateLessons(events: [lesson], at: start + 60)
+    #expect(controller.activeMode == nil)   // off until turned on
+
+    controller.setAutoModes(true)
+    controller.evaluateLessons(events: [lesson, marking], at: start + 60)
+    #expect(controller.activeMode?.name == "Teaching")
+
+    // A mode picked by hand holds while the schedule stays the same.
+    let personal = try #require(controller.modes.first { $0.name == "Personal" })
+    controller.activateMode(personal.id)
+    controller.evaluateLessons(events: [lesson, marking], at: start + 120)
+    #expect(controller.activeMode?.name == "Personal")
+
+    controller.evaluateLessons(events: [lesson, marking], at: start + 3700)
+    #expect(controller.activeMode?.name == "Marking")
+    controller.evaluateLessons(events: [lesson, marking], at: start + 7300)
+    #expect(controller.activeMode?.name == "Personal")
+
+    let reopened = DesktopFeaturesController(storageURL: directory.appending(path: "f.json"), demoMode: true)
+    #expect(reopened.autoModes)
+    try reopened.restoreOriginals()
+    #expect(!DesktopFeaturesController(storageURL: directory.appending(path: "f.json"), demoMode: true).autoModes)
+}
+
+@MainActor
+@Test func lessonsAreNudgedOnceAndMatchedToStudentFolders() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let students = directory.appending(path: "02 Students", directoryHint: .isDirectory)
+    for name in ["Ava", "Mia Lee", ".hidden"] {
+        try FileManager.default.createDirectory(at: students.appending(path: name), withIntermediateDirectories: true)
+    }
+    try Data().write(to: students.appending(path: "invoice.pdf"))
+    let controller = DesktopFeaturesController(storageURL: directory.appending(path: "f.json"), demoMode: true)
+    #expect(controller.studentFoldersRoot == nil)   // demo mode never falls back to iCloud Drive
+    controller.setStudentFoldersRoot(students)
+    #expect(Set(controller.studentFolders.keys) == ["Ava", "Mia Lee"])
+
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let lesson = AgendaEvent(title: "Lesson: mia lee English", start: start, end: start + 3600)
+    #expect(controller.folder(for: lesson)?.lastPathComponent == "Mia Lee")
+    #expect(controller.folder(for: AgendaEvent(title: "Staff meeting", start: start, end: start)) == nil)
+
+    #expect(controller.evaluateLessons(events: [lesson], at: start - 120).isEmpty)   // nudges off
+    controller.setLessonNudges(true)
+    #expect(controller.evaluateLessons(events: [lesson], at: start - 120) == [lesson])
+    #expect(controller.evaluateLessons(events: [lesson], at: start - 60).isEmpty)
+}
