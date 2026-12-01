@@ -81,7 +81,7 @@ enum LoginItem {
 
 public enum AgendaAccess: Equatable, Sendable { case notRequested, granted, denied }
 
-/// Reads today's calendar events and open reminders. The only write is a reminder the user adds from the launcher.
+/// Reads today's calendar events and open reminders. It writes only reminders and events the user adds or approves in the launcher.
 @MainActor
 final class AgendaProvider: ObservableObject {
     typealias Access = AgendaAccess
@@ -143,8 +143,8 @@ final class AgendaProvider: ObservableObject {
 
         var errorDescription: String? {
             switch self {
-            case .noAccess: "Allow A-Worthy Desktop to use Reminders in System Settings › Privacy & Security, then try again."
-            case .noList: "Reminders has no default list. Choose one in the Reminders app."
+            case .noAccess: "Allow A-Worthy Desktop full access to Calendars and Reminders in System Settings › Privacy & Security, then try again."
+            case .noList: "There is no default calendar or Reminders list. Choose one in the Calendar or Reminders app."
             }
         }
     }
@@ -164,6 +164,23 @@ final class AgendaProvider: ObservableObject {
             item.addAlarm(EKAlarm(absoluteDate: due))
         }
         try store.save(item, commit: true)
+        refresh()
+    }
+
+    /// Adds an event to the default calendar, for the launcher assistant after the user approves it.
+    func addEvent(title: String, start: Date, end: Date, notes: String) throws {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+            if EKEventStore.authorizationStatus(for: .event) == .notDetermined { requestAccess() }
+            throw ReminderFailure.noAccess
+        }
+        guard let calendar = store.defaultCalendarForNewEvents else { throw ReminderFailure.noList }
+        let event = EKEvent(eventStore: store)
+        event.title = title
+        event.startDate = start
+        event.endDate = end
+        event.calendar = calendar
+        if !notes.isEmpty { event.notes = notes }
+        try store.save(event, span: .thisEvent, commit: true)
         refresh()
     }
 

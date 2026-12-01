@@ -29,12 +29,28 @@ final class SpotlightSearcher: ObservableObject {
     private var query: NSMetadataQuery?
     private var observer: NSObjectProtocol?
     private var pending: Task<Void, Never>?
+    /// Set once a query has gathered its results.
+    private var finished = false
     private var text = ""
+
+    /// A one-off search for the assistant: waits for the index and returns the best results.
+    static func results(for text: String, limit: Int) async -> [SpotlightHit] {
+        let searcher = SpotlightSearcher()
+        searcher.search(text)
+        let started = Date()
+        try? await Task.sleep(for: .milliseconds(200))
+        while !searcher.finished, Date().timeIntervalSince(started) < 15 {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        searcher.stop()
+        return Array(searcher.hits.prefix(limit))
+    }
 
     func search(_ input: String) {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != text else { return }
         text = trimmed
+        finished = false
         pending?.cancel()
         stop()
         definition = Self.define(trimmed)
@@ -103,6 +119,7 @@ final class SpotlightSearcher: ObservableObject {
             found.append(SpotlightHit(url: URL(fileURLWithPath: path), name: name, category: category, score: score))
         }
         hits = Array(found.sorted { $0.score > $1.score }.prefix(Self.resultLimit))
+        finished = true
         stop()
     }
 

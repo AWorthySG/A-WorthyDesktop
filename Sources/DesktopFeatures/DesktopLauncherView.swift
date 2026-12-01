@@ -43,6 +43,102 @@ enum LauncherItem: Identifiable {
     }
 }
 
+/// The assistant's conversation in the launcher, with the approval card for actions that change things.
+@MainActor
+private struct AssistantPanel: View {
+    @ObservedObject var session: AssistantSession
+    let palette: DesktopFeaturesPalette
+    let keySaved: Bool
+    let openSettings: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("A-Worthy Assistant", systemImage: "sparkles")
+                    .font(featureFont(size: 14, weight: .heavy))
+                    .foregroundStyle(palette.focus)
+                Spacer()
+                if session.working {
+                    ProgressView().controlSize(.small)
+                    Button("Stop", action: session.stop)
+                }
+                Button("New Conversation", systemImage: "square.and.pencil", action: session.reset)
+                    .disabled(session.working)
+            }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if session.entries.isEmpty {
+                            Text(keySaved ? "Type what you want done and press Return." : "Add your Anthropic API key to start.")
+                                .foregroundStyle(.secondary)
+                            if !keySaved, let openSettings {
+                                Button("Open Companion Settings", action: openSettings)
+                            }
+                        }
+                        ForEach(session.entries) { entry in
+                            bubble(entry).id(entry.id)
+                        }
+                        if let approval = session.approval {
+                            approvalCard(approval).id(approval.id)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+                }
+                .onChange(of: session.entries.count) {
+                    if let last = session.entries.last { withAnimation { scroller.scrollTo(last.id, anchor: .bottom) } }
+                }
+                .onChange(of: session.approval?.id) {
+                    if let id = session.approval?.id { withAnimation { scroller.scrollTo(id, anchor: .bottom) } }
+                }
+            }
+            Text("What you type, and the file names and calendar items the assistant looks up, are sent to Anthropic.")
+                .font(featureFont(size: 10))
+                .foregroundStyle(.secondary)
+        }
+        .font(featureFont(size: 13))
+    }
+
+    @ViewBuilder
+    private func bubble(_ entry: AssistantEntry) -> some View {
+        switch entry.kind {
+        case .user:
+            Text(entry.text)
+                .font(featureFont(size: 13, weight: .semibold))
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(palette.focus.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        case .assistant:
+            Text(entry.text).textSelection(.enabled)
+        case .action:
+            Label(entry.text, systemImage: "checkmark.circle.fill")
+                .font(featureFont(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+        case .failure:
+            Label(entry.text, systemImage: "exclamationmark.triangle.fill")
+                .font(featureFont(size: 12, weight: .semibold))
+                .foregroundStyle(palette.focus)
+        }
+    }
+
+    private func approvalCard(_ approval: AssistantSession.Approval) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("Allow this?").font(featureFont(size: 12, weight: .heavy)).foregroundStyle(.secondary)
+            Text(approval.summary).font(featureFont(size: 14, weight: .semibold))
+            HStack {
+                Button("Deny") { session.decide(false) }
+                // No keyboard shortcut: approving a change always takes a deliberate click.
+                Button("Allow") { session.decide(true) }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(palette.focus, lineWidth: 2) }
+    }
+}
+
 /// One row in the Spotlight-style results.
 enum SearchRow: Identifiable {
     case launcher(LauncherItem)
@@ -50,6 +146,8 @@ enum SearchRow: Identifiable {
     case calculation(String, String)
     case definition(String, String)
     case web(String, URL)
+    /// Hand the text to the launcher assistant.
+    case ask(String)
 
     var id: String {
         switch self {
@@ -58,6 +156,7 @@ enum SearchRow: Identifiable {
         case .calculation: "calculation"
         case .definition: "definition"
         case .web(_, let url): "web:" + url.absoluteString
+        case .ask: "ask"
         }
     }
 
@@ -68,6 +167,7 @@ enum SearchRow: Identifiable {
         case .calculation(_, let result): "= " + result
         case .definition(let word, _): word
         case .web(let title, _): title
+        case .ask(let request): "Ask A-Worthy: " + (request.isEmpty ? "…" : request)
         }
     }
 
@@ -78,6 +178,7 @@ enum SearchRow: Identifiable {
         case .calculation: "Press Return to copy"
         case .definition(_, let text): text.components(separatedBy: .newlines).first
         case .web(_, let url): url.host
+        case .ask: "Have the assistant do it on your Mac"
         case .launcher(let item):
             switch item {
             case .app: "Application in your launcher"
@@ -134,6 +235,8 @@ public struct DesktopLauncherView: View {
     @ViewState private var addingWebsite = false
     @StateObject private var searcher = SpotlightSearcher()
     @ViewState private var spotlightSelection: String?
+    /// Showing the assistant's conversation instead of search results.
+    @ViewState private var assistantActive = false
 
     public init(controller: DesktopFeaturesController) {
         self.controller = controller
@@ -170,7 +273,12 @@ public struct DesktopLauncherView: View {
 
     /// Typing in the Applications layout searches like Spotlight; a "remind …" line stays a reminder.
     private var spotlightMode: Bool {
-        !search.isEmpty && layout == .applications && QuickReminder.parse(search) == nil
+        !assistantActive && !search.isEmpty && layout == .applications && QuickReminder.parse(search) == nil
+    }
+
+    /// A line starting with ">" goes straight to the assistant.
+    private var assistantRequest: String? {
+        search.hasPrefix(">") ? String(search.dropFirst()).trimmingCharacters(in: .whitespaces) : nil
     }
 
     private var spotlightSections: [SpotlightSection] {
@@ -199,7 +307,13 @@ public struct DesktopLauncherView: View {
         }
 
         var sections: [SpotlightSection] = []
-        if let topHit { sections.append(SpotlightSection(title: "Top Hit", rows: [topHit])) }
+        // A request that reads like a sentence puts the assistant first; otherwise it follows the Top Hit.
+        let request = assistantRequest ?? search
+        let ask = SpotlightSection(title: "A-Worthy Assistant", rows: [.ask(request)])
+        let sentence = assistantRequest != nil || search.split(separator: " ").count >= 4
+        if sentence { sections.append(ask) }
+        if let topHit, assistantRequest == nil { sections.append(SpotlightSection(title: "Top Hit", rows: [topHit])) }
+        if !sentence { sections.append(ask) }
         if let value = SpotlightCalculator.evaluate(search) {
             sections.append(SpotlightSection(title: "Calculator", rows: [.calculation(search, SpotlightCalculator.format(value))]))
         }
@@ -237,7 +351,8 @@ public struct DesktopLauncherView: View {
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass")
                     .accessibilityHidden(true)
-                TextField("Spotlight Search: apps, files, maths, words and the web, or “remind …”", text: $query)
+                TextField(assistantActive ? "Ask a follow-up, or press Esc to go back to search"
+                          : "Search apps, files, maths and the web, or ask the assistant to do something", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onKeyPress(keys: [.return], phases: .down) { press in
@@ -247,7 +362,16 @@ public struct DesktopLauncherView: View {
                         controller.revealInFinder(url)
                         return .handled
                     }
-                    .onSubmit { spotlightMode ? openSpotlightSelection() : launchSelection() }
+                    .onSubmit {
+                        if assistantActive {
+                            controller.assistant.send(search)
+                            query = ""
+                        } else if spotlightMode {
+                            openSpotlightSelection()
+                        } else {
+                            launchSelection()
+                        }
+                    }
                     .onKeyPress(.downArrow) { spotlightMode ? moveSpotlightSelection(by: 1) : moveSelection(by: 1) }
                     .onKeyPress(.upArrow) { spotlightMode ? moveSpotlightSelection(by: -1) : moveSelection(by: -1) }
                 if searcher.searching { ProgressView().controlSize(.small) }
@@ -268,7 +392,10 @@ public struct DesktopLauncherView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
-            if spotlightMode {
+            if assistantActive {
+                AssistantPanel(session: controller.assistant, palette: palette,
+                               keySaved: controller.assistantKeySaved, openSettings: controller.onOpenManager)
+            } else if spotlightMode {
                 spotlightResults
             } else if results.isEmpty {
                 emptyState
@@ -300,7 +427,14 @@ public struct DesktopLauncherView: View {
             query = ""
             searchFocused = true
         }
-        .onExitCommand { controller.hideLauncher() }
+        .onExitCommand {
+            if assistantActive {
+                assistantActive = false
+                query = ""
+            } else {
+                controller.hideLauncher()
+            }
+        }
         .onChange(of: query) { searcher.search(spotlightMode ? search : "") }
         .onChange(of: layout) { searcher.search(spotlightMode ? search : "") }
         .onChange(of: spotlightRows.map(\.id)) {
@@ -413,6 +547,18 @@ public struct DesktopLauncherView: View {
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        case .ask(let request):
+            VStack(alignment: .leading, spacing: 10) {
+                Label("A-Worthy Assistant", systemImage: "sparkles").font(featureFont(size: 15, weight: .heavy))
+                    .foregroundStyle(palette.focus)
+                Text("Press Return and the assistant will do this for you:").font(featureFont(size: 13)).foregroundStyle(.secondary)
+                Text(request.isEmpty ? "…" : request).font(featureFont(size: 16, weight: .semibold))
+                Text("It can find, open and file things, add reminders and events, switch modes and run your Shortcuts. You approve anything that changes something.")
+                    .font(featureFont(size: 12)).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
         case .web(let title, let url):
             VStack(spacing: 10) {
                 Image(systemName: "safari").font(.system(size: 44, weight: .light)).foregroundStyle(palette.focus)
@@ -451,6 +597,7 @@ public struct DesktopLauncherView: View {
         case .calculation: return NSImage(systemSymbolName: "equal.square.fill", accessibilityDescription: nil) ?? NSImage()
         case .definition: return NSImage(systemSymbolName: "character.book.closed.fill", accessibilityDescription: nil) ?? NSImage()
         case .web: return NSImage(systemSymbolName: "safari.fill", accessibilityDescription: nil) ?? NSImage()
+        case .ask: return NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil) ?? NSImage()
         }
     }
 
@@ -468,6 +615,10 @@ public struct DesktopLauncherView: View {
             parts.host = word
             if let url = parts.url { controller.openSearchResult(url) }
         case .web(_, let url): controller.openSearchResult(url)
+        case .ask(let request):
+            assistantActive = true
+            query = ""
+            controller.assistant.send(request)
         }
     }
 

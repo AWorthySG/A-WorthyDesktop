@@ -359,3 +359,88 @@ private func makeSprite(at directory: URL) throws -> URL {
     #expect(controller.evaluateLessons(events: [lesson], at: start - 120) == [lesson])
     #expect(controller.evaluateLessons(events: [lesson], at: start - 60).isEmpty)
 }
+
+/// Plays the Claude API: returns scripted replies in order and records each request body.
+final class ScriptedClaude: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var replies: [String] = []
+    nonisolated(unsafe) static var bodies: [[String: Any]] = []
+    nonisolated(unsafe) static var headers: [[String: String]] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "api.anthropic.com" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var data = request.httpBody
+        if data == nil, let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 1 << 20)
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            data = Data(buffer.prefix(max(0, count)))
+            stream.close()
+        }
+        Self.bodies.append((data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:])
+        Self.headers.append(request.allHTTPHeaderFields ?? [:])
+        let reply = Self.replies.isEmpty ? #"{"stop_reason":"end_turn","content":[]}"# : Self.replies.removeFirst()
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                            cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(reply.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@MainActor
+@Test func assistantRunsToolsAsksBeforeChangesAndSendsResultsBack() async throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let controller = DesktopFeaturesController(storageURL: directory.appending(path: "f.json"), demoMode: true)
+    let folderName = "assistant-test-\(UUID().uuidString)"
+    ScriptedClaude.replies = [
+        #"{"stop_reason":"tool_use","content":[{"type":"thinking","thinking":"","signature":"s1"},{"type":"tool_use","id":"toolu_1","name":"switch_work_mode","input":{"mode":"marking"}}]}"#,
+        #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"toolu_2","name":"create_folder","input":{"parent":"~","name":"\#(folderName)"}}]}"#,
+        #"{"stop_reason":"end_turn","content":[{"type":"text","text":"Switched to Marking. I did not create the folder."}]}"#,
+    ]
+    ScriptedClaude.bodies = []
+    ScriptedClaude.headers = []
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [ScriptedClaude.self]
+    let session = AssistantSession(controller: controller)
+    session.urlSession = URLSession(configuration: configuration)
+    session.readKey = { "test-key" }
+
+    session.send("start marking and make a folder")
+    // The create_folder step must wait for a decision.
+    for _ in 0..<200 where session.approval == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let approval = try #require(session.approval)
+    #expect(approval.summary.contains(folderName))
+    #expect(controller.activeMode?.name == "Marking")       // switching modes needs no approval
+    session.decide(false)
+    for _ in 0..<200 where session.working { try await Task.sleep(for: .milliseconds(10)) }
+
+    #expect(!FileManager.default.fileExists(atPath: URL.homeDirectory.appending(path: folderName).path))
+    #expect(session.entries.map(\.kind) == [.user, .action, .action, .assistant])
+    #expect(session.entries.last?.text == "Switched to Marking. I did not create the folder.")
+    #expect(ScriptedClaude.bodies.count == 3)
+    #expect(ScriptedClaude.headers.first?["x-api-key"] == "test-key")
+
+    // Each follow-up carries the previous assistant turn unchanged and a result for every tool call.
+    let second = try #require(ScriptedClaude.bodies[1]["messages"] as? [[String: Any]])
+    #expect(second.map { $0["role"] as? String } == ["user", "assistant", "user"])
+    let firstReply = try #require(second[1]["content"] as? [[String: Any]])
+    #expect(firstReply.first?["signature"] as? String == "s1")
+    let results = try #require(second[2]["content"] as? [[String: Any]])
+    #expect(results.first?["tool_use_id"] as? String == "toolu_1" && results.first?["is_error"] as? Bool == false)
+    let third = try #require(ScriptedClaude.bodies[2]["messages"] as? [[String: Any]])
+    let declined = try #require((third.last?["content"] as? [[String: Any]])?.first)
+    #expect(declined["tool_use_id"] as? String == "toolu_2")
+    #expect((declined["content"] as? String)?.contains("declined") == true)
+}
+
+@MainActor
+@Test func assistantNeedsAKeyBeforeSendingAnything() {
+    let controller = DesktopFeaturesController(storageURL: nil, demoMode: true)
+    let session = AssistantSession(controller: controller)
+    session.readKey = { nil }
+    session.send("open my timetable")
+    #expect(!session.working)
+    #expect(session.entries.map(\.kind) == [.failure])
+}

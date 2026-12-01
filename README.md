@@ -7,6 +7,7 @@ A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 o
 | Feature | Where to find it |
 | --- | --- |
 | Launcher for apps, folders, documents and websites, with search | The launcher's **Add** menu |
+| Assistant: type what you want ("file today's scans into Ava's folder") and Claude does it with a fixed set of actions. Changes wait for **Allow**; it cannot delete files. Needs an Anthropic API key, kept in the Keychain | **Companion › Assistant**, then the launcher's **Ask A-Worthy** row, or start a line with `>` |
 | Spotlight search in the launcher: every app and file (names and contents, including iCloud and Google Drive), calculator, dictionary and web, with a Quick Look preview. Return opens, ⌘Return shows in Finder | Type in the launcher's search field |
 | Launcher shortcut from any app (⌥ Space, ⌃⌥ Space or ⌘⇧ Space) | **Companion › Every desktop, every day** |
 | Work modes (Teaching, Marking, Personal): each keeps its own favourites, visible shortcuts and appearance | The launcher's **Work mode** menu |

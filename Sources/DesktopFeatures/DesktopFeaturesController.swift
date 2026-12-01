@@ -377,6 +377,21 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         modify { $0.agendaVisible = visible ? true : nil }
     }
 
+    // MARK: Assistant
+
+    /// The launcher assistant's conversation. It lives as long as the app, so a follow-up keeps its context.
+    public private(set) lazy var assistant = AssistantSession(controller: self)
+    @Published public private(set) var assistantKeySaved = AssistantKeychain.read()?.isEmpty == false
+
+    /// Saves the Anthropic API key in the Keychain. An empty key removes it.
+    public func setAssistantKey(_ key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        perform {
+            if trimmed.isEmpty { AssistantKeychain.delete() } else { try AssistantKeychain.save(trimmed) }
+            assistantKeySaved = !trimmed.isEmpty
+        }
+    }
+
     // MARK: Lessons
 
     public func setAutoModes(_ enabled: Bool) {

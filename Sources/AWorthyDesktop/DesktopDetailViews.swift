@@ -137,6 +137,7 @@ struct CompanionPage: View {
             }
             StickerCard(design: design) { everyday }
             StickerCard(design: design) { lessons }
+            StickerCard(design: design) { AssistantSettings(controller: controller, design: design) }
             if let message = controller.lastError {
                 Text(message).foregroundStyle(design.color("accent-ink"))
             }
@@ -270,5 +271,47 @@ struct CompanionPage: View {
             .disabled(!controller.mascotVisible)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The launcher assistant's API key, kept in the Keychain.
+private struct AssistantSettings: View {
+    @ObservedObject var controller: DesktopFeaturesController
+    let design: ThemeStyle
+    @ViewState private var key = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            CardTitle(title: "Assistant", symbol: "sparkles", design: design)
+            Text("Type what you want in the launcher, such as “file today’s scans into Ava’s folder” or “open my Sec 4 prelim paper”, and the assistant does it. It uses Claude, so it needs your Anthropic API key and is billed to your Anthropic account by use.")
+                .font(DesktopTypography.font(13))
+                .foregroundStyle(design.color("text-sec"))
+            if controller.assistantKeySaved {
+                HStack {
+                    Label("API key saved in your Keychain", systemImage: "checkmark.seal.fill")
+                        .font(DesktopTypography.font(13, weight: 800))
+                    Spacer()
+                    Button("Remove Key") { controller.setAssistantKey("") }
+                        .buttonStyle(StickerButton(design: design))
+                }
+            } else {
+                HStack {
+                    SecureField("Anthropic API key", text: $key)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Save") {
+                        controller.setAssistantKey(key)
+                        key = ""
+                    }
+                    .buttonStyle(StickerButton(design: design, primary: true))
+                    .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                Text("Create a key at console.anthropic.com › API Keys, then paste it here.")
+                    .font(DesktopTypography.font(12))
+                    .foregroundStyle(design.color("text-sec"))
+            }
+            Text("Anything that changes something (moving files, new folders, reminders, events, Shortcuts) waits for you to choose Allow. It cannot delete files. What you type, and the file names and calendar items it looks up, are sent to Anthropic.")
+                .font(DesktopTypography.font(12))
+                .foregroundStyle(design.color("text-sec"))
+        }
     }
 }
