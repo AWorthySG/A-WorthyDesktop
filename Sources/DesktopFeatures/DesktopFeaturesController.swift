@@ -431,6 +431,23 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         StudentFolders.match(eventTitle: event.title, folderNames: Array(studentFolders.keys)).flatMap { studentFolders[$0] }
     }
 
+    /// Opens a file, app, folder or web page found by the launcher's Spotlight search, then hides the launcher.
+    public func openSearchResult(_ url: URL) {
+        perform {
+            guard !demoMode else { throw FeatureError.demo }
+            guard ["file", "https", "http", "dict"].contains(url.scheme?.lowercased() ?? ""),
+                  NSWorkspace.shared.open(url) else { throw FeatureError.unavailableShortcut }
+            launcherWindow?.orderOut(nil)
+        }
+    }
+
+    /// Shows a search result in Finder, like ⌘Return in Spotlight.
+    public func revealInFinder(_ url: URL) {
+        guard !demoMode, url.isFileURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        launcherWindow?.orderOut(nil)
+    }
+
     /// Opens the student folder for a lesson title, as asked by the next-lesson widget.
     public func openLessonFolder(titled title: String) {
         refreshStudentFolders()
@@ -701,7 +718,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         guard !demoMode else { return }
         if launcherWindow == nil {
             let window = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 570, height: 505),
+                contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
                 styleMask: [.titled, .closable, .resizable],
                 backing: .buffered,
                 defer: false
