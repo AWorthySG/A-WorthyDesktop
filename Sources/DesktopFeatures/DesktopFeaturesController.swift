@@ -721,7 +721,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         guard !demoMode else { return }
         if launcherWindow == nil {
             let window = LauncherPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 720, height: 222),
+                contentRect: NSRect(x: 0, y: 0, width: LauncherMetrics.width, height: 222),
                 styleMask: [.borderless, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
