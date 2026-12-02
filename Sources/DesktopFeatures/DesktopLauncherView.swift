@@ -118,18 +118,25 @@ extension LauncherItem {
     }
 }
 
+/// Sizes of the Spotlight-style launcher panel.
+enum LauncherMetrics {
+    static let width: CGFloat = 720
+    static let cornerRadius: CGFloat = 20
+    static let searchBarHeight: CGFloat = 62
+    static let footerHeight: CGFloat = 30
+    static let resultsHeight: CGFloat = 400
+    static let emptyHeight: CGFloat = 130
+    static let gridMaxHeight: CGFloat = 330
+    static let tileWidth: CGFloat = 98
+    static let tileHeight: CGFloat = 104
+}
+
 @MainActor
 public struct DesktopLauncherView: View {
-    private enum Layout: String, CaseIterable {
-        case applications = "Applications"
-        case dock = "Dock"
-    }
-
     @ObservedObject private var controller: DesktopFeaturesController
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var searchFocused: Bool
     @ViewState private var query = ""
-    @ViewState private var layout: Layout = .applications
     @ViewState private var selection: UUID?
     @ViewState private var addingWebsite = false
     @StateObject private var searcher = SpotlightSearcher()
@@ -147,16 +154,16 @@ public struct DesktopLauncherView: View {
 
     private var results: [LauncherItem] {
         let applications = controller.applications.filter {
-            (layout == .applications || $0.favorite) && (search.isEmpty || $0.name.localizedStandardContains(search))
+            (search.isEmpty || $0.name.localizedStandardContains(search))
         }.sorted {
             if $0.favorite != $1.favorite { return $0.favorite }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
         // Searching covers every shortcut, including those hidden in the active work mode.
-        let shortcuts = layout == .dock ? [] :
+        let shortcuts =
             (search.isEmpty ? controller.visibleShortcuts : controller.shortcuts.filter { $0.matches(search) })
         var extras: [LauncherItem] = []
-        if layout == .applications {
+        do {
             if let reminder = QuickReminder.parse(search) { return [.reminder(reminder)] }
             if search.isEmpty, controller.agendaVisible,
                let lesson = controller.agendaSnapshot.joinableEvent(at: Date()), let link = lesson.joinURL {
@@ -170,14 +177,13 @@ public struct DesktopLauncherView: View {
 
     private func startSearch() {
         query = ""
-        layout = .applications
         // Wait one turn so the window is key before the field takes focus.
         DispatchQueue.main.async { searchFocused = true }
     }
 
-    /// Typing in the Applications layout searches like Spotlight; a "remind …" line stays a reminder.
+    /// Typing searches like Spotlight; a "remind …" line stays a reminder.
     private var spotlightMode: Bool {
-        !search.isEmpty && layout == .applications && QuickReminder.parse(search) == nil
+        !search.isEmpty && QuickReminder.parse(search) == nil
     }
 
     private var spotlightSections: [SpotlightSection] {
@@ -229,88 +235,79 @@ public struct DesktopLauncherView: View {
         return sections
     }
 
-    private var spotlightRows: [SearchRow] { spotlightSections.flatMap(\.rows) }
+    private var spotlightRows: [SearchRow] { listSections.flatMap(\.rows) }
+
+    /// Rows shown while typing: Spotlight results, or the reminder a "remind …" line will add.
+    private var listSections: [SpotlightSection] {
+        if spotlightMode { return spotlightSections }
+        guard !search.isEmpty, !results.isEmpty else { return [] }
+        return [SpotlightSection(title: "Reminder", rows: results.map(SearchRow.launcher))]
+    }
+
+    private var searching: Bool { !search.isEmpty }
+
+    /// The panel is short while empty and grows downward as results arrive, as Spotlight does.
+    private var contentHeight: CGFloat {
+        if searching { return LauncherMetrics.resultsHeight }
+        if results.isEmpty { return LauncherMetrics.emptyHeight }
+        let columns = max(1, Int((LauncherMetrics.width - 28) / LauncherMetrics.tileWidth))
+        let rows = (results.count + columns - 1) / columns
+        return min(LauncherMetrics.gridMaxHeight, CGFloat(rows) * LauncherMetrics.tileHeight + 44)
+    }
+
+    private var panelHeight: CGFloat {
+        LauncherMetrics.searchBarHeight + 1 + contentHeight + LauncherMetrics.footerHeight
+    }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Launcher")
-                    .font(featureFont(size: 27, weight: .black))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                modeMenu
-                addMenu
-            }
-            HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass")
-                    .accessibilityHidden(true)
-                TextField("Spotlight Search: apps, files, maths, words and the web, or “remind …”", text: $query)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                    .onKeyPress(keys: [.return], phases: .down) { press in
-                        // ⌘Return shows the selected file in Finder, as in Spotlight.
-                        guard press.modifiers.contains(.command), spotlightMode,
-                              let url = selectedSpotlightRow?.fileURL else { return .ignored }
-                        controller.revealInFinder(url)
-                        return .handled
-                    }
-                    .onSubmit { spotlightMode ? openSpotlightSelection() : launchSelection() }
-                    .onKeyPress(.downArrow) { spotlightMode ? moveSpotlightSelection(by: 1) : moveSelection(by: 1) }
-                    .onKeyPress(.upArrow) { spotlightMode ? moveSpotlightSelection(by: -1) : moveSelection(by: -1) }
-                if searcher.searching { ProgressView().controlSize(.small) }
-            }
-            .padding(10)
-            .background(.background, in: RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(searchFocused ? palette.focus : palette.fieldOutline, lineWidth: 2)
-                    .allowsHitTesting(false)
-            }
-
-            Picker("Launcher layout", selection: $layout) {
-                ForEach(Layout.allCases, id: \.self) { layout in
-                    Text(layout.rawValue).tag(layout)
+        VStack(spacing: 0) {
+            searchBar
+            Rectangle().fill(palette.outline.opacity(palette.dark ? 0.5 : 0.18)).frame(height: 1)
+            Group {
+                if searching {
+                    spotlightResults
+                        .padding(.horizontal, 10)
+                        .padding(.top, 6)
+                        .padding(.bottom, 10)
+                } else if results.isEmpty {
+                    emptyState
+                } else {
+                    itemGrid
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            if spotlightMode {
-                spotlightResults
-            } else if results.isEmpty {
-                emptyState
-            } else {
-                resultGrid
-            }
-
-            if let error = controller.lastError {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(error)
-                        .font(featureFont(size: 13))
-                        .foregroundStyle(palette.focus)
-                        .textSelection(.enabled)
-                    Spacer(minLength: 4)
-                    Button("Dismiss", systemImage: "xmark", action: controller.clearError)
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.plain)
-                }
-            }
+            .frame(height: contentHeight)
+            footer
         }
         .font(featureFont(size: 13))
-        .padding(21)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: LauncherMetrics.width, height: panelHeight)
         .foregroundStyle(Color(nsColor: palette.foreground))
-        .background(Color(nsColor: palette.surface))
+        .background(Color(nsColor: palette.surface).opacity(palette.dark ? 0.97 : 0.98),
+                    in: RoundedRectangle(cornerRadius: LauncherMetrics.cornerRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: LauncherMetrics.cornerRadius, style: .continuous)
+                .strokeBorder(palette.outline.opacity(palette.dark ? 0.7 : 0.35), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: LauncherMetrics.cornerRadius, style: .continuous))
         .tint(Color(nsColor: palette.accent))
         .preferredColorScheme(controller.palette.map { $0.dark ? .dark : .light })
         .onAppear(perform: startSearch)
         // Each time the launcher opens, by shortcut or menu, it starts on an empty Spotlight search bar.
         .onChange(of: controller.launcherOpenCount) { startSearch() }
-        .onExitCommand { controller.hideLauncher() }
-        .onChange(of: query) { searcher.search(spotlightMode ? search : "") }
-        .onChange(of: layout) { searcher.search(spotlightMode ? search : "") }
-        .onChange(of: spotlightRows.map(\.id)) {
-            if !spotlightRows.contains(where: { $0.id == spotlightSelection }) { spotlightSelection = spotlightRows.first?.id }
+        .onChange(of: panelHeight, initial: true) { controller.fitLauncher(height: panelHeight) }
+        .onExitCommand {
+            // Escape clears the search first, then closes, as in Spotlight.
+            if query.isEmpty { controller.hideLauncher() } else { query = "" }
+        }
+        .onChange(of: query) {
+            // A new search highlights its Top Hit until the arrow keys pick another row.
+            spotlightSelection = nil
+            searcher.search(spotlightMode ? search : "")
+        }
+        .onChange(of: listSections.flatMap(\.rows).map(\.id)) {
+            if let spotlightSelection, !spotlightRows.contains(where: { $0.id == spotlightSelection }) {
+                self.spotlightSelection = nil
+            }
         }
         .onDisappear { searcher.stop() }
         .onChange(of: results.map(\.id), initial: true) {
@@ -323,6 +320,78 @@ public struct DesktopLauncherView: View {
         }
     }
 
+    private var searchBar: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(palette.focus)
+                .accessibilityHidden(true)
+            TextField("A-Worthy Search", text: $query)
+                .textFieldStyle(.plain)
+                .font(featureFont(size: 24, weight: .medium))
+                .focused($searchFocused)
+                .accessibilityHint("Search apps, files, maths, words and the web, or type “remind …”")
+                .onKeyPress(keys: [.return], phases: .down) { press in
+                    // ⌘Return shows the selected file in Finder, as in Spotlight.
+                    guard press.modifiers.contains(.command), let url = selectedSpotlightRow?.fileURL else { return .ignored }
+                    controller.revealInFinder(url)
+                    return .handled
+                }
+                .onSubmit { searching ? openSpotlightSelection() : launchSelection() }
+                .onKeyPress(.downArrow) { searching ? moveSpotlightSelection(by: 1) : moveSelection(by: gridColumns) }
+                .onKeyPress(.upArrow) { searching ? moveSpotlightSelection(by: -1) : moveSelection(by: -gridColumns) }
+                .onKeyPress(.rightArrow) { searching ? .ignored : moveSelection(by: 1) }
+                .onKeyPress(.leftArrow) { searching ? .ignored : moveSelection(by: -1) }
+            if searcher.searching { ProgressView().controlSize(.small) }
+            modeMenu
+            addMenu
+        }
+        .padding(.horizontal, 20)
+        .frame(height: LauncherMetrics.searchBarHeight)
+    }
+
+    private var gridColumns: Int { max(1, Int((LauncherMetrics.width - 28) / LauncherMetrics.tileWidth)) }
+
+    private var footer: some View {
+        HStack(spacing: 14) {
+            if let error = controller.lastError {
+                Text(error)
+                    .foregroundStyle(palette.focus)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .textSelection(.enabled)
+                Spacer(minLength: 4)
+                Button("Dismiss", systemImage: "xmark", action: controller.clearError)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+            } else {
+                if let mode = controller.activeMode {
+                    Label(mode.name, systemImage: mode.symbol).foregroundStyle(palette.focus)
+                }
+                Spacer(minLength: 4)
+                hint("↩", searching ? "Open" : "Launch")
+                if searching { hint("⌘↩", "Show in Finder") } else { hint("Right-click", "Options") }
+                hint("esc", searching ? "Clear" : "Close")
+            }
+        }
+        .font(featureFont(size: 11, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16)
+        .frame(height: LauncherMetrics.footerHeight)
+        .background(palette.outline.opacity(palette.dark ? 0.12 : 0.05))
+    }
+
+    private func hint(_ key: String, _ action: String) -> some View {
+        HStack(spacing: 5) {
+            Text(key)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(palette.outline.opacity(palette.dark ? 0.3 : 0.12), in: RoundedRectangle(cornerRadius: 4))
+            Text(action)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private var selectedSpotlightRow: SearchRow? {
         spotlightRows.first { $0.id == spotlightSelection } ?? spotlightRows.first
     }
@@ -333,7 +402,7 @@ public struct DesktopLauncherView: View {
                 ScrollViewReader { scroller in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2, pinnedViews: []) {
-                            ForEach(spotlightSections) { section in
+                            ForEach(listSections) { section in
                                 Text(section.title)
                                     .font(featureFont(size: 11, weight: .heavy))
                                     .foregroundStyle(.secondary)
@@ -343,7 +412,7 @@ public struct DesktopLauncherView: View {
                                     spotlightRow(row).id(row.id)
                                 }
                             }
-                            if spotlightSections.count <= 1 && !searcher.searching {
+                            if spotlightMode && spotlightSections.count <= 1 && !searcher.searching {
                                 Text("No files or apps match. Press Return to search the web.")
                                     .font(featureFont(size: 12))
                                     .foregroundStyle(.secondary)
@@ -510,11 +579,13 @@ public struct DesktopLauncherView: View {
                 Button("Leave “\(active.name)”", action: controller.clearActiveMode)
             }
         } label: {
-            Label(controller.activeMode?.name ?? "Work mode",
-                  systemImage: controller.activeMode?.symbol ?? "rectangle.stack")
+            Image(systemName: controller.activeMode?.symbol ?? "rectangle.stack")
+                .font(.system(size: 15, weight: .medium))
         }
         .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
         .fixedSize()
+        .accessibilityLabel(controller.activeMode.map { "Work mode: \($0.name)" } ?? "Work mode")
         .help("Switch the launcher favourites and appearance for Teaching, Marking or Personal use")
     }
 
@@ -525,176 +596,152 @@ public struct DesktopLauncherView: View {
             Button("Documents…", systemImage: "doc.text") { controller.chooseShortcut(kind: .document) }
             Button("Website…", systemImage: "globe") { addingWebsite = true }
         } label: {
-            Label("Add", systemImage: "plus")
+            Image(systemName: "plus.circle.fill")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(palette.focus)
         }
-        .menuStyle(.button)
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
         .fixedSize()
+        .help("Add applications, folders, documents or websites to the launcher")
+        .accessibilityLabel("Add to launcher")
     }
 
     private var emptyState: some View {
-        let message = if !search.isEmpty {
-            "Nothing matches your search."
-        } else if layout == .dock {
-            "Star an application to place it in your Dock layout."
-        } else {
-            "Add the applications, folders, documents and websites you open most."
+        VStack(spacing: 10) {
+            Text("Add the applications, folders, documents and websites you open most.")
+                .font(featureFont(size: 14))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Text("Or just start typing to search your Mac.")
+                .font(featureFont(size: 12))
+                .foregroundStyle(.tertiary)
         }
-        return Text(message)
-            .font(featureFont(size: 15))
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(20)
     }
 
-    private var resultGrid: some View {
+    /// Everything in the launcher as icons, favourites first, like a Spotlight shelf.
+    private var itemGrid: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: layout == .dock ? 126 : 325), spacing: 10)],
-                    alignment: .leading, spacing: 10
-                ) {
-                    ForEach(results) { item in
-                        tile(item)
-                            .id(item.id)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(controller.activeMode.map { "\($0.name) favourites and shortcuts" } ?? "Your launcher")
+                        .font(featureFont(size: 11, weight: .heavy))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 6)
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(LauncherMetrics.tileWidth), spacing: 0), count: gridColumns),
+                              alignment: .leading, spacing: 0) {
+                        ForEach(results) { item in
+                            tile(item).id(item.id)
+                        }
                     }
                 }
-                .padding(.trailing, 3)
-                .padding(.bottom, 4)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
             }
+            .scrollIndicators(.automatic)
             .onChange(of: selection) {
-                if let selection {
-                    proxy.scrollTo(selection)
-                }
+                if let selection { proxy.scrollTo(selection) }
             }
         }
     }
 
     private func tile(_ item: LauncherItem) -> some View {
-        let dock = layout == .dock
-        let outline = item.id == selection ? palette.focus : palette.outline
-        return Group {
-            if dock {
-                VStack(spacing: 4) {
-                    launchButton(item, dock: true)
-                    controls(item)
-                }
-            } else {
-                HStack(spacing: 4) {
-                    launchButton(item, dock: false)
-                    controls(item)
-                }
+        let selected = item.id == selection
+        return Button {
+            selection = item.id
+            open(item)
+        } label: {
+            VStack(spacing: 6) {
+                Image(nsImage: image(for: item))
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 46, height: 46)
+                    .overlay(alignment: .topTrailing) {
+                        if case .app(let entry) = item, entry.favorite {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(palette.focus)
+                                .padding(3)
+                                .background(Color(nsColor: palette.surface), in: Circle())
+                                .offset(x: 6, y: -4)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                Text(item.name)
+                    .font(featureFont(size: 12, weight: .semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(height: 32, alignment: .top)
             }
+            .padding(.top, 10)
+            .padding(.horizontal, 6)
+            .frame(width: LauncherMetrics.tileWidth - 8, height: LauncherMetrics.tileHeight - 8)
+            .background(selected ? palette.focus.opacity(palette.dark ? 0.28 : 0.13) : .clear,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(selected ? palette.focus : .clear, lineWidth: 1.5)
+            }
+            .contentShape(Rectangle())
         }
-        .padding(8)
-        .background(Color(nsColor: palette.surface), in: RoundedRectangle(cornerRadius: 10))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(outline, lineWidth: 2)
-                .allowsHitTesting(false)
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(palette.shadow)
-                .offset(y: 3)
-        }
+        .buttonStyle(.plain)
+        .frame(width: LauncherMetrics.tileWidth, height: LauncherMetrics.tileHeight)
+        .contextMenu { options(for: item) }
+        .accessibilityLabel(item.isAction ? item.name : "Open \(item.name)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(item.isAction ? item.name : "Open \(item.name). Right-click for options.")
     }
 
-    private func launchButton(_ item: LauncherItem, dock: Bool) -> some View {
-        let image: NSImage = switch item {
+    private func image(for item: LauncherItem) -> NSImage {
+        switch item {
         case .app(let entry): controller.icon(for: entry)
         case .shortcut(let shortcut): controller.icon(for: shortcut)
         case .reminder: NSImage(systemSymbolName: "checklist", accessibilityDescription: nil) ?? NSImage()
         case .join: NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil) ?? NSImage()
         case .studentFolder(_, let url): NSWorkspace.shared.icon(forFile: url.path)
         }
-        return Button {
-            selection = item.id
-            open(item)
-        } label: {
-            let stack = dock ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 9))
-            stack {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: dock ? 42 : 25, height: dock ? 42 : 25)
-                    .accessibilityHidden(true)
-                Text(item.name)
-                    .font(featureFont(size: 13, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: dock ? .center : .leading)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.isAction ? item.name : "Open \(item.name)")
-        .help(item.isAction ? item.name : "Open \(item.name)")
     }
 
     @ViewBuilder
-    private func controls(_ item: LauncherItem) -> some View {
+    private func options(for item: LauncherItem) -> some View {
         switch item {
-        case .app(let entry): applicationControls(entry)
-        case .shortcut(let shortcut): shortcutControls(shortcut)
+        case .app(let entry): applicationOptions(entry)
+        case .shortcut(let shortcut): shortcutOptions(shortcut)
         case .reminder, .join, .studentFolder: EmptyView()
         }
     }
 
-    private func applicationControls(_ entry: LauncherEntry) -> some View {
-        HStack(spacing: 5) {
-            Button {
-                controller.toggleFavorite(entry)
-            } label: {
-                Image(systemName: entry.favorite ? "star.fill" : "star")
-                    .foregroundStyle(entry.favorite ? palette.focus : Color(nsColor: palette.foreground))
-            }
-            .buttonStyle(.plain)
-            .help(entry.favorite ? "Remove from Dock layout" : "Add to Dock layout")
-            .accessibilityLabel(entry.favorite ? "Remove \(entry.name) from Dock layout" : "Add \(entry.name) to Dock layout")
-
-            Menu {
-                Button("Choose Launcher Icon…") { controller.chooseIcon(for: entry) }
-                if controller.themeIcon != nil {
-                    Button("Use Theme Icon") { controller.useThemeIcon(for: entry) }
-                }
-                Button("Use Original Icon") { controller.clearIcon(for: entry) }
-                    .disabled(entry.icon == nil)
-                Divider()
-                Button("Remove from Launcher", role: .destructive) { controller.remove(entry) }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Options for \(entry.name)")
-            .accessibilityLabel("Options for \(entry.name)")
+    @ViewBuilder
+    private func applicationOptions(_ entry: LauncherEntry) -> some View {
+        Button(entry.favorite ? "Remove from Favourites" : "Add to Favourites",
+               systemImage: entry.favorite ? "star.slash" : "star") { controller.toggleFavorite(entry) }
+        Divider()
+        Button("Choose Launcher Icon…") { controller.chooseIcon(for: entry) }
+        if controller.themeIcon != nil {
+            Button("Use Theme Icon") { controller.useThemeIcon(for: entry) }
         }
+        Button("Use Original Icon") { controller.clearIcon(for: entry) }
+            .disabled(entry.icon == nil)
+        Divider()
+        Button("Remove from Launcher", role: .destructive) { controller.remove(entry) }
     }
 
-    private func shortcutControls(_ shortcut: LauncherShortcut) -> some View {
-        Menu {
-            Section("Show in work mode") {
-                ForEach(controller.modes) { mode in
-                    Toggle(mode.name, isOn: Binding(
-                        get: { controller.isShortcut(shortcut, visibleIn: mode) },
-                        set: { controller.setShortcut(shortcut, visible: $0, inMode: mode.id) }
-                    ))
-                }
+    @ViewBuilder
+    private func shortcutOptions(_ shortcut: LauncherShortcut) -> some View {
+        Section("Show in work mode") {
+            ForEach(controller.modes) { mode in
+                Toggle(mode.name, isOn: Binding(
+                    get: { controller.isShortcut(shortcut, visibleIn: mode) },
+                    set: { controller.setShortcut(shortcut, visible: $0, inMode: mode.id) }
+                ))
             }
-            Divider()
-            Button("Remove from Launcher", role: .destructive) { controller.removeShortcut(shortcut) }
-        } label: {
-            Image(systemName: "ellipsis.circle")
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help("Options for \(shortcut.name)")
-        .accessibilityLabel("Options for \(shortcut.name)")
+        Divider()
+        Button("Remove from Launcher", role: .destructive) { controller.removeShortcut(shortcut) }
     }
-
     private func open(_ item: LauncherItem) {
         switch item {
         case .app(let entry): controller.launch(entry)

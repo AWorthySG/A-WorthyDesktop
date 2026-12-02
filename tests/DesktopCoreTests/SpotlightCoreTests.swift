@@ -74,3 +74,12 @@ import Testing
     #expect(SpotlightWeb.address(in: "notes.pdf now") == nil)
     #expect(SpotlightWeb.address(in: "Safari") == nil)
 }
+
+@Test func launcherOpensCentredNearTheTop() {
+    let screen = CGRect(x: 0, y: 0, width: 1512, height: 944)
+    let frame = LauncherPlacement.frame(in: screen, size: CGSize(width: 720, height: 222))
+    #expect(frame.midX == screen.midX)
+    #expect(frame.maxY < screen.maxY && frame.maxY > screen.maxY - 200)
+    let tiny = LauncherPlacement.frame(in: CGRect(x: 100, y: 50, width: 500, height: 300), size: CGSize(width: 720, height: 500))
+    #expect(tiny.width == 468 && tiny.minY == 50)
+}
