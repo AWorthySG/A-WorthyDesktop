@@ -14,9 +14,12 @@ enum LauncherItem: Identifiable {
     case join(AgendaEvent, URL)
     /// A student or class folder from the student folders location.
     case studentFolder(String, URL)
+    /// Files the screenshots on the desktop away; the number is how many there are.
+    case tidyDesktop(Int)
 
     private static let reminderID = UUID(uuidString: "6A0F1E2C-0004-4A57-9C1D-00000000B001")!
     private static let joinID = UUID(uuidString: "6A0F1E2C-0004-4A57-9C1D-00000000B002")!
+    private static let tidyID = UUID(uuidString: "6A0F1E2C-0004-4A57-9C1D-00000000B003")!
 
     var id: UUID {
         switch self {
@@ -24,6 +27,7 @@ enum LauncherItem: Identifiable {
         case .shortcut(let shortcut): shortcut.id
         case .reminder: Self.reminderID
         case .join: Self.joinID
+        case .tidyDesktop: Self.tidyID
         case .studentFolder(_, let url):
             // Stable across redraws, so the keyboard selection stays on the same folder.
             UUID(uuid: Array(Insecure.MD5.hash(data: Data(url.path.utf8))).withUnsafeBytes { $0.load(as: uuid_t.self) })
@@ -39,6 +43,7 @@ enum LauncherItem: Identifiable {
                 + (reminder.due.map { " · " + $0.formatted(.dateTime.weekday(.abbreviated).hour().minute()) } ?? "")
         case .join(let event, _): "Join " + event.title
         case .studentFolder(let name, _): name
+        case .tidyDesktop(let count): "Tidy desktop: file \(count) screenshot\(count == 1 ? "" : "s") away"
         }
     }
 }
@@ -85,6 +90,7 @@ enum SearchRow: Identifiable {
             case .studentFolder: "Student folder"
             case .join: "Open the lesson link"
             case .reminder: "Add to Reminders"
+            case .tidyDesktop: "Moves them to Pictures › Screenshots, by month"
             }
         }
     }
@@ -112,7 +118,7 @@ extension LauncherItem {
     /// Rows that do something other than open an item.
     var isAction: Bool {
         switch self {
-        case .reminder, .join: true
+        case .reminder, .join, .tidyDesktop: true
         default: false
         }
     }
@@ -169,6 +175,11 @@ public struct DesktopLauncherView: View {
                let lesson = controller.agendaSnapshot.joinableEvent(at: Date()), let link = lesson.joinURL {
                 extras.append(.join(lesson, link))
             }
+            // "tidy" offers to file the desktop's screenshots away.
+            if search.count >= 3, "tidy desktop".hasPrefix(search.lowercased()) || search.lowercased().hasPrefix("tidy") {
+                let count = controller.desktopCaptureCount()
+                if count > 0 { extras.append(.tidyDesktop(count)) }
+            }
             extras += StudentFolders.search(search, in: Array(controller.studentFolders.keys))
                 .compactMap { name in controller.studentFolders[name].map { .studentFolder(name, $0) } }
         }
@@ -200,7 +211,9 @@ public struct DesktopLauncherView: View {
                 return (item, learned + SpotlightRanking.score(name: item.name, query: search, lastUsed: Date(), isApplication: true))
             }
             let lesson: Double = if case .studentFolder(_, let url) = item, url.path == controller.lessonFolder?.path { 1.5 } else { 0 }
-            return (item, learned + lesson + SpotlightRanking.score(name: item.name, query: search, lastUsed: nil, isApplication: false))
+            // A command such as "tidy" outranks files that only share its name.
+            let action: Double = item.isAction ? 2 : 0
+            return (item, learned + lesson + action + SpotlightRanking.score(name: item.name, query: search, lastUsed: nil, isApplication: false))
         }
         let bestLauncher = launcherScores.max { $0.1 < $1.1 }
         var topHit: SearchRow?
@@ -354,7 +367,12 @@ public struct DesktopLauncherView: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
-            if let error = controller.lastError {
+            if controller.lastError == nil, let notice = controller.notice {
+                Label(notice, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(palette.focus)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+            } else if let error = controller.lastError {
                 Text(error)
                     .foregroundStyle(palette.focus)
                     .lineLimit(1)
@@ -523,6 +541,7 @@ public struct DesktopLauncherView: View {
             case .reminder: NSImage(systemSymbolName: "checklist", accessibilityDescription: nil) ?? NSImage()
             case .join: NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil) ?? NSImage()
             case .studentFolder(_, let url): NSWorkspace.shared.icon(forFile: url.path)
+            case .tidyDesktop: NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil) ?? NSImage()
             }
         case .file(let hit): return NSWorkspace.shared.icon(forFile: hit.url.path)
         case .calculation: return NSImage(systemSymbolName: "equal.square.fill", accessibilityDescription: nil) ?? NSImage()
@@ -705,6 +724,7 @@ public struct DesktopLauncherView: View {
         case .reminder: NSImage(systemSymbolName: "checklist", accessibilityDescription: nil) ?? NSImage()
         case .join: NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil) ?? NSImage()
         case .studentFolder(_, let url): NSWorkspace.shared.icon(forFile: url.path)
+        case .tidyDesktop: NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil) ?? NSImage()
         }
     }
 
@@ -713,7 +733,7 @@ public struct DesktopLauncherView: View {
         switch item {
         case .app(let entry): applicationOptions(entry)
         case .shortcut(let shortcut): shortcutOptions(shortcut)
-        case .reminder, .join, .studentFolder: EmptyView()
+        case .reminder, .join, .studentFolder, .tidyDesktop: EmptyView()
         }
     }
 
@@ -754,6 +774,9 @@ public struct DesktopLauncherView: View {
             if controller.lastError == nil { query = "" }
         case .join(_, let link): controller.openLessonTarget(link)
         case .studentFolder(_, let url): controller.openLessonTarget(url)
+        case .tidyDesktop:
+            controller.tidyDesktop()
+            query = ""
         }
     }
 
@@ -845,7 +868,12 @@ struct StatusPanel: View {
             }
             Divider()
             Button("Quit A-Worthy Desktop", systemImage: "power") { NSApp.terminate(nil) }
-            if let error = controller.lastError {
+            if controller.lastError == nil, let notice = controller.notice {
+                Label(notice, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(palette.focus)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+            } else if let error = controller.lastError {
                 Text(error)
                     .font(featureFont(size: 12))
                     .foregroundStyle(palette.focus)

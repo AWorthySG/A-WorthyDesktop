@@ -82,7 +82,8 @@ public enum SearchNoise {
         if typed.contains("."), name.compare(typed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame {
             return false
         }
-        if !isSystemSetting, path.hasPrefix("/System/Library/") || path.hasPrefix("/usr/") || path.hasPrefix("/Library/Apple/") {
+        if !isSystemSetting, path.hasPrefix("/System/Library/") || path.hasPrefix("/usr/") || path.hasPrefix("/Library/Apple/")
+            || path.hasPrefix("/Library/Developer/") || path.hasPrefix("/opt/") {
             return true
         }
         if hiddenHomeFolders.contains(where: { path.hasPrefix(home + "/" + $0) }) {
