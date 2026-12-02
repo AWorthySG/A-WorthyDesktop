@@ -27,7 +27,7 @@ final class SpotlightSearcher: ObservableObject {
     static let cloudFolders = ["/Library/Mobile Documents/", "/Library/CloudStorage/"]
 
     private var query: NSMetadataQuery?
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
     private var pending: Task<Void, Never>?
     private var text = ""
 
@@ -52,8 +52,8 @@ final class SpotlightSearcher: ObservableObject {
 
     func stop() {
         query?.stop()
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
         query = nil
         searching = false
     }
@@ -67,20 +67,25 @@ final class SpotlightSearcher: ObservableObject {
         query.predicate = predicate
         query.searchScopes = [NSMetadataQueryLocalComputerScope]
         query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemLastUsedDateKey, ascending: false)]
-        query.notificationBatchingInterval = 0.15
-        observer = NotificationCenter.default.addObserver(
-            forName: .NSMetadataQueryDidFinishGathering, object: query, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.collect(text) }
-        }
+        query.notificationBatchingInterval = 0.08
+        // Show the first batch as soon as the index returns it, then refine when gathering finishes.
+        observers = [
+            NotificationCenter.default.addObserver(forName: .NSMetadataQueryGatheringProgress, object: query, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.collect(text, final: false) }
+            },
+            NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering, object: query, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.collect(text, final: true) }
+            },
+        ]
         self.query = query
         searching = true
         if !query.start() { stop() }
     }
 
-    private func collect(_ text: String) {
+    private func collect(_ text: String, final: Bool) {
         guard let query, text == self.text else { return }
         query.disableUpdates()
+        defer { if !final { query.enableUpdates() } }
         let home = URL.homeDirectory.path
         var found: [SpotlightHit] = []
         for index in 0..<min(query.resultCount, Self.candidateLimit) {
@@ -102,8 +107,10 @@ final class SpotlightSearcher: ObservableObject {
                                                isApplication: category == .applications)
             found.append(SpotlightHit(url: URL(fileURLWithPath: path), name: name, category: category, score: score))
         }
-        hits = Array(found.sorted { $0.score > $1.score }.prefix(Self.resultLimit))
-        stop()
+        let ranked = Array(found.sorted { $0.score > $1.score }.prefix(Self.resultLimit))
+        if ranked != hits { hits = ranked }
+        // Enough candidates already: stop early rather than wait for every weak content match.
+        if final || query.resultCount >= Self.candidateLimit { stop() }
     }
 
     /// The Dictionary app's definition of a single word, shortened, or nil.
