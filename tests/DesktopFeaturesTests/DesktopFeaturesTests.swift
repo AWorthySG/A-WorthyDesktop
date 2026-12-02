@@ -366,7 +366,7 @@ private func makeSprite(at directory: URL) throws -> URL {
     #expect(names == ["Telegram", "WhatsApp", "Whiteboard", "LMS", "Adventure", "Lure Master"])
     let installed = QuickApps.installed.map(\.name)
     #expect(installed == names.filter(installed.contains))   // catalogue order is kept
-    #expect(QuickApps.installed.contains { $0.name == "LMS" && $0.isWebsite && $0.url.host == "lms.a-worthy.com" })
+    #expect(QuickApps.installed.contains { $0.name == "LMS" })   // the LMS app, or its website
 
     // A Chrome web app is found by name when its bundle identifier is unknown.
     let folder = try makeTestDirectory()
@@ -375,4 +375,15 @@ private func makeSprite(at directory: URL) throws -> URL {
     #expect(QuickApps.applicationURL(bundleIDs: ["com.example.missing"], chromeAppNames: ["Sample Board"],
                                      chromeAppsFolder: folder)?.lastPathComponent == "Sample Board.app")
     #expect(QuickApps.applicationURL(bundleIDs: [], chromeAppNames: ["Nope"], chromeAppsFolder: folder) == nil)
+
+    // An installed web app opens as the app; without it, the fallback website opens instead.
+    let target = QuickApps.Target.application(bundleIDs: ["com.example.missing"], chromeAppNames: ["Sample Board"],
+                                              fallback: "https://lms.example.com")
+    let app = try #require(QuickApps.resolve("LMS", target, chromeAppsFolder: folder))
+    #expect(!app.isWebsite && app.url.lastPathComponent == "Sample Board.app")
+    let empty = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: empty) }
+    let site = try #require(QuickApps.resolve("LMS", target, chromeAppsFolder: empty))
+    #expect(site.isWebsite && site.url.host == "lms.example.com")
+    #expect(QuickApps.resolve("Gone", .application(bundleIDs: [], chromeAppNames: ["Nope"]), chromeAppsFolder: empty) == nil)
 }
