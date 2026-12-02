@@ -167,16 +167,16 @@ struct DockBar: View {
     /// The screen width, so the icons can be as large as fits.
     var screenWidth: CGFloat = 1470
 
-    /// As big as fits across the screen, from 44 up to 76 points, so captions stay easy to read.
+    /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
         let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count)
         let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + (model.folders.isEmpty ? 0 : 1)) * 14
-        let fit = (screenWidth - 60 - separators) / max(count, 1) - 6
-        return min(76, max(44, fit.rounded(.down)))
+        let fit = (screenWidth - 36 - separators) / max(count, 1) - 2
+        return min(96, max(44, fit.rounded(.down)))
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 5) {
+        HStack(alignment: .bottom, spacing: 2) {
             ForEach(model.pinned) { entry in tile(entry) }
             if !model.extras.isEmpty {
                 separator
@@ -187,7 +187,7 @@ struct DockBar: View {
                 ForEach(model.folders, id: \.url) { folder in folderTile(folder) }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 8)
         .padding(.top, 8)
         .padding(.bottom, 6)
         .background {
@@ -199,7 +199,7 @@ struct DockBar: View {
         .padding(.leading, 2)
         .padding(.bottom, 4)
         .padding(.trailing, 4)
-        .padding(.top, 12)   // room for icons to grow on hover
+        .padding(.top, 14)   // room for icons to grow on hover
         .fixedSize()
         .colorScheme(palette.dark ? .dark : .light)
         .accessibilityElement(children: .contain)
@@ -257,8 +257,11 @@ private struct DockTile<Menu: View>: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
+                    // App icons keep about a tenth of their size as empty border; zoom past it so the
+                    // artwork and its caption fill the tile.
+                    .scaleEffect(1.16)
                     .frame(width: iconSize, height: iconSize)
-                    .scaleEffect(state.hovering || state.targeted ? 1.12 : 1, anchor: .bottom)
+                    .scaleEffect(state.hovering || state.targeted ? 1.1 : 1, anchor: .bottom)
                     .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
                 Circle()
                     .fill(running ? palette.focus : .clear)
