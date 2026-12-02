@@ -412,11 +412,17 @@ private struct TopBarContent: View {
         .accessibilityElement(children: .ignore)
     }
 
+    @ViewBuilder
     private func symbol(_ kind: TopBarGlyph.Kind, color: Color) -> some View {
-        TopBarGlyph(kind)
-            .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-            .frame(width: 18, height: 18)
-            .accessibilityHidden(true)
+        switch kind {
+        case .search: AWorthyIcon(kind: .search, dark: palette.dark).frame(width: 21, height: 21)
+        case .settings: AWorthyIcon(kind: .settings, dark: palette.dark).frame(width: 21, height: 21)
+        default:
+            TopBarGlyph(kind)
+                .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                .frame(width: 18, height: 18)
+                .accessibilityHidden(true)
+        }
     }
 }
 
