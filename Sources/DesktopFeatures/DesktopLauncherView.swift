@@ -120,9 +120,9 @@ extension LauncherItem {
 
 /// Sizes of the Spotlight-style launcher panel.
 enum LauncherMetrics {
-    static let width: CGFloat = 720
+    static let width: CGFloat = 820
     static let cornerRadius: CGFloat = 20
-    static let searchBarHeight: CGFloat = 62
+    static let searchBarHeight: CGFloat = 84
     static let footerHeight: CGFloat = 30
     static let resultsHeight: CGFloat = 400
     static let emptyHeight: CGFloat = 130
@@ -323,12 +323,12 @@ public struct DesktopLauncherView: View {
     private var searchBar: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 21, weight: .medium))
+                .font(.system(size: 28, weight: .medium))
                 .foregroundStyle(palette.focus)
                 .accessibilityHidden(true)
             TextField("A-Worthy Search", text: $query)
                 .textFieldStyle(.plain)
-                .font(featureFont(size: 24, weight: .medium))
+                .font(featureFont(size: 32, weight: .medium))
                 .focused($searchFocused)
                 .accessibilityHint("Search apps, files, maths, words and the web, or type “remind …”")
                 .onKeyPress(keys: [.return], phases: .down) { press in
@@ -346,7 +346,7 @@ public struct DesktopLauncherView: View {
             modeMenu
             addMenu
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 24)
         .frame(height: LauncherMetrics.searchBarHeight)
     }
 
@@ -580,7 +580,7 @@ public struct DesktopLauncherView: View {
             }
         } label: {
             Image(systemName: controller.activeMode?.symbol ?? "rectangle.stack")
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -597,7 +597,7 @@ public struct DesktopLauncherView: View {
             Button("Website…", systemImage: "globe") { addingWebsite = true }
         } label: {
             Image(systemName: "plus.circle.fill")
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 23, weight: .medium))
                 .foregroundStyle(palette.focus)
         }
         .menuStyle(.borderlessButton)
