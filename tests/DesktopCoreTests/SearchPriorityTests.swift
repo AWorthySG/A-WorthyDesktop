@@ -39,12 +39,13 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
         SearchNoise.hides(path: path, name: (path as NSString).lastPathComponent, query: query,
                           isSystemSetting: setting, home: home)
     }
-    #expect(hides("/Users/teacher/Developer/App/Sources/NotesView.swift"))
+    #expect(hides("/Users/teacher/Developer/App/Sources/Notes.swift"))
     #expect(hides("/Users/teacher/Documents/Codex/2026/git/work/build/A-Worthy Desktop.app"))
     #expect(!hides("/Users/teacher/Documents/Codex/2026/git/outputs/A-Worthy Desktop.app"))
     #expect(hides("/Users/teacher/Projects/site/node_modules/notes/index.html"))
     #expect(hides("/Users/teacher/Documents/notes-config.json"))
     #expect(hides("/System/Library/CoreServices/LinkedNotesUIService.app"))
+    #expect(hides("/Users/teacher/Library/Mobile Documents/com~apple~CloudDocs/Dev/site/src/pages/notes"))
     #expect(!hides("/System/Library/ExtensionKit/Extensions/Notes.appex", setting: true))
     #expect(!hides("/Users/teacher/Documents/Notes on Elasticity.pdf"))
     #expect(!hides("/System/Applications/Notes.app"))
@@ -59,6 +60,9 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
     let photo = SearchPriority.boost(path: "/Users/teacher/Pictures/Holiday.png", category: .images,
                                      studentRoots: roots, lessonFolder: nil)
     #expect(worksheet > photo && photo == 0)
+    // "A-Worthy" is on nearly everything, so it does not mark teaching material by itself.
+    #expect(SearchPriority.boost(path: "/Users/teacher/aworthy-website/pages/x.png", category: .images,
+                                 studentRoots: roots, lessonFolder: nil) == 0)
     let studentFile = SearchPriority.boost(path: "/Users/teacher/Students/Ava/Essay.docx", category: .documents,
                                            studentRoots: roots, lessonFolder: "/Users/teacher/Students/Ava")
     #expect(studentFile >= 2.4)

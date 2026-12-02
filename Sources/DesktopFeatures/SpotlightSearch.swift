@@ -45,6 +45,9 @@ final class SpotlightSearcher: ObservableObject {
         self.context = context
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != text else { return }
+        // Results for a different search would mislead; results for a shorter version of this one are kept
+        // until the refined ones arrive, as in Spotlight.
+        if !trimmed.localizedCaseInsensitiveContains(text) || text.isEmpty { hits = [] }
         text = trimmed
         pending?.cancel()
         stop()
@@ -157,7 +160,9 @@ struct QuickLookPreview: NSViewRepresentable {
         if (view.previewItem as? NSURL) as URL? != url { view.previewItem = url as NSURL }
     }
 
+    // QLPreviewView closes itself with its window (shouldCloseWithWindow). Calling close() while the
+    // view is being torn down trips a Quick Look assertion and aborts the app, so only clear the item.
     static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) {
-        view.close()
+        view.previewItem = nil
     }
 }

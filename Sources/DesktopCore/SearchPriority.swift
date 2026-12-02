@@ -68,19 +68,20 @@ public enum SearchNoise {
     public static let hiddenHomeFolders = ["Developer/", "Documents/Codex/"]
     /// Folder names that only hold generated or downloaded files.
     public static let buildFolders: Set<String> = ["node_modules", ".build", "build", "DerivedData", "dist", "Pods",
-                                                   "vendor", ".git", "__pycache__", "venv", ".venv", "target"]
+                                                   "vendor", ".git", "__pycache__", "venv", ".venv", "target", "src",
+                                                   ".next", ".svelte-kit", "coverage"]
     public static let codeExtensions: Set<String> = ["swift", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rb", "go",
                                                       "rs", "c", "h", "m", "mm", "cpp", "hpp", "java", "kt", "sh", "zsh",
                                                       "json", "yml", "yaml", "toml", "lock", "plist", "xcconfig",
                                                       "css", "scss", "map", "log", "resolved", "entitlements"]
 
-    /// Whether to hide a result. Anything typed by its exact name is still shown.
+    /// Whether to hide a result. A file typed by its full name with extension, such as "Package.swift", is still shown.
     public static func hides(path: String, name: String, query: String, isSystemSetting: Bool,
                              home: String = URL.homeDirectory.path) -> Bool {
-        let bare = (name as NSString).deletingPathExtension
         let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if bare.compare(typed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
-            || name.compare(typed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame { return false }
+        if typed.contains("."), name.compare(typed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame {
+            return false
+        }
         if !isSystemSetting, path.hasPrefix("/System/Library/") || path.hasPrefix("/usr/") || path.hasPrefix("/Library/Apple/") {
             return true
         }
@@ -98,7 +99,7 @@ public enum SearchNoise {
 public enum SearchPriority {
     /// Folder names that mark teaching material.
     public static let teachingWords = ["academics", "teaching", "lesson", "student", "tuition", "worksheet",
-                                       "exam", "paper", "notes", "class", "a-worthy", "aworthy", "h2", "o level",
+                                       "exam", "paper", "notes", "class", "h2", "o level",
                                        "a level", "econ", "math"]
 
     /// +0.6 for files in a teaching folder or a student folder, +0.3 for documents of the kinds lessons use,

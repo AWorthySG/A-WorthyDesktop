@@ -403,7 +403,10 @@ public struct DesktopLauncherView: View {
             HStack(spacing: 12) {
                 ScrollViewReader { scroller in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2, pinnedViews: []) {
+                        // A plain stack: rows move between sections while results stream in, and a lazy
+                        // stack can keep a moved row's old highlight. There are at most about 40 rows.
+                        let selectedID = selectedSpotlightRow?.id
+                        VStack(alignment: .leading, spacing: 2) {
                             ForEach(listSections) { section in
                                 Text(section.title)
                                     .font(featureFont(size: 11, weight: .heavy))
@@ -411,7 +414,7 @@ public struct DesktopLauncherView: View {
                                     .padding(.top, 8)
                                     .padding(.leading, 8)
                                 ForEach(section.rows) { row in
-                                    spotlightRow(row).id(row.id)
+                                    spotlightRow(row, selected: row.id == selectedID).id(row.id)
                                 }
                             }
                             if spotlightMode && spotlightSections.count <= 1 && !searcher.searching {
@@ -438,9 +441,8 @@ public struct DesktopLauncherView: View {
         }
     }
 
-    private func spotlightRow(_ row: SearchRow) -> some View {
-        let selected = row.id == (selectedSpotlightRow?.id)
-        return Button {
+    private func spotlightRow(_ row: SearchRow, selected: Bool) -> some View {
+        Button {
             spotlightSelection = row.id
             open(row)
         } label: {
