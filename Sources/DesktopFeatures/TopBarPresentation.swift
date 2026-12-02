@@ -277,13 +277,15 @@ private struct TopBarContent: View {
                         .accessibilityLabel(charging ? "Battery \(batteryPercent) percent, charging"
                                             : "Battery \(batteryPercent) percent")
                 }
-                if !compact { rule }
-                Text(TopBarClock.text(for: date, compact: compact))
-                    .font(TopBarTypography.font(compact ? 12 : 13, weight: 800))
-                    .monospacedDigit()
-                    .fixedSize()
-                    .accessibilityLabel("Date and time")
-                    .accessibilityValue(TopBarClock.spokenText(for: date))
+                chip {
+                    Text(TopBarClock.text(for: date, compact: compact))
+                        .font(TopBarTypography.font(compact ? 12 : 13, weight: 850))
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Date and time")
+                .accessibilityValue(TopBarClock.spokenText(for: date))
                 action(.settings, title: "Theme settings", compact: true, invoke: openManager)
             }
             .padding(.horizontal, compact ? 8 : 12)
@@ -323,23 +325,33 @@ private struct TopBarContent: View {
     /// An icon-only button; six of them fit beside the launcher even on a narrow bar.
     private func quickAppButton(_ app: QuickApps.App) -> some View {
         Button { QuickApps.open(app) } label: {
-            Group {
+            chip(square: true) {
                 if app.isWebsite {
-                    Image(systemName: "graduationcap.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(palette.focus)
+                    AWorthyIcon(kind: .school, dark: palette.dark).frame(width: 24, height: 24)
                 } else {
-                    Image(nsImage: app.icon).resizable().scaledToFit()
+                    Image(nsImage: app.icon).resizable().scaledToFit().frame(width: 23, height: 23)
                 }
             }
-            .frame(width: 22, height: 22)
-            .frame(width: 31, height: 31)
-            .background(ink.opacity(palette.dark ? 0.10 : 0.06), in: RoundedRectangle(cornerRadius: 9))
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open " + app.name)
         .help("Open " + app.name)
+    }
+
+    /// Every button and status in the bar shares one sticker-chip look: paper, ink outline and a
+    /// small offset shadow, echoing the bar's own casing.
+    private func chip<Content: View>(tint: Color? = nil, square: Bool = false,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return content()
+            .padding(.horizontal, square ? 0 : 8)
+            .frame(width: square ? 32 : nil, height: 32)
+            .background {
+                shape.fill(palette.shadow).offset(x: 1.5, y: 2)
+                shape.fill(tint.map { $0.opacity(palette.dark ? 0.26 : 0.14) } ?? Color.clear).background(shape.fill(paper))
+                shape.strokeBorder(palette.outline.opacity(palette.dark ? 0.75 : 0.85), lineWidth: 1.5)
+            }
+            .contentShape(Rectangle())
     }
 
     private var rule: some View {
@@ -376,19 +388,14 @@ private struct TopBarContent: View {
 
     private func action(_ icon: TopBarGlyph.Kind, title: String, compact: Bool, invoke: @escaping () -> Void) -> some View {
         Button(action: invoke) {
-            HStack(spacing: 6) {
-                symbol(icon, color: palette.focus)
-                if !compact {
-                    Text(title).font(TopBarTypography.font(13, weight: 850)).fixedSize()
+            chip(tint: compact ? nil : palette.focus, square: compact) {
+                HStack(spacing: 6) {
+                    symbol(icon, color: palette.focus)
+                    if !compact {
+                        Text(title).font(TopBarTypography.font(13, weight: 850)).fixedSize()
+                    }
                 }
             }
-            .padding(.horizontal, compact ? 6 : 9)
-            .frame(height: 31)
-            .background(palette.focus.opacity(0.15), in: RoundedRectangle(cornerRadius: 9))
-            .overlay {
-                RoundedRectangle(cornerRadius: 9).strokeBorder(palette.focus.opacity(0.36), lineWidth: 1)
-            }
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -396,27 +403,30 @@ private struct TopBarContent: View {
     }
 
     private func statusChip(_ icon: TopBarGlyph.Kind, title: String, color: Color, compact: Bool) -> some View {
-        HStack(spacing: 5) {
-            symbol(icon, color: color)
-            if !compact {
-                Text(title)
-                    .font(TopBarTypography.font(12, weight: 850))
-                    .monospacedDigit()
-                    .fixedSize()
+        chip(square: compact) {
+            HStack(spacing: 5) {
+                symbol(icon, color: color)
+                if !compact {
+                    Text(title)
+                        .font(TopBarTypography.font(12, weight: 850))
+                        .monospacedDigit()
+                        .fixedSize()
+                }
             }
         }
-        .padding(.horizontal, compact ? 6 : 8)
-        .frame(height: 31)
-        .foregroundStyle(color)
-        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
         .accessibilityElement(children: .ignore)
     }
 
     @ViewBuilder
     private func symbol(_ kind: TopBarGlyph.Kind, color: Color) -> some View {
+        let level = Double(batteryPercent ?? 0) / 100
         switch kind {
-        case .search: AWorthyIcon(kind: .search, dark: palette.dark).frame(width: 21, height: 21)
-        case .settings: AWorthyIcon(kind: .settings, dark: palette.dark).frame(width: 21, height: 21)
+        case .search: AWorthyIcon(kind: .search, dark: palette.dark).frame(width: 23, height: 23)
+        case .settings: AWorthyIcon(kind: .settings, dark: palette.dark).frame(width: 23, height: 23)
+        case .wifi: AWorthyIcon(kind: .wifi(connected: connectedViaWiFi == true), dark: palette.dark).frame(width: 23, height: 23)
+        case .battery, .charging:
+            AWorthyIcon(kind: .battery(level: level, charging: kind == .charging), dark: palette.dark)
+                .frame(width: 25, height: 25)
         default:
             TopBarGlyph(kind)
                 .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
