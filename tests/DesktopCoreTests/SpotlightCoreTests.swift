@@ -83,3 +83,15 @@ import Testing
     let tiny = LauncherPlacement.frame(in: CGRect(x: 100, y: 50, width: 500, height: 300), size: CGSize(width: 720, height: 500))
     #expect(tiny.width == 468 && tiny.minY == 50)
 }
+
+@Test func topBarClockShowsDayDateAndTime() {
+    let locale = Locale(identifier: "en_SG")
+    let zone = TimeZone(identifier: "Asia/Singapore")!
+    let date = Date(timeIntervalSince1970: 1_796_200_500)   // Wed 2 Dec 2026, 4:35 pm in Singapore
+    let full = TopBarClock.text(for: date, compact: false, locale: locale, timeZone: zone)
+    #expect(full.contains("Wed") && full.contains("2") && full.contains("Dec") && full.contains("4:35"))
+    let compact = TopBarClock.text(for: date, compact: true, locale: locale, timeZone: zone)
+    #expect(compact.contains("Wed") && compact.contains("4:35") && !compact.contains("Dec"))
+    #expect(TopBarClock.spokenText(for: date, locale: locale, timeZone: zone).contains("Wednesday"))
+    print(full, "|", compact)
+}
