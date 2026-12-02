@@ -13,6 +13,15 @@ struct SpotlightHit: Identifiable, Equatable {
     var id: String { url.path }
 }
 
+/// What the search knows about how it is used, for ranking.
+struct SearchContext {
+    var learned = LearnedChoices()
+    /// Paths of the student folders location and each student folder.
+    var studentRoots: [String] = []
+    /// The current lesson's student folder, ranked first.
+    var lessonFolder: String?
+}
+
 /// Runs the same index query as macOS Spotlight: file and app names, plus words inside documents.
 @MainActor
 final class SpotlightSearcher: ObservableObject {
@@ -30,8 +39,10 @@ final class SpotlightSearcher: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var pending: Task<Void, Never>?
     private var text = ""
+    private var context = SearchContext()
 
-    func search(_ input: String) {
+    func search(_ input: String, context: SearchContext = SearchContext()) {
+        self.context = context
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != text else { return }
         text = trimmed
@@ -61,7 +72,10 @@ final class SpotlightSearcher: ObservableObject {
     private func start(_ text: String) {
         let escaped = text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
             .replacingOccurrences(of: "*", with: "\\*")
-        let format = "(kMDItemDisplayName == \"*\(escaped)*\"cd) || (kMDItemTextContent == \"\(escaped)*\"cdw)"
+        // Each word must appear in the name, so "9570 P1 2026" finds "Econ_9570_P1_2026.pdf".
+        let words = escaped.split(whereSeparator: \.isWhitespace)
+        let names = words.map { "(kMDItemDisplayName == \"*\($0)*\"cd)" }.joined(separator: " && ")
+        let format = "(\(names)) || (kMDItemTextContent == \"\(escaped)*\"cdw)"
         guard let predicate = NSPredicate(fromMetadataQueryString: format) else { return }
         let query = NSMetadataQuery()
         query.predicate = predicate
@@ -101,10 +115,15 @@ final class SpotlightSearcher: ObservableObject {
             if path.contains(".app/") { continue }   // files inside app bundles
             let name = item.value(forAttribute: NSMetadataItemDisplayNameKey) as? String
                 ?? (path as NSString).lastPathComponent
-            let lastUsed = item.value(forAttribute: NSMetadataItemLastUsedDateKey) as? Date
-                ?? item.value(forAttribute: NSMetadataItemFSContentChangeDateKey) as? Date
+            if SearchNoise.hides(path: path, name: name, query: text, isSystemSetting: category == .systemSettings) { continue }
+            // The more recent of when the file was last opened and last edited.
+            let lastUsed = [item.value(forAttribute: NSMetadataItemLastUsedDateKey) as? Date,
+                            item.value(forAttribute: NSMetadataItemFSContentChangeDateKey) as? Date].compactMap { $0 }.max()
             let score = SpotlightRanking.score(name: name, query: text, lastUsed: lastUsed,
                                                isApplication: category == .applications)
+                + SearchPriority.boost(path: path, category: category, studentRoots: context.studentRoots,
+                                       lessonFolder: context.lessonFolder)
+                + context.learned.boost(query: text, resultID: "file:" + path)
             found.append(SpotlightHit(url: URL(fileURLWithPath: path), name: name, category: category, score: score))
         }
         let ranked = Array(found.sorted { $0.score > $1.score }.prefix(Self.resultLimit))

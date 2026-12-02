@@ -412,6 +412,40 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     }
 
     /// Re-reads the student folders location. Hidden folders and packages are skipped.
+    // MARK: Search learning
+
+    /// Which results were opened for each launcher search, kept beside the launcher settings.
+    private(set) lazy var learnedSearches: LearnedChoices = {
+        guard let url = searchHistoryURL, let data = try? Data(contentsOf: url),
+              let learned = try? JSONDecoder().decode(LearnedChoices.self, from: data) else { return LearnedChoices() }
+        return learned
+    }()
+
+    private var searchHistoryURL: URL? {
+        storageURL?.deletingLastPathComponent().appending(path: "search-history.json")
+    }
+
+    /// Remembers the result opened for a search, so it ranks higher for that search next time.
+    func recordSearchChoice(query: String, resultID: String) {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        learnedSearches.record(query: query, resultID: resultID)
+        guard let url = searchHistoryURL, let data = try? JSONEncoder().encode(learnedSearches) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    /// The student folder of the lesson under way or starting within 30 minutes.
+    var lessonFolder: URL? {
+        SearchPriority.lessonFolderName(events: agendaSnapshot.events, now: Date(),
+                                        folderNames: Array(studentFolders.keys))
+            .flatMap { studentFolders[$0] }
+    }
+
+    var searchContext: SearchContext {
+        SearchContext(learned: learnedSearches,
+                      studentRoots: ([studentFoldersRoot].compactMap { $0 } + studentFolders.values).map(\.path),
+                      lessonFolder: lessonFolder?.path)
+    }
+
     public func refreshStudentFolders() {
         guard let root = studentFoldersRoot,
               let items = try? FileManager.default.contentsOfDirectory(

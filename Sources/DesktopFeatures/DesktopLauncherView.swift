@@ -195,10 +195,12 @@ public struct DesktopLauncherView: View {
 
         // Top Hit: the best-scoring launcher item or file, as Spotlight picks one.
         let launcherScores = launcherItems.map { item -> (LauncherItem, Double) in
+            let learned = controller.learnedSearches.boost(query: search, resultID: SearchRow.launcher(item).id)
             if case .app = item {
-                return (item, SpotlightRanking.score(name: item.name, query: search, lastUsed: Date(), isApplication: true))
+                return (item, learned + SpotlightRanking.score(name: item.name, query: search, lastUsed: Date(), isApplication: true))
             }
-            return (item, SpotlightRanking.score(name: item.name, query: search, lastUsed: nil, isApplication: false))
+            let lesson: Double = if case .studentFolder(_, let url) = item, url.path == controller.lessonFolder?.path { 1.5 } else { 0 }
+            return (item, learned + lesson + SpotlightRanking.score(name: item.name, query: search, lastUsed: nil, isApplication: false))
         }
         let bestLauncher = launcherScores.max { $0.1 < $1.1 }
         var topHit: SearchRow?
@@ -302,7 +304,7 @@ public struct DesktopLauncherView: View {
         .onChange(of: query) {
             // A new search highlights its Top Hit until the arrow keys pick another row.
             spotlightSelection = nil
-            searcher.search(spotlightMode ? search : "")
+            searcher.search(spotlightMode ? search : "", context: controller.searchContext)
         }
         .onChange(of: listSections.flatMap(\.rows).map(\.id)) {
             if let spotlightSelection, !spotlightRows.contains(where: { $0.id == spotlightSelection }) {
@@ -530,6 +532,7 @@ public struct DesktopLauncherView: View {
     }
 
     private func open(_ row: SearchRow) {
+        controller.recordSearchChoice(query: search, resultID: row.id)
         switch row {
         case .launcher(let item): open(item)
         case .file(let hit): controller.openSearchResult(hit.url)
