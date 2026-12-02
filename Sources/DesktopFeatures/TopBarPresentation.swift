@@ -285,12 +285,12 @@ private struct TopBarContent: View {
                                             : "Battery \(batteryPercent) percent")
                 }
                 if !compact { rule }
-                Text(date, format: .dateTime.hour().minute())
+                Text(TopBarClock.text(for: date, compact: compact))
                     .font(TopBarTypography.font(compact ? 12 : 13, weight: 800))
                     .monospacedDigit()
                     .fixedSize()
-                    .accessibilityLabel("Time")
-                    .accessibilityValue(date.formatted(.dateTime.hour().minute()))
+                    .accessibilityLabel("Date and time")
+                    .accessibilityValue(TopBarClock.spokenText(for: date))
                 action(.settings, title: "Theme settings", compact: true, invoke: openManager)
             }
             .padding(.horizontal, compact ? 8 : 12)

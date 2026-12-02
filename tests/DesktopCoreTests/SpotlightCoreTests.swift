@@ -74,3 +74,15 @@ import Testing
     #expect(SpotlightWeb.address(in: "notes.pdf now") == nil)
     #expect(SpotlightWeb.address(in: "Safari") == nil)
 }
+
+@Test func topBarClockShowsDayDateAndTime() {
+    let locale = Locale(identifier: "en_SG")
+    let zone = TimeZone(identifier: "Asia/Singapore")!
+    let date = Date(timeIntervalSince1970: 1_796_200_500)   // Wed 2 Dec 2026, 4:35 pm in Singapore
+    let full = TopBarClock.text(for: date, compact: false, locale: locale, timeZone: zone)
+    #expect(full.contains("Wed") && full.contains("2") && full.contains("Dec") && full.contains("4:35"))
+    let compact = TopBarClock.text(for: date, compact: true, locale: locale, timeZone: zone)
+    #expect(compact.contains("Wed") && compact.contains("4:35") && !compact.contains("Dec"))
+    #expect(TopBarClock.spokenText(for: date, locale: locale, timeZone: zone).contains("Wednesday"))
+    print(full, "|", compact)
+}

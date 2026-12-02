@@ -237,3 +237,21 @@ public struct AgendaSnapshot: Codable, Equatable, Sendable {
         return rest == 0 ? "in \(hours) h" : "in \(hours) h \(rest) min"
     }
 }
+
+/// The clock text in the top bar: the day, the date and the time, such as "Wed 2 Dec 4:35 pm".
+/// A narrow bar drops the month to save space.
+public enum TopBarClock {
+    public static func text(for date: Date, compact: Bool, locale: Locale = .current,
+                            timeZone: TimeZone = .current) -> String {
+        var style = Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated).day()
+        if !compact { style = style.month(.abbreviated) }
+        let time = Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute()
+        return date.formatted(style) + "  " + date.formatted(time)
+    }
+
+    /// The same moment written out for VoiceOver, such as "Wednesday, 2 December, 4:35 pm".
+    public static func spokenText(for date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone)
+            .weekday(.wide).day().month(.wide).hour().minute())
+    }
+}
