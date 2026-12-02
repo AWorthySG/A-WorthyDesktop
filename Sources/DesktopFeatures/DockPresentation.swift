@@ -164,10 +164,19 @@ final class DockModel: ObservableObject {
 struct DockBar: View {
     @ObservedObject var model: DockModel
     let palette: DesktopFeaturesPalette
-    static let iconSize: CGFloat = 54
+    /// The screen width, so the icons can be as large as fits.
+    var screenWidth: CGFloat = 1470
+
+    /// As big as fits across the screen, from 44 up to 76 points, so captions stay easy to read.
+    private var iconSize: CGFloat {
+        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count)
+        let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + (model.folders.isEmpty ? 0 : 1)) * 14
+        let fit = (screenWidth - 60 - separators) / max(count, 1) - 6
+        return min(76, max(44, fit.rounded(.down)))
+    }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 6) {
+        HStack(alignment: .bottom, spacing: 5) {
             ForEach(model.pinned) { entry in tile(entry) }
             if !model.extras.isEmpty {
                 separator
@@ -190,7 +199,7 @@ struct DockBar: View {
         .padding(.leading, 2)
         .padding(.bottom, 4)
         .padding(.trailing, 4)
-        .padding(.top, 14)   // room for icons to grow on hover
+        .padding(.top, 12)   // room for icons to grow on hover
         .fixedSize()
         .colorScheme(palette.dark ? .dark : .light)
         .accessibilityElement(children: .contain)
@@ -199,7 +208,7 @@ struct DockBar: View {
 
     private var separator: some View {
         Rectangle().fill(palette.outline.opacity(0.45))
-            .frame(width: 1.5, height: Self.iconSize - 6)
+            .frame(width: 1.5, height: iconSize - 6)
             .padding(.horizontal, 4)
             .padding(.bottom, 9)
             .accessibilityHidden(true)
@@ -207,7 +216,7 @@ struct DockBar: View {
 
     private func tile(_ entry: DockLayout.Entry) -> some View {
         DockTile(image: model.icon(for: entry), name: model.name(for: entry), running: model.isRunning(entry),
-                 palette: palette, open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
+                 palette: palette, iconSize: iconSize, open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
             Button("Open") { model.open(entry) }
             if !model.isBin(entry) {
                 Button("Show in Finder") { model.showInFinder(entry) }
@@ -221,7 +230,7 @@ struct DockBar: View {
     }
 
     private func folderTile(_ folder: DockLayout.Pin) -> some View {
-        DockTile(image: model.icon(at: folder.url), name: folder.name, running: false, palette: palette,
+        DockTile(image: model.icon(at: folder.url), name: folder.name, running: false, palette: palette, iconSize: iconSize,
                  open: { model.open(folder) }, drop: nil) {
             Button("Open \(folder.name)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
@@ -235,6 +244,7 @@ private struct DockTile<Menu: View>: View {
     let name: String
     let running: Bool
     let palette: DesktopFeaturesPalette
+    let iconSize: CGFloat
     let open: () -> Void
     let drop: (([URL]) -> Void)?
     @ViewBuilder let menu: () -> Menu
@@ -247,12 +257,12 @@ private struct DockTile<Menu: View>: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: DockBar.iconSize, height: DockBar.iconSize)
-                    .scaleEffect(state.hovering || state.targeted ? 1.22 : 1, anchor: .bottom)
+                    .frame(width: iconSize, height: iconSize)
+                    .scaleEffect(state.hovering || state.targeted ? 1.12 : 1, anchor: .bottom)
                     .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
                 Circle()
                     .fill(running ? palette.focus : .clear)
-                    .frame(width: 5, height: 5)
+                    .frame(width: 6, height: 6)
             }
             .contentShape(Rectangle())
         }
@@ -297,11 +307,11 @@ final class DockPresentation: NSObject {
 
     func show(palette: DesktopFeaturesPalette) {
         if let host {
-            host.rootView = DockBar(model: model, palette: palette)
+            host.rootView = DockBar(model: model, palette: palette, screenWidth: Self.screenWidth)
             reposition()
             return
         }
-        let host = NSHostingView(rootView: DockBar(model: model, palette: palette))
+        let host = NSHostingView(rootView: DockBar(model: model, palette: palette, screenWidth: Self.screenWidth))
         let panel = DockPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.contentView = host
         panel.isOpaque = false
@@ -336,6 +346,8 @@ final class DockPresentation: NSObject {
         self.panel = nil
         host = nil
     }
+
+    private static var screenWidth: CGFloat { (NSScreen.main ?? NSScreen.screens.first)?.frame.width ?? 1470 }
 
     @objc private func reposition() {
         guard let panel, let host, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
