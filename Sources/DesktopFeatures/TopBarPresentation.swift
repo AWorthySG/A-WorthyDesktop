@@ -10,7 +10,7 @@ import SwiftUI
 @MainActor
 public struct AworthyTopBarSnapshot: View {
     public static let height: CGFloat = 56
-    public static let preferredWidth: CGFloat = 720
+    public static let preferredWidth: CGFloat = 880
 
     private let palette: DesktopFeaturesPalette
     private let connectedViaWiFi: Bool?
@@ -257,7 +257,7 @@ private struct TopBarContent: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < 580
+            let compact = proxy.size.width < 760
             HStack(spacing: compact ? 7 : 12) {
                 brand(compact: compact)
                 if !compact { rule }
@@ -269,7 +269,7 @@ private struct TopBarContent: View {
                     joinButton(lesson, link: link, compact: compact, open: lessons.open)
                 }
                 Spacer(minLength: 4)
-                statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: compact)
+                statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: true)
                     .accessibilityLabel(wifiLabel)
                 if let batteryPercent {
                     statusChip(charging ? .charging : .battery, title: "\(batteryPercent)%",
