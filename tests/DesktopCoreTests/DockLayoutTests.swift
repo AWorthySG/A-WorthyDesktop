@@ -39,9 +39,10 @@ private func running(_ id: String) -> DockLayout.Running {
 }
 
 @Test func labelsDropTheShortcutPrefix() {
-    #expect(DockLayout.label(for: "A-Worthy Google Chrome") == "Google Chrome")
-    #expect(DockLayout.label(for: "A-Worthy Desktop") == "A-Worthy Desktop")
-    #expect(DockLayout.label(for: "A-Worthy Adventure") == "A-Worthy Adventure")
+    #expect(DockLayout.label(for: "A-Worthy Google Chrome") == "Chrome")
+    #expect(DockLayout.label(for: "A-Worthy System Settings") == "Settings")
+    #expect(DockLayout.label(for: "A-Worthy Desktop") == "A-Worthy")
+    #expect(DockLayout.label(for: "A-Worthy Adventure") == "Adventure")
     #expect(DockLayout.label(for: "Calculator") == "Calculator")
 }
 
@@ -62,4 +63,14 @@ private func running(_ id: String) -> DockLayout.Running {
     #expect(DockLayout.pins(fromDockTiles: noBin, kind: .application).map(\.name) == ["A-Worthy Mail", "X"])
     let removed = DockLayout.removing(URL(fileURLWithPath: "/S/Mail.app"), from: added)
     #expect(DockLayout.pins(fromDockTiles: removed, kind: .application).map(\.name) == ["Lure Master", "A-Worthy Bin"])
+}
+
+@Test func everyDockIconGetsAShortCaption() {
+    #expect(DockLayout.label(for: "A Worthy Learning Platform") == "LMS")
+    #expect(DockLayout.label(for: "A-Worthy's Lure Master") == "Lure Master")
+    #expect(DockLayout.label(for: "System Settings") == "Settings")
+    #expect(DockLayout.hasBuiltInCaption(bundleID: "sg.aworthy.desktop.shortcut.chrome"))
+    #expect(DockLayout.hasBuiltInCaption(bundleID: "sg.aworthy.desktop"))
+    #expect(!DockLayout.hasBuiltInCaption(bundleID: "com.google.Chrome.app.jphfepaklgbnlpandijbcmcmpbleiann"))
+    #expect(!DockLayout.hasBuiltInCaption(bundleID: nil))
 }

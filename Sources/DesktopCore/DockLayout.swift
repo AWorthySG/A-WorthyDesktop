@@ -81,13 +81,25 @@ public enum DockLayout {
         }
     }
 
-    /// The label under an icon: an A-Worthy shortcut's name without its "A-Worthy " prefix, so
-    /// "A-Worthy Google Chrome" reads "Google Chrome", but "A-Worthy Desktop" stays as it is.
+    /// Short captions for apps whose full names do not fit under an icon.
+    public static let shortNames = ["A Worthy Learning Platform": "LMS", "A-Worthy LMS": "LMS",
+                                    "A-Worthy's Lure Master": "Lure Master", "System Settings": "Settings",
+                                    "Google Chrome": "Chrome", "A-Worthy Desktop": "A-Worthy"]
+
+    /// Whether an app's own icon already has its caption drawn in: the A-Worthy shortcut apps and
+    /// A-Worthy Desktop itself do; every other app gets a caption added by the dock.
+    public static func hasBuiltInCaption(bundleID: String?) -> Bool {
+        bundleID?.hasPrefix("sg.aworthy.desktop") == true
+    }
+
+    /// The caption under an icon: short names where they exist, otherwise an A-Worthy shortcut's name
+    /// without its "A-Worthy " prefix, so "A-Worthy Google Chrome" reads "Chrome" and "A-Worthy Desktop" "A-Worthy".
     public static func label(for name: String) -> String {
+        if let short = shortNames[name] { return short }
         let prefix = "A-Worthy "
+        guard name.hasPrefix(prefix) else { return name }
         let rest = String(name.dropFirst(prefix.count))
-        guard name.hasPrefix(prefix), !["Desktop", "Adventure", "Whiteboard", "LMS", "Bin"].contains(rest) else { return name }
-        return rest
+        return shortNames[rest] ?? rest
     }
 
     // MARK: Editing pinned items

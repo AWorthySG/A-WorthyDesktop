@@ -437,7 +437,7 @@ private struct TopBarContent: View {
 }
 
 @MainActor
-private enum TopBarTypography {
+enum TopBarTypography {
     private static let base: CTFont? = {
         if let url = Bundle.main.url(forResource: "Nunito", withExtension: "ttf"),
            let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
