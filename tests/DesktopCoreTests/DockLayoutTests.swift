@@ -44,3 +44,22 @@ private func running(_ id: String) -> DockLayout.Running {
     #expect(DockLayout.label(for: "A-Worthy Adventure") == "A-Worthy Adventure")
     #expect(DockLayout.label(for: "Calculator") == "Calculator")
 }
+
+@Test func appsCanBeAddedToAndRemovedFromTheDock() {
+    let tiles: [[String: Any]] = [
+        ["tile-data": ["file-label": "A-Worthy Mail", "file-data": ["_CFURLString": "file:///S/Mail.app/"]]],
+        ["tile-data": ["file-label": "A-Worthy Bin", "file-data": ["_CFURLString": "file:///S/Bin.app/"]]],
+    ]
+    let added = DockLayout.adding(URL(fileURLWithPath: "/Applications/Lure Master.app"), name: "Lure Master",
+                                  bundleID: "com.example.lure", to: tiles)
+    #expect(DockLayout.pins(fromDockTiles: added, kind: .application).map(\.name) == ["A-Worthy Mail", "Lure Master", "A-Worthy Bin"])
+    // Adding it again changes nothing.
+    let again = DockLayout.adding(URL(fileURLWithPath: "/Applications/Lure Master.app"), name: "Lure Master",
+                                  bundleID: nil, to: added)
+    #expect(again.count == 3)
+    // Without a Bin it goes at the end.
+    let noBin = DockLayout.adding(URL(fileURLWithPath: "/A/X.app"), name: "X", bundleID: nil, to: [tiles[0]])
+    #expect(DockLayout.pins(fromDockTiles: noBin, kind: .application).map(\.name) == ["A-Worthy Mail", "X"])
+    let removed = DockLayout.removing(URL(fileURLWithPath: "/S/Mail.app"), from: added)
+    #expect(DockLayout.pins(fromDockTiles: removed, kind: .application).map(\.name) == ["Lure Master", "A-Worthy Bin"])
+}

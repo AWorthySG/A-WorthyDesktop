@@ -89,4 +89,33 @@ public enum DockLayout {
         guard name.hasPrefix(prefix), !["Desktop", "Adventure", "Whiteboard", "LMS", "Bin"].contains(rest) else { return name }
         return rest
     }
+
+    // MARK: Editing pinned items
+
+    private static func path(of tile: [String: Any]) -> String? {
+        guard let data = tile["tile-data"] as? [String: Any], let file = data["file-data"] as? [String: Any],
+              let address = file["_CFURLString"] as? String, let url = URL(string: address) else { return nil }
+        return url.standardizedFileURL.path
+    }
+
+    /// The Dock's items without the one at `url`.
+    public static func removing(_ url: URL, from tiles: [[String: Any]]) -> [[String: Any]] {
+        let target = url.standardizedFileURL.path
+        return tiles.filter { path(of: $0) != target }
+    }
+
+    /// The Dock's items with an app added, just before the A-Worthy Bin when there is one, or at the end.
+    /// An app already pinned is left where it is.
+    public static func adding(_ url: URL, name: String, bundleID: String?, to tiles: [[String: Any]]) -> [[String: Any]] {
+        let target = url.standardizedFileURL
+        guard !tiles.contains(where: { path(of: $0) == target.path }) else { return tiles }
+        var data: [String: Any] = ["file-label": name, "file-type": 41,
+                                   "file-data": ["_CFURLString": target.absoluteString, "_CFURLStringType": 15]]
+        if let bundleID { data["bundle-identifier"] = bundleID }
+        let tile: [String: Any] = ["tile-type": "file-tile", "tile-data": data]
+        var result = tiles
+        let bin = tiles.firstIndex { ($0["tile-data"] as? [String: Any])?["file-label"] as? String == "A-Worthy Bin" }
+        result.insert(tile, at: bin ?? tiles.count)
+        return result
+    }
 }

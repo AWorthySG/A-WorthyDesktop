@@ -144,6 +144,54 @@ final class DockModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
+    // MARK: Editing
+
+    func isPinned(_ entry: DockLayout.Entry) -> Bool {
+        if case .pinned = entry { return true }
+        return false
+    }
+
+    func remove(_ entry: DockLayout.Entry) {
+        guard case .pinned(let app, _) = entry else { return }
+        SystemDock.editTiles("persistent-apps") { DockLayout.removing(app.pin.url, from: $0) }
+        refreshPins()
+    }
+
+    func remove(_ folder: DockLayout.Pin) {
+        SystemDock.editTiles("persistent-others") { DockLayout.removing(folder.url, from: $0) }
+        refreshPins()
+    }
+
+    /// Pins a running app that is not in the dock yet.
+    func keep(_ entry: DockLayout.Entry) {
+        guard case .running(let app) = entry, let url = app.url else { return }
+        pin(url)
+    }
+
+    func pin(_ url: URL) {
+        let name = Bundle(url: url)?.infoDictionary?["CFBundleDisplayName"] as? String
+            ?? Bundle(url: url)?.infoDictionary?["CFBundleName"] as? String ?? url.deletingPathExtension().lastPathComponent
+        SystemDock.editTiles("persistent-apps") {
+            DockLayout.adding(url, name: name, bundleID: Bundle(url: url)?.bundleIdentifier, to: $0)
+        }
+        refreshPins()
+    }
+
+    /// Lets the user choose apps to add.
+    func chooseApps() {
+        NSApp.activate()
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.prompt = "Add to Dock"
+        panel.message = "Choose apps to add to the A-Worthy dock."
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            MainActor.assumeIsolated { panel.urls.forEach { self?.pin($0) } }
+        }
+    }
+
     func hide(_ entry: DockLayout.Entry) { runningApp(for: entry)?.hide() }
     func quit(_ entry: DockLayout.Entry) { runningApp(for: entry)?.terminate() }
 
@@ -202,6 +250,7 @@ struct DockBar: View {
             casing.fill(Color(nsColor: palette.surface))
             casing.strokeBorder(palette.outline, lineWidth: 2)
         }
+        .contextMenu { Button("Add App to Dock…") { model.chooseApps() } }
         .padding(.leading, 2)
         .padding(.bottom, 4)
         .padding(.trailing, 4)
@@ -227,6 +276,13 @@ struct DockBar: View {
             if !model.isBin(entry) {
                 Button("Show in Finder") { model.showInFinder(entry) }
             }
+            Divider()
+            if model.isPinned(entry) {
+                Button("Remove from Dock") { model.remove(entry) }
+            } else {
+                Button("Keep in Dock") { model.keep(entry) }
+            }
+            Button("Add App to Dock…") { model.chooseApps() }
             if model.isRunning(entry) && !model.isBin(entry) {
                 Divider()
                 Button("Hide") { model.hide(entry) }
@@ -240,6 +296,9 @@ struct DockBar: View {
                  open: { model.open(folder) }, drop: nil) {
             Button("Open \(folder.name)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+            Divider()
+            Button("Remove from Dock") { model.remove(folder) }
+            Button("Add App to Dock…") { model.chooseApps() }
         }
     }
 }
@@ -407,6 +466,17 @@ enum SystemDock {
             return plist[key] as? [[String: Any]] ?? []
         }
         return UserDefaults(suiteName: "com.apple.dock")?.array(forKey: key) as? [[String: Any]] ?? []
+    }
+
+    /// Changes the pinned items the A-Worthy dock shows. They live in the backup while the A-Worthy dock
+    /// is on, so the macOS Dock gets the same items back when it is turned off.
+    static func editTiles(_ key: String, _ change: ([[String: Any]]) -> [[String: Any]]) {
+        guard isTakenOver, let data = try? Data(contentsOf: backupURL),
+              var plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return }
+        plist[key] = change(plist[key] as? [[String: Any]] ?? [])
+        guard let updated = try? PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0) else { return }
+        try? updated.write(to: backupURL, options: .atomic)
     }
 
     static func takeOver() {
