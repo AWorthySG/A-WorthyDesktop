@@ -359,3 +359,20 @@ private func makeSprite(at directory: URL) throws -> URL {
     #expect(controller.evaluateLessons(events: [lesson], at: start - 120) == [lesson])
     #expect(controller.evaluateLessons(events: [lesson], at: start - 60).isEmpty)
 }
+
+@MainActor
+@Test func topBarQuickAppsListOnlyInstalledAppsInOrder() throws {
+    let names = QuickApps.catalogue.map(\.name)
+    #expect(names == ["Telegram", "WhatsApp", "Whiteboard", "LMS", "Adventure", "Lure Master"])
+    let installed = QuickApps.installed.map(\.name)
+    #expect(installed == names.filter(installed.contains))   // catalogue order is kept
+    #expect(QuickApps.installed.contains { $0.name == "LMS" && $0.isWebsite && $0.url.host == "lms.a-worthy.com" })
+
+    // A Chrome web app is found by name when its bundle identifier is unknown.
+    let folder = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder.appending(path: "Sample Board.app"), withIntermediateDirectories: true)
+    #expect(QuickApps.applicationURL(bundleIDs: ["com.example.missing"], chromeAppNames: ["Sample Board"],
+                                     chromeAppsFolder: folder)?.lastPathComponent == "Sample Board.app")
+    #expect(QuickApps.applicationURL(bundleIDs: [], chromeAppNames: ["Nope"], chromeAppsFolder: folder) == nil)
+}

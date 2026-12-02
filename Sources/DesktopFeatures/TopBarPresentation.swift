@@ -10,7 +10,7 @@ import SwiftUI
 @MainActor
 public struct AworthyTopBarSnapshot: View {
     public static let height: CGFloat = 56
-    public static let preferredWidth: CGFloat = 720
+    public static let preferredWidth: CGFloat = 880
 
     private let palette: DesktopFeaturesPalette
     private let connectedViaWiFi: Bool?
@@ -227,11 +227,6 @@ private struct AgendaTopBar: View {
 }
 
 @MainActor
-private final class TodayPopoverState: ObservableObject {
-    @Published var isShown = false
-}
-
-@MainActor
 private struct TopBarContent: View {
     let palette: DesktopFeaturesPalette
     let connectedViaWiFi: Bool?
@@ -244,8 +239,6 @@ private struct TopBarContent: View {
     /// The theme's logo mark; the drawn spark stands in when a theme has none.
     var brandMark: NSImage? = nil
     var lessons: LessonActions? = nil
-    // A plain @State needs the SwiftUI macro plugin, which only full Xcode ships.
-    @StateObject private var today = TodayPopoverState()
 
     private var ink: Color { Color(nsColor: palette.foreground) }
     private var paper: Color { Color(nsColor: palette.surface) }
@@ -264,19 +257,19 @@ private struct TopBarContent: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < 580
+            let compact = proxy.size.width < 760
             HStack(spacing: compact ? 7 : 12) {
                 brand(compact: compact)
                 if !compact { rule }
                 action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
-                if let agenda {
-                    agendaChip(agenda, compact: compact)
-                    if let lessons, let lesson = agenda.joinableEvent(at: date), let link = lesson.joinURL {
-                        joinButton(lesson, link: link, compact: compact, open: lessons.open)
-                    }
+                ForEach(QuickApps.installed) { app in
+                    quickAppButton(app)
+                }
+                if let agenda, let lessons, let lesson = agenda.joinableEvent(at: date), let link = lesson.joinURL {
+                    joinButton(lesson, link: link, compact: compact, open: lessons.open)
                 }
                 Spacer(minLength: 4)
-                statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: compact)
+                statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: true)
                     .accessibilityLabel(wifiLabel)
                 if let batteryPercent {
                     statusChip(charging ? .charging : .battery, title: "\(batteryPercent)%",
@@ -285,12 +278,12 @@ private struct TopBarContent: View {
                                             : "Battery \(batteryPercent) percent")
                 }
                 if !compact { rule }
-                Text(date, format: .dateTime.hour().minute())
+                Text(TopBarClock.text(for: date, compact: compact))
                     .font(TopBarTypography.font(compact ? 12 : 13, weight: 800))
                     .monospacedDigit()
                     .fixedSize()
-                    .accessibilityLabel("Time")
-                    .accessibilityValue(date.formatted(.dateTime.hour().minute()))
+                    .accessibilityLabel("Date and time")
+                    .accessibilityValue(TopBarClock.spokenText(for: date))
                 action(.settings, title: "Theme settings", compact: true, invoke: openManager)
             }
             .padding(.horizontal, compact ? 8 : 12)
@@ -327,42 +320,26 @@ private struct TopBarContent: View {
         .help("Open the lesson link for " + lesson.title)
     }
 
-    private func agendaChip(_ agenda: AgendaSnapshot, compact: Bool) -> some View {
-        let next = agenda.nextEvent(at: date)
-        let tasks = agenda.todayTasks(at: date).count
-        let title: String
-        let label: String
-        if let next {
-            let countdown = AgendaSnapshot.countdown(to: next, at: date)
-            title = compact ? countdown : next.title + " · " + countdown
-            label = next.title + ", " + (countdown == "Now" ? "happening now" : countdown)
-        } else if tasks > 0 {
-            title = "\(tasks) to do"
-            label = "\(tasks) reminders due today"
-        } else {
-            title = "Today"
-            label = "Nothing else on your calendar today"
-        }
-        return Button { today.isShown.toggle() } label: {
-            HStack(spacing: 6) {
-                symbol(.calendar, color: palette.focus)
-                Text(title)
-                    .font(TopBarTypography.font(12, weight: 850))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: compact ? 90 : 200, alignment: .leading)
+    /// An icon-only button; six of them fit beside the launcher even on a narrow bar.
+    private func quickAppButton(_ app: QuickApps.App) -> some View {
+        Button { QuickApps.open(app) } label: {
+            Group {
+                if app.isWebsite {
+                    Image(systemName: "graduationcap.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.focus)
+                } else {
+                    Image(nsImage: app.icon).resizable().scaledToFit()
+                }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 31)
-            .background(palette.focus.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+            .frame(width: 22, height: 22)
+            .frame(width: 31, height: 31)
+            .background(ink.opacity(palette.dark ? 0.10 : 0.06), in: RoundedRectangle(cornerRadius: 9))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .help("Show today’s calendar and reminders")
-        .popover(isPresented: $today.isShown, arrowEdge: .bottom) {
-            TodayList(agenda: agenda, date: date, palette: palette, actions: lessons)
-        }
+        .accessibilityLabel("Open " + app.name)
+        .help("Open " + app.name)
     }
 
     private var rule: some View {
@@ -616,4 +593,66 @@ struct TodayList: View {
 struct LessonActions {
     var folder: (AgendaEvent) -> URL?
     var open: (URL) -> Void
+}
+
+/// Apps and sites with a one-click button in the top bar: chat apps, then the A-Worthy apps.
+/// Apps not installed on this Mac are left out.
+@MainActor
+enum QuickApps {
+    struct App: Identifiable {
+        let name: String
+        let url: URL
+        let icon: NSImage
+        let isWebsite: Bool
+        var id: String { name }
+    }
+
+    enum Target {
+        /// Bundle identifiers, preferred first, then app names to look for in the Chrome Apps folder.
+        case application(bundleIDs: [String], chromeAppNames: [String] = [])
+        case website(String)
+    }
+
+    static let catalogue: [(name: String, target: Target)] = [
+        ("Telegram", .application(bundleIDs: ["ru.keepcoder.Telegram", "com.tdesktop.Telegram", "org.telegram.desktop"])),
+        ("WhatsApp", .application(bundleIDs: ["net.whatsapp.WhatsApp", "desktop.WhatsApp"])),
+        ("Whiteboard", .application(bundleIDs: ["com.google.Chrome.app.bjegdhmhbocbmieaadifinpcfmapepil"],
+                                    chromeAppNames: ["A Worthy Whiteboard", "A-Worthy Whiteboard"])),
+        ("LMS", .website("https://lms.a-worthy.com")),
+        ("Adventure", .application(bundleIDs: ["com.google.Chrome.app.bkjpalbohhapmgbcjilbjhnkmejojdam"],
+                                   chromeAppNames: ["A-Worthy Adventure"])),
+        ("Lure Master", .application(bundleIDs: ["com.google.Chrome.app.jphfepaklgbnlpandijbcmcmpbleiann"],
+                                     chromeAppNames: ["A-Worthy's Lure Master"])),
+    ]
+
+    /// Looked up once per launch; an app installed later appears after the next restart.
+    static let installed: [App] = catalogue.compactMap { entry in
+        switch entry.target {
+        case .website(let address):
+            guard let url = URL(string: address) else { return nil }
+            let icon = NSImage(systemSymbolName: "graduationcap.fill", accessibilityDescription: nil) ?? NSImage()
+            return App(name: entry.name, url: url, icon: icon, isWebsite: true)
+        case .application(let bundleIDs, let chromeAppNames):
+            guard let url = applicationURL(bundleIDs: bundleIDs, chromeAppNames: chromeAppNames) else { return nil }
+            return App(name: entry.name, url: url, icon: NSWorkspace.shared.icon(forFile: url.path), isWebsite: false)
+        }
+    }
+
+    static func applicationURL(bundleIDs: [String], chromeAppNames: [String],
+                               chromeAppsFolder: URL = URL.homeDirectory.appending(path: "Applications/Chrome Apps.localized"))
+        -> URL? {
+        if let url = bundleIDs.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
+            return url
+        }
+        return chromeAppNames.lazy.map { chromeAppsFolder.appending(path: $0 + ".app") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static func open(_ app: App) {
+        if app.isWebsite {
+            NSWorkspace.shared.open(app.url)
+        } else {
+            NSWorkspace.shared.openApplication(at: app.url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
 }
