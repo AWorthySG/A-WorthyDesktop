@@ -625,7 +625,8 @@ enum QuickApps {
 
     enum Target {
         /// Bundle identifiers, preferred first, then app names to look for in the Chrome Apps folder.
-        case application(bundleIDs: [String], chromeAppNames: [String] = [])
+        /// With a fallback address, a website opens when the app is not installed.
+        case application(bundleIDs: [String], chromeAppNames: [String] = [], fallback: String? = nil)
         case website(String)
     }
 
@@ -634,7 +635,8 @@ enum QuickApps {
         ("WhatsApp", .application(bundleIDs: ["net.whatsapp.WhatsApp", "desktop.WhatsApp"])),
         ("Whiteboard", .application(bundleIDs: ["com.google.Chrome.app.bjegdhmhbocbmieaadifinpcfmapepil"],
                                     chromeAppNames: ["A Worthy Whiteboard", "A-Worthy Whiteboard"])),
-        ("LMS", .website("https://lms.a-worthy.com")),
+        ("LMS", .application(bundleIDs: ["com.google.Chrome.app.glehcgipolpjgbnbphkpddlooebplenl"],
+                             chromeAppNames: ["A Worthy Learning Platform"], fallback: "https://lms.a-worthy.com")),
         ("Adventure", .application(bundleIDs: ["com.google.Chrome.app.bkjpalbohhapmgbcjilbjhnkmejojdam"],
                                    chromeAppNames: ["A-Worthy Adventure"])),
         ("Lure Master", .application(bundleIDs: ["com.google.Chrome.app.jphfepaklgbnlpandijbcmcmpbleiann"],
@@ -642,15 +644,25 @@ enum QuickApps {
     ]
 
     /// Looked up once per launch; an app installed later appears after the next restart.
-    static let installed: [App] = catalogue.compactMap { entry in
-        switch entry.target {
-        case .website(let address):
+    static let installed: [App] = catalogue.compactMap { resolve($0.name, $0.target) }
+
+    static func resolve(_ name: String, _ target: Target,
+                        chromeAppsFolder: URL = URL.homeDirectory.appending(path: "Applications/Chrome Apps.localized"))
+        -> App? {
+        func website(_ address: String) -> App? {
             guard let url = URL(string: address) else { return nil }
             let icon = NSImage(systemSymbolName: "graduationcap.fill", accessibilityDescription: nil) ?? NSImage()
-            return App(name: entry.name, url: url, icon: icon, isWebsite: true)
-        case .application(let bundleIDs, let chromeAppNames):
-            guard let url = applicationURL(bundleIDs: bundleIDs, chromeAppNames: chromeAppNames) else { return nil }
-            return App(name: entry.name, url: url, icon: NSWorkspace.shared.icon(forFile: url.path), isWebsite: false)
+            return App(name: name, url: url, icon: icon, isWebsite: true)
+        }
+        switch target {
+        case .website(let address):
+            return website(address)
+        case .application(let bundleIDs, let chromeAppNames, let fallback):
+            if let url = applicationURL(bundleIDs: bundleIDs, chromeAppNames: chromeAppNames,
+                                        chromeAppsFolder: chromeAppsFolder) {
+                return App(name: name, url: url, icon: NSWorkspace.shared.icon(forFile: url.path), isWebsite: false)
+            }
+            return fallback.flatMap(website)
         }
     }
 
