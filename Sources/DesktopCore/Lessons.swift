@@ -93,10 +93,17 @@ public struct QuickReminder: Equatable, Sendable {
         var due: Date?
         if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue),
            let match = detector.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)),
-           let date = match.date, let range = Range(match.range, in: body) {
+           let detected = match.date, let range = Range(match.range, in: body) {
+            // The detector reads "tomorrow" and "4pm" against the real clock; move the result onto `now`'s day.
+            let calendar = Calendar.current
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()),
+                                               to: calendar.startOfDay(for: detected)).day ?? 0
+            let time = calendar.dateComponents([.hour, .minute, .second], from: detected)
+            let date = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now))
+                .flatMap { calendar.date(byAdding: time, to: $0) } ?? detected
             // "4pm" after 4pm means tomorrow, not an overdue reminder.
-            due = date < now && Calendar.current.isDate(date, inSameDayAs: now)
-                ? Calendar.current.date(byAdding: .day, value: 1, to: date) : date
+            due = date < now && calendar.isDate(date, inSameDayAs: now)
+                ? calendar.date(byAdding: .day, value: 1, to: date) : date
             body.removeSubrange(range)
         }
         let title = body
