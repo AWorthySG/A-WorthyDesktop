@@ -12,3 +12,5 @@
 - Never lay out a hosting view inside DesktopFeaturesController.init: it runs during @StateObject setup and aborts.
 - Logo art lives in gitignored private-assets/theme (logo-mark, logo-watermark); package-app.sh uses it by default.
 - Check UI without screen recording: AWorthyDesktop --render-preview <dir> <out.png> light|dark "<Page>" (DesktopMain).
+- QuickLookPreview.dismantleNSView: never call QLPreviewView.close() — QL assertion aborts the app; set previewItem = nil.
+- features.json keeps settings under "current" (e.g. current.launcherHotkey); top-level keys are ignored.

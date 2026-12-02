@@ -324,10 +324,8 @@ public struct DesktopLauncherView: View {
 
     private var searchBar: some View {
         HStack(spacing: 12) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 28, weight: .medium))
-                .foregroundStyle(palette.focus)
-                .accessibilityHidden(true)
+            AWorthyIcon(kind: .search, dark: palette.dark)
+                .frame(width: 36, height: 36)
             TextField("A-Worthy Search", text: $query)
                 .textFieldStyle(.plain)
                 .font(featureFont(size: 32, weight: .medium))
