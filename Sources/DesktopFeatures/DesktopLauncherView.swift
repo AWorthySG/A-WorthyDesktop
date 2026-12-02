@@ -195,10 +195,12 @@ public struct DesktopLauncherView: View {
 
         // Top Hit: the best-scoring launcher item or file, as Spotlight picks one.
         let launcherScores = launcherItems.map { item -> (LauncherItem, Double) in
+            let learned = controller.learnedSearches.boost(query: search, resultID: SearchRow.launcher(item).id)
             if case .app = item {
-                return (item, SpotlightRanking.score(name: item.name, query: search, lastUsed: Date(), isApplication: true))
+                return (item, learned + SpotlightRanking.score(name: item.name, query: search, lastUsed: Date(), isApplication: true))
             }
-            return (item, SpotlightRanking.score(name: item.name, query: search, lastUsed: nil, isApplication: false))
+            let lesson: Double = if case .studentFolder(_, let url) = item, url.path == controller.lessonFolder?.path { 1.5 } else { 0 }
+            return (item, learned + lesson + SpotlightRanking.score(name: item.name, query: search, lastUsed: nil, isApplication: false))
         }
         let bestLauncher = launcherScores.max { $0.1 < $1.1 }
         var topHit: SearchRow?
@@ -302,7 +304,7 @@ public struct DesktopLauncherView: View {
         .onChange(of: query) {
             // A new search highlights its Top Hit until the arrow keys pick another row.
             spotlightSelection = nil
-            searcher.search(spotlightMode ? search : "")
+            searcher.search(spotlightMode ? search : "", context: controller.searchContext)
         }
         .onChange(of: listSections.flatMap(\.rows).map(\.id)) {
             if let spotlightSelection, !spotlightRows.contains(where: { $0.id == spotlightSelection }) {
@@ -401,7 +403,10 @@ public struct DesktopLauncherView: View {
             HStack(spacing: 12) {
                 ScrollViewReader { scroller in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2, pinnedViews: []) {
+                        // A plain stack: rows move between sections while results stream in, and a lazy
+                        // stack can keep a moved row's old highlight. There are at most about 40 rows.
+                        let selectedID = selectedSpotlightRow?.id
+                        VStack(alignment: .leading, spacing: 2) {
                             ForEach(listSections) { section in
                                 Text(section.title)
                                     .font(featureFont(size: 11, weight: .heavy))
@@ -409,7 +414,7 @@ public struct DesktopLauncherView: View {
                                     .padding(.top, 8)
                                     .padding(.leading, 8)
                                 ForEach(section.rows) { row in
-                                    spotlightRow(row).id(row.id)
+                                    spotlightRow(row, selected: row.id == selectedID).id(row.id)
                                 }
                             }
                             if spotlightMode && spotlightSections.count <= 1 && !searcher.searching {
@@ -436,9 +441,8 @@ public struct DesktopLauncherView: View {
         }
     }
 
-    private func spotlightRow(_ row: SearchRow) -> some View {
-        let selected = row.id == (selectedSpotlightRow?.id)
-        return Button {
+    private func spotlightRow(_ row: SearchRow, selected: Bool) -> some View {
+        Button {
             spotlightSelection = row.id
             open(row)
         } label: {
@@ -530,6 +534,7 @@ public struct DesktopLauncherView: View {
     }
 
     private func open(_ row: SearchRow) {
+        controller.recordSearchChoice(query: search, resultID: row.id)
         switch row {
         case .launcher(let item): open(item)
         case .file(let hit): controller.openSearchResult(hit.url)

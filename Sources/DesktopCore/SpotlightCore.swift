@@ -195,6 +195,13 @@ public enum SpotlightCategory: Int, CaseIterable, Comparable, Sendable {
 
 /// Orders Spotlight results so the best match becomes the Top Hit.
 public enum SpotlightRanking {
+    /// Whether every word of a search of two or more words appears in the name, ignoring separators.
+    static func containsEveryWord(of search: String, in name: String) -> Bool {
+        let words = search.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        guard words.count >= 2 else { return false }
+        return words.allSatisfy { name.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
     /// Higher is better: an exact name match, then names that start with the query, then a word in the name
     /// that starts with it, then names that contain it, then matches found only in the file's contents.
     /// Recent use breaks ties within each band, and applications get a small boost, as in Spotlight.
@@ -213,6 +220,8 @@ public enum SpotlightRanking {
             band = 3
         } else if bare.range(of: search, options: options) != nil {
             band = 2
+        } else if Self.containsEveryWord(of: search, in: bare) {
+            band = 2.5   // "9570 P1 2026" matches "Econ_9570_P1_2026"
         } else {
             band = 1
         }
