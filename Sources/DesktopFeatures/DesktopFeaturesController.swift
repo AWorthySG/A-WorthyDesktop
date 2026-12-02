@@ -133,6 +133,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         var autoModes: Bool?
         var lessonNudges: Bool?
         var studentFoldersPath: String?
+        var dockVisible: Bool?
     }
 
     private struct Settings: Codable {
@@ -167,6 +168,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private var storageBlocked = false
     private let mascot: MascotPresentation
     private let topBar = TopBarPresentation()
+    private let dock = DockPresentation()
     private let watermark = WatermarkPresentation()
     private let notifier = LessonNotifier()
     private var notifierPrepared = false
@@ -228,6 +230,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public var menuBarVisible: Bool { settings.current.menuBarVisible }
     public var topBarVisible: Bool { settings.current.topBarVisible == true }
+    public var dockVisible: Bool { settings.current.dockVisible == true }
     public var watermarkVisible: Bool { settings.current.watermarkVisible == true }
     public var autoModes: Bool { settings.current.autoModes == true }
     public var lessonNudges: Bool { settings.current.lessonNudges == true }
@@ -298,6 +301,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         if palette != next {
             palette = next
             synchronizeTopBar()
+            synchronizeDock()
             synchronizeWatermark()
         }
     }
@@ -310,6 +314,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         watermarkImage = watermark.flatMap(NSImage.init(contentsOf:))
         objectWillChange.send()
         synchronizeTopBar()
+        synchronizeDock()
         synchronizeWatermark()
     }
 
@@ -336,6 +341,12 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public func setTopBarVisible(_ visible: Bool) {
         modify { $0.topBarVisible = visible ? true : nil }
+    }
+
+    /// Turns the A-Worthy dock on or off. On, the macOS Dock waits behind it holding space so windows stay
+    /// above it; off, the macOS Dock goes back to how it was.
+    public func setDockVisible(_ visible: Bool) {
+        modify { $0.dockVisible = visible ? true : nil }
     }
 
     public func setWatermarkVisible(_ visible: Bool) {
@@ -1070,6 +1081,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         if agendaVisible { agenda.start() } else { agenda.stop() }
         synchronizeLessons()
         synchronizeTopBar()
+        synchronizeDock()
         synchronizeWatermark()
     }
 
@@ -1114,6 +1126,17 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             }
         }
         loginItemStatus = LoginItem.status
+    }
+
+    private func synchronizeDock() {
+        guard !demoMode else { return }
+        if dockVisible {
+            SystemDock.takeOver()
+            dock.show(palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
+        } else {
+            dock.hide()
+            SystemDock.restore()
+        }
     }
 
     private func synchronizeTopBar() {
