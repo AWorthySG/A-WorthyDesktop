@@ -134,8 +134,6 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         var lessonNudges: Bool?
         var studentFoldersPath: String?
         var dockVisible: Bool?
-        /// Where the macOS Dock was before the A-Worthy dock moved it aside, to put it back.
-        var savedSystemDock: SystemDock.Placement?
     }
 
     private struct Settings: Codable {
@@ -345,15 +343,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         modify { $0.topBarVisible = visible ? true : nil }
     }
 
-    /// Turns the A-Worthy dock on or off. On, the macOS Dock moves to the left edge and hides until the pointer
-    /// reaches it; off, it goes back where it was.
+    /// Turns the A-Worthy dock on or off. On, the macOS Dock waits behind it holding space so windows stay
+    /// above it; off, the macOS Dock goes back to how it was.
     public func setDockVisible(_ visible: Bool) {
-        modify { preferences in
-            preferences.dockVisible = visible ? true : nil
-            if visible, preferences.savedSystemDock == nil {
-                preferences.savedSystemDock = SystemDock.current
-            }
-        }
+        modify { $0.dockVisible = visible ? true : nil }
     }
 
     public func setWatermarkVisible(_ visible: Bool) {
@@ -1138,16 +1131,11 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private func synchronizeDock() {
         guard !demoMode else { return }
         if dockVisible {
+            SystemDock.takeOver()
             dock.show(palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
-            if SystemDock.current != SystemDock.aside { SystemDock.apply(SystemDock.aside) }
         } else {
             dock.hide()
-            if let saved = settings.current.savedSystemDock {
-                SystemDock.apply(saved)
-                var next = settings
-                next.current.savedSystemDock = nil
-                try? save(next)
-            }
+            SystemDock.restore()
         }
     }
 

@@ -49,16 +49,13 @@ final class DockModel: ObservableObject {
     }
 
     func refreshPins() {
-        let dock = UserDefaults(suiteName: "com.apple.dock")
-        let apps = DockLayout.pins(fromDockTiles: dock?.array(forKey: "persistent-apps") as? [[String: Any]] ?? [],
-                                   kind: .application)
+        let apps = DockLayout.pins(fromDockTiles: SystemDock.tiles("persistent-apps"), kind: .application)
         pinnedApps = apps.map { pin in
             let info = Bundle(url: pin.url)?.infoDictionary ?? [:]
             let target = info["AWorthyTargetBundleIdentifier"] as? String ?? Bundle(url: pin.url)?.bundleIdentifier
             return DockLayout.PinnedApp(pin: pin, targetBundleID: target, action: info["AWorthyShortcutAction"] as? String)
         }
-        folders = DockLayout.pins(fromDockTiles: dock?.array(forKey: "persistent-others") as? [[String: Any]] ?? [],
-                                  kind: .folder)
+        folders = DockLayout.pins(fromDockTiles: SystemDock.tiles("persistent-others"), kind: .folder)
         refreshRunning()
     }
 
@@ -172,6 +169,8 @@ struct DockBar: View {
     let palette: DesktopFeaturesPalette
     /// The screen width, so the icons can be as large as fits.
     var screenWidth: CGFloat = 1470
+    /// The height the macOS Dock holds at the bottom of the screen; the casing covers all of it.
+    var reservedHeight: CGFloat = 0
 
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
@@ -196,6 +195,7 @@ struct DockBar: View {
         .padding(.horizontal, 8)
         .padding(.top, 8)
         .padding(.bottom, 6)
+        .frame(minHeight: max(0, reservedHeight - 8), alignment: .bottom)
         .background {
             let casing = RoundedRectangle(cornerRadius: 22, style: .continuous)
             casing.fill(palette.shadow).offset(x: 2, y: 3)
@@ -313,14 +313,19 @@ final class DockPresentation: NSObject {
     private var host: NSHostingView<DockBar>?
     private let model = DockModel()
     private var changes: Any?
+    private var palette: DesktopFeaturesPalette?
 
     func show(palette: DesktopFeaturesPalette) {
         if let host {
-            host.rootView = DockBar(model: model, palette: palette, screenWidth: Self.screenWidth)
+            self.palette = palette
+            host.rootView = DockBar(model: model, palette: palette, screenWidth: Self.screenWidth,
+                                    reservedHeight: Self.reservedHeight)
             reposition()
             return
         }
-        let host = NSHostingView(rootView: DockBar(model: model, palette: palette, screenWidth: Self.screenWidth))
+        let host = NSHostingView(rootView: DockBar(model: model, palette: palette, screenWidth: Self.screenWidth,
+                                                   reservedHeight: Self.reservedHeight))
+        self.palette = palette
         let panel = DockPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.contentView = host
         panel.isOpaque = false
@@ -332,7 +337,7 @@ final class DockPresentation: NSObject {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)))
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
         self.host = host
         self.panel = panel
         NotificationCenter.default.addObserver(self, selector: #selector(reposition),
@@ -357,12 +362,21 @@ final class DockPresentation: NSObject {
     }
 
     private static var screenWidth: CGFloat { (NSScreen.main ?? NSScreen.screens.first)?.frame.width ?? 1470 }
+    private static var reservedHeight: CGFloat {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return 0 }
+        return screen.visibleFrame.minY - screen.frame.minY
+    }
 
     @objc private func reposition() {
         guard let panel, let host, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        // The space the macOS Dock holds changes as apps start and quit; keep covering all of it.
+        if let palette, host.rootView.reservedHeight != Self.reservedHeight {
+            host.rootView = DockBar(model: model, palette: palette, screenWidth: Self.screenWidth,
+                                    reservedHeight: Self.reservedHeight)
+        }
         let size = host.fittingSize
         let width = min(size.width, screen.frame.width - 16)
-        panel.setFrame(NSRect(x: screen.frame.midX - width / 2, y: screen.frame.minY + 2, width: width, height: size.height),
+        panel.setFrame(NSRect(x: screen.frame.midX - width / 2, y: screen.frame.minY, width: width, height: size.height),
                        display: true)
     }
 }
@@ -372,30 +386,57 @@ private final class DockPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-/// Moves the macOS Dock aside while the A-Worthy dock is on: to the left edge, hidden until the pointer
-/// reaches it, so minimised windows stay reachable. The earlier placement is restored afterwards.
+/// While the A-Worthy dock is on, the macOS Dock sits behind it at the bottom, always shown, holding only
+/// Finder and the Bin at a large size. macOS keeps windows clear of the space the Dock takes, so windows
+/// open and maximise above the A-Worthy dock. The Dock's earlier settings, pinned apps included, are kept
+/// in a backup: the A-Worthy dock shows those pins, and turning it off puts everything back.
 enum SystemDock {
-    struct Placement: Codable, Equatable {
-        var orientation: String?
-        var autohide: Bool?
+    static var backupURL: URL {
+        URL.applicationSupportDirectory.appending(path: "A-Worthy Desktop/macos-dock-backup.plist")
     }
 
-    private static var domain: CFString { "com.apple.dock" as CFString }
+    static var isTakenOver: Bool { FileManager.default.fileExists(atPath: backupURL.path) }
 
-    static var current: Placement {
-        Placement(orientation: CFPreferencesCopyAppValue("orientation" as CFString, domain) as? String,
-                  autohide: CFPreferencesCopyAppValue("autohide" as CFString, domain) as? Bool)
+    /// The macOS Dock's tile size while it holds space for the A-Worthy dock.
+    static let reservingTileSize = 76
+
+    /// The pinned apps and folders to show: from the backup while taken over, otherwise from the Dock itself.
+    static func tiles(_ key: String) -> [[String: Any]] {
+        if isTakenOver, let data = try? Data(contentsOf: backupURL),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            return plist[key] as? [[String: Any]] ?? []
+        }
+        return UserDefaults(suiteName: "com.apple.dock")?.array(forKey: key) as? [[String: Any]] ?? []
     }
 
-    static func apply(_ placement: Placement) {
-        CFPreferencesSetAppValue("orientation" as CFString, placement.orientation as CFString?, domain)
-        CFPreferencesSetAppValue("autohide" as CFString, placement.autohide.map { $0 as CFBoolean }, domain)
+    static func takeOver() {
+        guard !isTakenOver else { return }
+        try? FileManager.default.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard run("/usr/bin/defaults", ["export", "com.apple.dock", backupURL.path]), isTakenOver else { return }
+        let domain = "com.apple.dock" as CFString
+        let values: [String: Any] = ["persistent-apps": [Any](), "persistent-others": [Any](), "autohide": false,
+                                     "tilesize": reservingTileSize, "magnification": false, "show-recents": false,
+                                     "minimize-to-application": true, "orientation": "bottom"]
+        for (key, value) in values { CFPreferencesSetAppValue(key as CFString, value as CFPropertyList, domain) }
         CFPreferencesAppSynchronize(domain)
-        let restart = Process()
-        restart.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-        restart.arguments = ["Dock"]
-        try? restart.run()
+        run("/usr/bin/killall", ["Dock"])
     }
 
-    static let aside = Placement(orientation: "left", autohide: true)
+    static func restore() {
+        guard isTakenOver else { return }
+        if run("/usr/bin/defaults", ["import", "com.apple.dock", backupURL.path]) {
+            try? FileManager.default.removeItem(at: backupURL)
+        }
+        run("/usr/bin/killall", ["Dock"])
+    }
+
+    @discardableResult
+    private static func run(_ tool: String, _ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
 }
