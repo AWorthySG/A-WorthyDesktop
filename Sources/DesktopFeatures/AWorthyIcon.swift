@@ -50,11 +50,12 @@ enum StickerPalette {
     static let coral = Color(red: 0.94, green: 0.42, blue: 0.38)
     static let lavender = Color(red: 0.79, green: 0.71, blue: 0.95)
     static let cream = Color(red: 1.00, green: 0.97, blue: 0.90)
-    static let blush = Color(red: 0.97, green: 0.58, blue: 0.67)
+    static let blush = Color(red: 0.98, green: 0.52, blue: 0.64)
     static let gold = Color(red: 0.99, green: 0.77, blue: 0.22)
     static let mint = Color(red: 0.55, green: 0.86, blue: 0.67)
     static let mist = Color(red: 0.80, green: 0.80, blue: 0.84)
-    static let body = Color(red: 1.00, green: 0.98, blue: 0.93)
+    static let body = Color(red: 1.00, green: 0.99, blue: 0.95)
+    static let shade = Color(red: 0.90, green: 0.88, blue: 0.84)
     static let navy = Color(red: 0.27, green: 0.33, blue: 0.55)
 
 }
@@ -113,18 +114,37 @@ private struct Pen {
         stroke(arc, Icon.shine, line * 1.1)
     }
 
-    /// Baby A-Worthling's face: shining eyes, rosy cheeks and a smile, centred on (x, y).
+    /// Baby A-Worthling's face: happy "^ ^" eyes, big pink cheeks and an open smile with a little tongue,
+    /// centred on (x, y).
     func face(_ x: CGFloat, _ y: CGFloat, _ s: CGFloat) {
-        context.fill(oval(x - 2.9 * s, y + 1.3 * s, 1.15 * s, 0.75 * s), with: .color(Icon.blush))
-        context.fill(oval(x + 2.9 * s, y + 1.3 * s, 1.15 * s, 0.75 * s), with: .color(Icon.blush))
+        context.fill(oval(x - 3.0 * s, y + 1.1 * s, 1.35 * s, 0.95 * s), with: .color(Icon.blush))
+        context.fill(oval(x + 3.0 * s, y + 1.1 * s, 1.35 * s, 0.95 * s), with: .color(Icon.blush))
         for side in [-1.0, 1.0] as [CGFloat] {
-            context.fill(oval(x + side * 1.55 * s, y - 0.3 * s, 0.82 * s, 1.0 * s), with: .color(Icon.ink))
-            context.fill(circle(x + side * 1.55 * s + 0.28 * s, y - 0.65 * s, 0.32 * s), with: .color(.white))
+            var eye = Path()
+            eye.move(to: p(x + side * 1.75 * s - 0.95 * s, y - 0.1 * s))
+            eye.addQuadCurve(to: p(x + side * 1.75 * s + 0.95 * s, y - 0.1 * s), control: p(x + side * 1.75 * s, y - 1.9 * s))
+            stroke(eye, Icon.ink, line * 0.9)
         }
-        var smile = Path()
-        smile.move(to: p(x - 1.2 * s, y + 1.25 * s))
-        smile.addQuadCurve(to: p(x + 1.2 * s, y + 1.25 * s), control: p(x, y + 2.9 * s))
-        stroke(smile, Icon.ink, line * 0.8)
+        var mouth = Path()
+        mouth.move(to: p(x - 1.75 * s, y + 0.7 * s))
+        mouth.addLine(to: p(x + 1.75 * s, y + 0.7 * s))
+        mouth.addQuadCurve(to: p(x - 1.75 * s, y + 0.7 * s), control: p(x, y + 4.4 * s))
+        mouth.closeSubpath()
+        context.fill(mouth, with: .color(Icon.ink))
+        context.fill(oval(x, y + 2.25 * s, 0.95 * s, 0.55 * s), with: .color(Icon.blush))
+    }
+
+    /// An egg-shaped body, a little wider at the bottom, filling the box.
+    func egg(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> Path {
+        let cx = x + w / 2
+        var shape = Path()
+        shape.move(to: p(cx, y))
+        shape.addCurve(to: p(x + w, y + h * 0.6), control1: p(cx + w * 0.38, y), control2: p(x + w, y + h * 0.26))
+        shape.addCurve(to: p(cx, y + h), control1: p(x + w, y + h * 0.88), control2: p(cx + w * 0.3, y + h))
+        shape.addCurve(to: p(x, y + h * 0.6), control1: p(cx - w * 0.3, y + h), control2: p(x, y + h * 0.88))
+        shape.addCurve(to: p(cx, y), control1: p(x, y + h * 0.26), control2: p(cx - w * 0.38, y))
+        shape.closeSubpath()
+        return shape
     }
 
     func plus(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
@@ -157,12 +177,22 @@ private struct Pen {
         return shape
     }
 
-    /// Baby A-Worthling: a cream, pill-shaped body with a "+" on its head, shining eyes and rosy cheeks.
-    func mascot(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, faceY: CGFloat, scale: CGFloat) {
-        let bodyShape = box(x, y, width, height, width / 2)
+    /// Baby A-Worthling: a cream egg-shaped body with a "+" on its forehead, soft shading down one side,
+    /// little arms and a happy face.
+    func mascot(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, faceY: CGFloat, scale: CGFloat,
+                arms: Bool = true) {
+        let bodyShape = egg(x, y, width, height)
+        if arms {
+            let armY = faceY + 3.2 * scale
+            sticker([oval(x + 0.2, armY, 1.3 * scale, 1.0 * scale), oval(x + width - 0.2, armY, 1.3 * scale, 1.0 * scale)],
+                    fill: Icon.body)
+        }
         sticker([bodyShape], fill: Icon.body)
-        gloss(x + width / 2, y + width / 2, width / 2 - 1.4)
-        plus(x + width / 2, y + 2.4 * scale, 0.95 * scale)
+        var shaded = context
+        shaded.clip(to: bodyShape)
+        shaded.fill(oval(x + width * 1.02, y + height * 0.62, width * 0.36, height * 0.62), with: .color(Icon.shade))
+        gloss(x + width * 0.42, y + height * 0.3, width * 0.32)
+        plus(x + width / 2, y + 2.5 * scale, 1.05 * scale)
         face(x + width / 2, faceY, scale)
     }
 
@@ -173,38 +203,38 @@ private struct Pen {
 
     func search() {
         // Baby A-Worthling holding up a magnifying glass.
-        mascot(x: 1.6, y: 1.8, width: 10.6, height: 20.6, faceY: 9.4, scale: 0.9)
+        mascot(x: 0.6, y: 2.0, width: 13.2, height: 20, faceY: 11.6, scale: 1.15, arms: false)
         var handle = Path()
-        handle.move(to: p(19.2, 17.6)); handle.addLine(to: p(22.2, 21.6))
+        handle.move(to: p(19.8, 18.2)); handle.addLine(to: p(22.4, 21.8))
         band(handle, Icon.coral, width: unit * 3.0)
-        sticker([circle(15.6, 13.6, 5.6)], fill: Icon.lens)
-        gloss(15.6, 13.6, 4.0)
-        sparkle(15.6, 13.6, 1.5, Icon.shine)
-        hand(11.4, 16.0)
+        sticker([circle(16.4, 14.6, 5.0)], fill: Icon.lens)
+        gloss(16.4, 14.6, 3.6)
+        sparkle(16.4, 14.6, 1.3, Icon.shine)
+        hand(12.4, 17.4, 1.5)
         sparkle(20.8, 3.6, 2.4)
         sparkle(22.6, 7.6, 1.0)
     }
 
     func settings() {
         // Baby A-Worthling peeking over a lavender gear, hands on its rim, as on the System Settings sticker.
-        mascot(x: 6.6, y: 0.8, width: 10.8, height: 14, faceY: 7.0, scale: 0.85)
+        mascot(x: 5.6, y: 0.4, width: 12.8, height: 15, faceY: 6.9, scale: 1.0, arms: false)
         var bumps: [Path] = []
         for index in 0..<8 {
             let angle = CGFloat(index) * .pi / 4 + .pi / 8
-            bumps.append(circle(12 + 6.0 * cos(angle), 17.6 + 6.0 * sin(angle), 1.75))
+            bumps.append(circle(12 + 5.0 * cos(angle), 19.0 + 5.0 * sin(angle), 1.5))
         }
-        sticker(bumps + [circle(12, 17.6, 5.7)], fill: Icon.lavender)
-        gloss(12, 17.6, 4.6)
-        sticker([circle(12, 17.6, 1.9)], fill: Icon.body)
-        hand(8.0, 12.4, 1.45)
-        hand(16.0, 12.4, 1.45)
+        sticker(bumps + [circle(12, 19.0, 4.8)], fill: Icon.lavender)
+        gloss(12, 19.0, 3.8)
+        sticker([circle(12, 19.0, 1.6)], fill: Icon.body)
+        hand(8.2, 14.4, 1.4)
+        hand(15.8, 14.4, 1.4)
         sparkle(21.4, 3.0, 2.0)
         sparkle(3.0, 5.6, 1.1)
     }
 
     func school() {
         // Baby A-Worthling in a graduation cap with a gold tassel.
-        mascot(x: 5.8, y: 6.4, width: 12.4, height: 16.4, faceY: 14.6, scale: 0.9)
+        mascot(x: 5.2, y: 6.0, width: 13.6, height: 17.4, faceY: 15.2, scale: 1.1)
         var board = Path()
         board.move(to: p(12, 1.8)); board.addLine(to: p(22.4, 6.4))
         board.addLine(to: p(12, 11.0)); board.addLine(to: p(1.6, 6.4)); board.closeSubpath()
