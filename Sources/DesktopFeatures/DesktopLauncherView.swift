@@ -168,6 +168,13 @@ public struct DesktopLauncherView: View {
         return extras + shortcuts.map(LauncherItem.shortcut) + applications.map(LauncherItem.app)
     }
 
+    private func startSearch() {
+        query = ""
+        layout = .applications
+        // Wait one turn so the window is key before the field takes focus.
+        DispatchQueue.main.async { searchFocused = true }
+    }
+
     /// Typing in the Applications layout searches like Spotlight; a "remind …" line stays a reminder.
     private var spotlightMode: Bool {
         !search.isEmpty && layout == .applications && QuickReminder.parse(search) == nil
@@ -296,10 +303,9 @@ public struct DesktopLauncherView: View {
         .background(Color(nsColor: palette.surface))
         .tint(Color(nsColor: palette.accent))
         .preferredColorScheme(controller.palette.map { $0.dark ? .dark : .light })
-        .onAppear {
-            query = ""
-            searchFocused = true
-        }
+        .onAppear(perform: startSearch)
+        // Each time the launcher opens, by shortcut or menu, it starts on an empty Spotlight search bar.
+        .onChange(of: controller.launcherOpenCount) { startSearch() }
         .onExitCommand { controller.hideLauncher() }
         .onChange(of: query) { searcher.search(spotlightMode ? search : "") }
         .onChange(of: layout) { searcher.search(spotlightMode ? search : "") }

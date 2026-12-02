@@ -196,6 +196,8 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     @Published private(set) var palette: DesktopFeaturesPalette?
     @Published private(set) var themeIcon: Data?
     @Published public private(set) var lastError: String?
+    /// Counts each time the launcher is opened, so its view can start a fresh search.
+    @Published public private(set) var launcherOpenCount = 0
     public var onOpenManager: (() -> Void)?
     /// Called when a work mode asks for a different A-Worthy appearance.
     public var onModeAppearance: ((ModeAppearance) -> Void)?
@@ -738,6 +740,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         refreshStudentFolders()
         NSApp.activate()
         launcherWindow?.makeKeyAndOrderFront(nil)
+        launcherOpenCount += 1
     }
 
     /// Opens the launcher, or hides it when it is already the front window.
