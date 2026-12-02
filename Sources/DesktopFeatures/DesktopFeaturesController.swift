@@ -196,6 +196,8 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     @Published private(set) var palette: DesktopFeaturesPalette?
     @Published private(set) var themeIcon: Data?
     @Published public private(set) var lastError: String?
+    /// A short confirmation shown in the launcher footer, such as how many screenshots were filed.
+    @Published public private(set) var notice: String?
     /// Counts each time the launcher is opened, so its view can start a fresh search.
     @Published public private(set) var launcherOpenCount = 0
     private var launcherResignObserver: NSObjectProtocol?
@@ -412,6 +414,50 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     }
 
     /// Re-reads the student folders location. Hidden folders and packages are skipped.
+    // MARK: Desktop tidying
+
+    /// Where tidied captures go: Pictures › Screenshots, also where new screenshots are saved.
+    static var screenshotsFolder: URL { URL.picturesDirectory.appending(path: "Screenshots", directoryHint: .isDirectory) }
+
+    private func desktopCaptures() -> [(name: String, created: Date)] {
+        let keys: Set<URLResourceKey> = [.creationDateKey, .isRegularFileKey]
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: URL.desktopDirectory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) else { return [] }
+        return items.compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
+                  DesktopTidy.isCapture(url.lastPathComponent) else { return nil }
+            return (url.lastPathComponent, values.creationDate ?? .distantPast)
+        }
+    }
+
+    /// How many screenshots and recordings "Tidy desktop" would move now.
+    func desktopCaptureCount() -> Int {
+        DesktopTidy.plan(desktopCaptures()).count
+    }
+
+    /// Moves desktop screenshots and recordings into Pictures › Screenshots › <month>. Nothing is deleted,
+    /// and a name already used in the month folder gets a number added.
+    @discardableResult
+    func tidyDesktop() -> Int {
+        lastError = nil
+        let fileManager = FileManager.default
+        var moved = 0
+        for move in DesktopTidy.plan(desktopCaptures()) {
+            let folder = Self.screenshotsFolder.appending(path: move.folder, directoryHint: .isDirectory)
+            do {
+                try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+                let taken = Set((try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? [])
+                let target = folder.appending(path: DesktopTidy.uniqueName(move.name, taken: taken))
+                try fileManager.moveItem(at: URL.desktopDirectory.appending(path: move.name), to: target)
+                moved += 1
+            } catch {
+                lastError = "Some screenshots could not be moved: " + error.localizedDescription
+            }
+        }
+        notice = moved == 0 ? "No screenshots to tidy." : "Filed \(moved) screenshot\(moved == 1 ? "" : "s") in Pictures › Screenshots."
+        return moved
+    }
+
     // MARK: Search learning
 
     /// Which results were opened for each launcher search, kept beside the launcher settings.
@@ -782,6 +828,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         }
         statusPopover?.performClose(nil)
         refreshStudentFolders()
+        notice = nil
         if let launcherWindow, !launcherWindow.isVisible { placeLauncher(launcherWindow) }
         NSApp.activate()
         launcherWindow?.makeKeyAndOrderFront(nil)
