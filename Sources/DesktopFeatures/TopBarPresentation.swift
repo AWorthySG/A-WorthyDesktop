@@ -325,11 +325,9 @@ private struct TopBarContent: View {
         Button { QuickApps.open(app) } label: {
             Group {
                 if app.isWebsite {
-                    if let brandMark {
-                        Image(nsImage: brandMark).resizable().scaledToFit().padding(1)
-                    } else {
-                        Image(nsImage: app.icon).resizable().scaledToFit().foregroundStyle(palette.focus).padding(2)
-                    }
+                    Image(systemName: "graduationcap.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.focus)
                 } else {
                     Image(nsImage: app.icon).resizable().scaledToFit()
                 }
