@@ -75,9 +75,54 @@ final class DockModel: ObservableObject {
 
     func icon(for entry: DockLayout.Entry) -> NSImage {
         switch entry {
-        case .pinned(let app, _): icon(at: app.pin.url)
-        case .running(let app): app.url.map(icon(at:)) ?? NSImage()
+        case .pinned(let app, _):
+            let image = icon(at: app.pin.url)
+            return DockLayout.hasBuiltInCaption(bundleID: Bundle(url: app.pin.url)?.bundleIdentifier)
+                ? Self.withoutCaption(image, key: app.pin.url.path) : image
+        case .running(let app): return app.url.map(icon(at:)) ?? NSImage()
         }
+    }
+
+    func icon(for folder: DockLayout.Pin) -> NSImage {
+        let image = icon(at: folder.url)
+        return hasCustomIcon(folder) ? Self.withoutCaption(image, key: folder.url.path) : image
+    }
+
+    private static var cropped: [String: NSImage] = [:]
+
+    /// The A-Worthy icon artwork with its printed caption cut off, so the dock can print every caption the
+    /// same way. The artwork sits in the top middle of the tile and the caption bar below it.
+    private static func withoutCaption(_ image: NSImage, key: String) -> NSImage {
+        if let done = cropped[key] { return done }
+        var rect = NSRect(origin: .zero, size: NSSize(width: 512, height: 512))
+        guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return image }
+        let side = CGFloat(cg.width)
+        let crop = CGRect(x: side * 0.215, y: side * 0.016, width: side * 0.57, height: side * 0.57)
+        guard let part = cg.cropping(to: crop) else { return image }
+        let result = NSImage(cgImage: part, size: NSSize(width: crop.width, height: crop.height))
+        cropped[key] = result
+        return result
+    }
+
+    /// Whether a folder shows custom artwork rather than a standard macOS folder icon. Only the icons are
+    /// compared, never the folder's contents, so protected folders such as Downloads raise no prompt.
+    private func hasCustomIcon(_ folder: DockLayout.Pin) -> Bool {
+        let standard = [NSWorkspace.shared.icon(for: UTType.folder),
+                        NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app/Contents/Resources")]
+        let mine = Self.thumbnail(icon(at: folder.url))
+        return mine != nil && !standard.contains { Self.thumbnail($0) == mine }
+    }
+
+    private static func thumbnail(_ image: NSImage) -> Data? {
+        let size = NSSize(width: 16, height: 16)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.bitmapData.map { Data(bytes: $0, count: rep.bytesPerRow * 16) }
     }
 
     func icon(at url: URL) -> NSImage {
@@ -91,6 +136,14 @@ final class DockModel: ObservableObject {
         switch entry {
         case .pinned(let app, _): DockLayout.label(for: app.pin.name)
         case .running(let app): app.name
+        }
+    }
+
+    /// The caption the dock prints under every icon, in Nunito.
+    func caption(for entry: DockLayout.Entry) -> String {
+        switch entry {
+        case .pinned(let app, _): DockLayout.label(for: app.pin.name)
+        case .running(let app): DockLayout.label(for: app.name)
         }
     }
 
@@ -270,8 +323,8 @@ struct DockBar: View {
     }
 
     private func tile(_ entry: DockLayout.Entry) -> some View {
-        DockTile(image: model.icon(for: entry), name: model.name(for: entry), running: model.isRunning(entry),
-                 palette: palette, iconSize: iconSize, open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
+        DockTile(image: model.icon(for: entry), name: model.name(for: entry), caption: model.caption(for: entry),
+                 running: model.isRunning(entry), palette: palette, iconSize: iconSize, open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
             Button("Open") { model.open(entry) }
             if !model.isBin(entry) {
                 Button("Show in Finder") { model.showInFinder(entry) }
@@ -292,7 +345,8 @@ struct DockBar: View {
     }
 
     private func folderTile(_ folder: DockLayout.Pin) -> some View {
-        DockTile(image: model.icon(at: folder.url), name: folder.name, running: false, palette: palette, iconSize: iconSize,
+        DockTile(image: model.icon(for: folder), name: folder.name, caption: folder.name,
+                 running: false, palette: palette, iconSize: iconSize,
                  open: { model.open(folder) }, drop: nil) {
             Button("Open \(folder.name)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
@@ -307,6 +361,8 @@ struct DockBar: View {
 private struct DockTile<Menu: View>: View {
     let image: NSImage
     let name: String
+    /// Printed in Nunito on a navy bar along the bottom of the tile.
+    let caption: String
     let running: Bool
     let palette: DesktopFeaturesPalette
     let iconSize: CGFloat
@@ -322,10 +378,10 @@ private struct DockTile<Menu: View>: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    // App icons keep about a tenth of their size as empty border; zoom past it so the
-                    // artwork and its caption fill the tile.
-                    .scaleEffect(1.16)
-                    .frame(width: iconSize, height: iconSize)
+                    // The artwork fills the top of the tile and the Nunito caption bar sits below it.
+                    .frame(width: iconSize * 0.78, height: iconSize * 0.78)
+                    .frame(width: iconSize, height: iconSize, alignment: .top)
+                    .overlay(alignment: .bottom) { captionBar(caption) }
                     .scaleEffect(state.hovering || state.targeted ? 1.1 : 1, anchor: .bottom)
                     .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
                 Circle()
@@ -355,6 +411,23 @@ private struct DockTile<Menu: View>: View {
         }
         .help(name)
         .accessibilityLabel(running ? "\(name), running" : name)
+    }
+}
+
+extension DockTile {
+    /// The navy caption bar with white heavy lettering, sized like the ones drawn into the A-Worthy icons.
+    func captionBar(_ text: String) -> some View {
+        Text(text)
+            .font(TopBarTypography.font(iconSize * 0.24, weight: 950))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .padding(.horizontal, iconSize * 0.06)
+            .frame(width: iconSize * 1.02, height: iconSize * 0.33)
+            .background(Color(red: 0.13, green: 0.17, blue: 0.27), in: RoundedRectangle(cornerRadius: iconSize * 0.08))
+            .overlay { RoundedRectangle(cornerRadius: iconSize * 0.08).strokeBorder(.white.opacity(0.9), lineWidth: 1.2) }
+            .offset(y: -iconSize * 0.07)
+            .accessibilityHidden(true)
     }
 }
 
