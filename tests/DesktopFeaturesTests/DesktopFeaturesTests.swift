@@ -387,3 +387,18 @@ private func makeSprite(at directory: URL) throws -> URL {
     #expect(site.isWebsite && site.url.host == "lms.example.com")
     #expect(QuickApps.resolve("Gone", .application(bundleIDs: [], chromeAppNames: ["Nope"]), chromeAppsFolder: empty) == nil)
 }
+
+@MainActor
+@Test func aworthyDockSettingIsRemembered() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "features.json")
+    let controller = DesktopFeaturesController(storageURL: file, spriteURL: try makeSprite(at: directory), demoMode: true)
+    #expect(!controller.dockVisible)
+    controller.setDockVisible(true)
+    #expect(controller.dockVisible)
+    let reopened = DesktopFeaturesController(storageURL: file, spriteURL: try makeSprite(at: directory), demoMode: true)
+    #expect(reopened.dockVisible)
+    reopened.setDockVisible(false)
+    #expect(!reopened.dockVisible)
+}

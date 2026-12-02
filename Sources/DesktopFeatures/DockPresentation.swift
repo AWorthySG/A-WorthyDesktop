@@ -1,0 +1,380 @@
+import AppKit
+import Combine
+import DesktopCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The apps, folders and running apps shown in the A-Worthy dock, kept current from the macOS Dock's
+/// pinned items and NSWorkspace launch and quit notifications.
+@MainActor
+final class DockModel: ObservableObject {
+    @Published private(set) var pinned: [DockLayout.Entry] = []
+    @Published private(set) var extras: [DockLayout.Entry] = []
+    @Published private(set) var folders: [DockLayout.Pin] = []
+    @Published private(set) var frontmost: String?
+
+    private var pinnedApps: [DockLayout.PinnedApp] = []
+    private var observers: [NSObjectProtocol] = []
+    private var timer: Timer?
+    private var icons: [String: NSImage] = [:]
+    private let ownBundleID = Bundle.main.bundleIdentifier ?? "sg.aworthy.desktop"
+
+    func start() {
+        guard observers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+                     NSWorkspace.didActivateApplicationNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshRunning() }
+            })
+        }
+        // Pinned items change rarely; pick up edits made in the macOS Dock now and then.
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshPins() }
+        }
+        refreshPins()
+    }
+
+    func stop() {
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        observers = []
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func refreshPins() {
+        let dock = UserDefaults(suiteName: "com.apple.dock")
+        let apps = DockLayout.pins(fromDockTiles: dock?.array(forKey: "persistent-apps") as? [[String: Any]] ?? [],
+                                   kind: .application)
+        pinnedApps = apps.map { pin in
+            let info = Bundle(url: pin.url)?.infoDictionary ?? [:]
+            let target = info["AWorthyTargetBundleIdentifier"] as? String ?? Bundle(url: pin.url)?.bundleIdentifier
+            return DockLayout.PinnedApp(pin: pin, targetBundleID: target, action: info["AWorthyShortcutAction"] as? String)
+        }
+        folders = DockLayout.pins(fromDockTiles: dock?.array(forKey: "persistent-others") as? [[String: Any]] ?? [],
+                                  kind: .folder)
+        refreshRunning()
+    }
+
+    func refreshRunning() {
+        let running = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app in
+                app.bundleIdentifier.map { DockLayout.Running(bundleID: $0, name: app.localizedName ?? $0, url: app.bundleURL) }
+            }
+        let layout = DockLayout.entries(pinned: pinnedApps, running: running, hidden: [ownBundleID])
+        if layout.pinned != pinned { pinned = layout.pinned }
+        if layout.extras != extras { extras = layout.extras }
+        frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    }
+
+    // MARK: Icons and names
+
+    func icon(for entry: DockLayout.Entry) -> NSImage {
+        switch entry {
+        case .pinned(let app, _): icon(at: app.pin.url)
+        case .running(let app): app.url.map(icon(at:)) ?? NSImage()
+        }
+    }
+
+    func icon(at url: URL) -> NSImage {
+        if let cached = icons[url.path] { return cached }
+        let image = NSWorkspace.shared.icon(forFile: url.path)
+        icons[url.path] = image
+        return image
+    }
+
+    func name(for entry: DockLayout.Entry) -> String {
+        switch entry {
+        case .pinned(let app, _): DockLayout.label(for: app.pin.name)
+        case .running(let app): app.name
+        }
+    }
+
+    func isRunning(_ entry: DockLayout.Entry) -> Bool {
+        switch entry {
+        case .pinned(_, let running): running
+        case .running: true
+        }
+    }
+
+    // MARK: Actions
+
+    private func runningApp(for entry: DockLayout.Entry) -> NSRunningApplication? {
+        let id: String? = switch entry {
+        case .pinned(let app, _): app.action == nil ? app.targetBundleID : nil
+        case .running(let app): app.bundleID
+        }
+        return id.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+    }
+
+    /// The app a pinned shortcut stands for, used to open dropped files and to show in Finder.
+    private func applicationURL(for entry: DockLayout.Entry) -> URL? {
+        switch entry {
+        case .pinned(let app, _):
+            app.targetBundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) } ?? app.pin.url
+        case .running(let app): app.url
+        }
+    }
+
+    /// Brings a running app forward, otherwise opens it, as clicking the macOS Dock does.
+    func open(_ entry: DockLayout.Entry) {
+        if let app = runningApp(for: entry) {
+            app.unhide()
+            app.activate()
+            // An app with no open windows gets a new one, as the Dock would.
+            if let url = app.bundleURL { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+            return
+        }
+        switch entry {
+        case .pinned(let app, _): NSWorkspace.shared.openApplication(at: app.pin.url, configuration: .init())
+        case .running(let app): app.url.map { NSWorkspace.shared.openApplication(at: $0, configuration: .init()) }
+        }
+    }
+
+    func open(_ folder: DockLayout.Pin) {
+        NSWorkspace.shared.open(folder.url)
+    }
+
+    func showInFinder(_ entry: DockLayout.Entry) {
+        guard let url = applicationURL(for: entry) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func hide(_ entry: DockLayout.Entry) { runningApp(for: entry)?.hide() }
+    func quit(_ entry: DockLayout.Entry) { runningApp(for: entry)?.terminate() }
+
+    func isBin(_ entry: DockLayout.Entry) -> Bool {
+        if case .pinned(let app, _) = entry { return app.action == "open-trash" }
+        return false
+    }
+
+    /// Files dropped on an app open in it; files dropped on the Bin go to the Trash.
+    func drop(_ urls: [URL], on entry: DockLayout.Entry) {
+        if isBin(entry) {
+            for url in urls { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+        } else if let app = applicationURL(for: entry) {
+            NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+}
+
+/// The dock along the bottom of the screen, in the same sticker style as the top bar.
+@MainActor
+struct DockBar: View {
+    @ObservedObject var model: DockModel
+    let palette: DesktopFeaturesPalette
+    static let iconSize: CGFloat = 54
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            ForEach(model.pinned) { entry in tile(entry) }
+            if !model.extras.isEmpty {
+                separator
+                ForEach(model.extras) { entry in tile(entry) }
+            }
+            if !model.folders.isEmpty {
+                separator
+                ForEach(model.folders, id: \.url) { folder in folderTile(folder) }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .background {
+            let casing = RoundedRectangle(cornerRadius: 22, style: .continuous)
+            casing.fill(palette.shadow).offset(x: 2, y: 3)
+            casing.fill(Color(nsColor: palette.surface))
+            casing.strokeBorder(palette.outline, lineWidth: 2)
+        }
+        .padding(.leading, 2)
+        .padding(.bottom, 4)
+        .padding(.trailing, 4)
+        .padding(.top, 14)   // room for icons to grow on hover
+        .fixedSize()
+        .colorScheme(palette.dark ? .dark : .light)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("A-Worthy dock")
+    }
+
+    private var separator: some View {
+        Rectangle().fill(palette.outline.opacity(0.45))
+            .frame(width: 1.5, height: Self.iconSize - 6)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 9)
+            .accessibilityHidden(true)
+    }
+
+    private func tile(_ entry: DockLayout.Entry) -> some View {
+        DockTile(image: model.icon(for: entry), name: model.name(for: entry), running: model.isRunning(entry),
+                 palette: palette, open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
+            Button("Open") { model.open(entry) }
+            if !model.isBin(entry) {
+                Button("Show in Finder") { model.showInFinder(entry) }
+            }
+            if model.isRunning(entry) && !model.isBin(entry) {
+                Divider()
+                Button("Hide") { model.hide(entry) }
+                Button("Quit") { model.quit(entry) }
+            }
+        }
+    }
+
+    private func folderTile(_ folder: DockLayout.Pin) -> some View {
+        DockTile(image: model.icon(at: folder.url), name: folder.name, running: false, palette: palette,
+                 open: { model.open(folder) }, drop: nil) {
+            Button("Open \(folder.name)") { model.open(folder) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+        }
+    }
+}
+
+@MainActor
+private struct DockTile<Menu: View>: View {
+    let image: NSImage
+    let name: String
+    let running: Bool
+    let palette: DesktopFeaturesPalette
+    let open: () -> Void
+    let drop: (([URL]) -> Void)?
+    @ViewBuilder let menu: () -> Menu
+    @StateObject private var state = DockTileState()
+
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: 3) {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: DockBar.iconSize, height: DockBar.iconSize)
+                    .scaleEffect(state.hovering || state.targeted ? 1.22 : 1, anchor: .bottom)
+                    .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
+                Circle()
+                    .fill(running ? palette.focus : .clear)
+                    .frame(width: 5, height: 5)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { state.hovering = $0 }
+        .contextMenu(menuItems: menu)
+        .onDrop(of: [.fileURL], isTargeted: drop == nil ? nil : $state.targeted) { providers in
+            guard let drop else { return false }
+            Task { @MainActor in
+                var urls: [URL] = []
+                for provider in providers {
+                    if let url = try? await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) as? URL {
+                        urls.append(url)
+                    } else if let data = try? await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) as? Data,
+                              let url = URL(dataRepresentation: data, relativeTo: nil) {
+                        urls.append(url)
+                    }
+                }
+                if !urls.isEmpty { drop(urls) }
+            }
+            return true
+        }
+        .help(name)
+        .accessibilityLabel(running ? "\(name), running" : name)
+    }
+}
+
+/// A plain @State needs the SwiftUI macro plugin, which only full Xcode ships.
+@MainActor
+private final class DockTileState: ObservableObject {
+    @Published var hovering = false
+    @Published var targeted = false
+}
+
+/// The A-Worthy dock's window: borderless, at the Dock's level along the bottom edge, on every Space.
+@MainActor
+final class DockPresentation: NSObject {
+    private var panel: NSPanel?
+    private var host: NSHostingView<DockBar>?
+    private let model = DockModel()
+    private var changes: Any?
+
+    func show(palette: DesktopFeaturesPalette) {
+        if let host {
+            host.rootView = DockBar(model: model, palette: palette)
+            reposition()
+            return
+        }
+        let host = NSHostingView(rootView: DockBar(model: model, palette: palette))
+        let panel = DockPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.contentView = host
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.isExcludedFromWindowsMenu = true
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)))
+        self.host = host
+        self.panel = panel
+        NotificationCenter.default.addObserver(self, selector: #selector(reposition),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // Resize when apps start or quit.
+        changes = model.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.reposition() }
+        }
+        model.start()
+        reposition()
+        panel.orderFrontRegardless()
+    }
+
+    func hide() {
+        guard let panel else { return }
+        NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        model.stop()
+        changes = nil
+        panel.close()
+        self.panel = nil
+        host = nil
+    }
+
+    @objc private func reposition() {
+        guard let panel, let host, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let size = host.fittingSize
+        let width = min(size.width, screen.frame.width - 16)
+        panel.setFrame(NSRect(x: screen.frame.midX - width / 2, y: screen.frame.minY + 2, width: width, height: size.height),
+                       display: true)
+    }
+}
+
+/// Lets the dock's context menus and drops work without making A-Worthy Desktop the active app.
+private final class DockPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+/// Moves the macOS Dock aside while the A-Worthy dock is on: to the left edge, hidden until the pointer
+/// reaches it, so minimised windows stay reachable. The earlier placement is restored afterwards.
+enum SystemDock {
+    struct Placement: Codable, Equatable {
+        var orientation: String?
+        var autohide: Bool?
+    }
+
+    private static var domain: CFString { "com.apple.dock" as CFString }
+
+    static var current: Placement {
+        Placement(orientation: CFPreferencesCopyAppValue("orientation" as CFString, domain) as? String,
+                  autohide: CFPreferencesCopyAppValue("autohide" as CFString, domain) as? Bool)
+    }
+
+    static func apply(_ placement: Placement) {
+        CFPreferencesSetAppValue("orientation" as CFString, placement.orientation as CFString?, domain)
+        CFPreferencesSetAppValue("autohide" as CFString, placement.autohide.map { $0 as CFBoolean }, domain)
+        CFPreferencesAppSynchronize(domain)
+        let restart = Process()
+        restart.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+        restart.arguments = ["Dock"]
+        try? restart.run()
+    }
+
+    static let aside = Placement(orientation: "left", autohide: true)
+}

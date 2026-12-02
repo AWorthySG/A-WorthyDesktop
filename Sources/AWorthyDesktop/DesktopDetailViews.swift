@@ -127,6 +127,12 @@ struct CompanionPage: View {
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
                     Divider().padding(.vertical, 3)
+                    Toggle("Use the A-Worthy dock", isOn: Binding(get: { controller.dockVisible },
+                                                                  set: controller.setDockVisible))
+                    Text("Shows your Dock apps along the bottom in the A-Worthy style, with one icon per app. The macOS Dock moves to the left edge and appears when you point there, for minimised windows. Turn this off to put it back.")
+                        .font(DesktopTypography.font(13))
+                        .foregroundStyle(design.color("text-sec"))
+                    Divider().padding(.vertical, 3)
                     Toggle("Show A-Worthy logo on the desktop", isOn: Binding(get: { controller.watermarkVisible },
                                                                               set: controller.setWatermarkVisible))
                         .disabled(!controller.watermarkAvailable && !controller.watermarkVisible)
