@@ -198,6 +198,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     @Published public private(set) var lastError: String?
     /// Counts each time the launcher is opened, so its view can start a fresh search.
     @Published public private(set) var launcherOpenCount = 0
+    private var launcherResignObserver: NSObjectProtocol?
     public var onOpenManager: (() -> Void)?
     /// Called when a work mode asks for a different A-Worthy appearance.
     public var onModeAppearance: ((ModeAppearance) -> Void)?
@@ -719,28 +720,66 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     public func showLauncher() {
         guard !demoMode else { return }
         if launcherWindow == nil {
-            let window = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
-                styleMask: [.titled, .closable, .resizable],
+            let window = LauncherPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 720, height: 222),
+                styleMask: [.borderless, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
             window.title = "A-Worthy Launcher"
-            window.contentMinSize = NSSize(width: 370, height: 385)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = true
             window.hidesOnDeactivate = false
             window.isReleasedWhenClosed = false
+            window.isMovableByWindowBackground = true
             // Open on whichever desktop Space is active, including over full-screen apps.
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.level = .floating
-            window.contentViewController = NSHostingController(rootView: DesktopLauncherView(controller: self))
-            window.center()
+            let hosting = NSHostingController(rootView: DesktopLauncherView(controller: self))
+            hosting.sizingOptions = []
+            window.contentViewController = hosting
+            launcherResignObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.hideLauncherAfterLosingFocus() }
+            }
             launcherWindow = window
         }
         statusPopover?.performClose(nil)
         refreshStudentFolders()
+        if let launcherWindow, !launcherWindow.isVisible { placeLauncher(launcherWindow) }
         NSApp.activate()
         launcherWindow?.makeKeyAndOrderFront(nil)
         launcherOpenCount += 1
+    }
+
+    /// Centres the launcher near the top of the screen with the pointer, where Spotlight opens.
+    private func placeLauncher(_ window: NSWindow) {
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return window.center() }
+        // The hosting view may not have sized the window yet, so place it at the launcher's own width.
+        let size = NSSize(width: LauncherMetrics.width, height: max(window.frame.height, 160))
+        window.setFrame(LauncherPlacement.frame(in: visible, size: size), display: false)
+    }
+
+    /// Resizes the launcher to fit its content, keeping its top edge still so results grow downward.
+    func fitLauncher(height: CGFloat) {
+        guard let launcherWindow, abs(launcherWindow.frame.height - height) > 0.5 else { return }
+        var frame = launcherWindow.frame
+        frame.origin.y = frame.maxY - height
+        frame.size.height = height
+        launcherWindow.setFrame(frame, display: true)
+        launcherWindow.invalidateShadow()
+    }
+
+    /// Hides the launcher when the user clicks elsewhere, as Spotlight does, but not while its own sheet is open.
+    private func hideLauncherAfterLosingFocus() {
+        DispatchQueue.main.async { [weak self] in
+            guard let window = self?.launcherWindow, window.isVisible, !window.isKeyWindow,
+                  window.attachedSheet == nil, NSApp.keyWindow?.sheetParent !== window else { return }
+            window.orderOut(nil)
+        }
     }
 
     /// Opens the launcher, or hides it when it is already the front window.
@@ -1042,4 +1081,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         statusPopover = popover
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
+}
+
+/// A borderless panel that can still take keyboard focus, for the launcher's search field.
+final class LauncherPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }

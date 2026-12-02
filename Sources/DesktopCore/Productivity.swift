@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // Platform-neutral rules for the launcher shortcut, launcher shortcuts, work modes and the agenda.
@@ -235,6 +236,17 @@ public struct AgendaSnapshot: Codable, Equatable, Sendable {
         if minutes < 60 { return "in \(minutes) min" }
         let hours = minutes / 60, rest = minutes % 60
         return rest == 0 ? "in \(hours) h" : "in \(hours) h \(rest) min"
+    }
+}
+
+/// Where the launcher opens: centred across the screen, a little below the top, as Spotlight does.
+public enum LauncherPlacement {
+    public static func frame(in visible: CGRect, size: CGSize) -> CGRect {
+        let width = min(size.width, visible.width - 32)
+        let x = visible.midX - width / 2
+        let top = visible.maxY - max(48, visible.height * 0.16)
+        let y = max(visible.minY, top - size.height)
+        return CGRect(x: x.rounded(), y: y.rounded(), width: width, height: size.height)
     }
 }
 
