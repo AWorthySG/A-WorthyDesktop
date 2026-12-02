@@ -24,8 +24,14 @@ final class DockModel: ObservableObject {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
                      NSWorkspace.didActivateApplicationNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshRunning() }
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let dockRestarted = name == NSWorkspace.didLaunchApplicationNotification
+                    && app?.bundleIdentifier == "com.apple.dock"
+                MainActor.assumeIsolated {
+                    // The macOS Dock restarts after its pinned items change; read them again then.
+                    if dockRestarted { self?.refreshPins() } else { self?.refreshRunning() }
+                }
             })
         }
         // Pinned items change rarely; pick up edits made in the macOS Dock now and then.
