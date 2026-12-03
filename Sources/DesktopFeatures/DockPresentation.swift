@@ -21,6 +21,10 @@ final class DockModel: ObservableObject {
     /// When the current lesson started, while teaching.
     @Published private(set) var lessonStart: Date?
     /// The set lesson length in minutes; with none the timer counts up.
+    /// The student folder of the lesson being taught, pinned to the dock while teaching.
+    @Published private(set) var lessonStudentFolder: URL?
+    /// Finds the student folder for the lesson under way, from the calendar.
+    var lessonFolderProvider: (() -> URL?)?
     @Published private(set) var lessonMinutes: Int? = {
         let saved = UserDefaults.standard.integer(forKey: "DockLessonMinutes")
         return saved > 0 ? saved : nil
@@ -31,6 +35,7 @@ final class DockModel: ObservableObject {
     private var timer: Timer?
     private var badgeTimer: Timer?
     private var recentTimer: Timer?
+    private var chimeTimer: Timer?
     private lazy var recentIndex = RecentDocumentsIndex { [weak self] in self?.recent = $0 }
     /// The apps teaching mode hid, shown again when it ends.
     private var hiddenForTeaching: [String] = []
@@ -79,6 +84,8 @@ final class DockModel: ObservableObject {
         recentTimer = nil
         recentIndex.stop()
         if teaching { toggleTeaching() }
+        chimeTimer?.invalidate()
+        chimeTimer = nil
     }
 
     private func refreshBadges() {
@@ -233,7 +240,10 @@ final class DockModel: ObservableObject {
                 NSRunningApplication.runningApplications(withBundleIdentifier: id).forEach { $0.unhide() }
             }
             hiddenForTeaching = []
+            if let start = lessonStart { logLesson(start: start, end: Date()) }
             lessonStart = nil
+            lessonStudentFolder = nil
+            scheduleChime()
         } else {
             let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
             hiddenForTeaching = TeachingMode.appsToHide(
@@ -241,6 +251,9 @@ final class DockModel: ObservableObject {
             for app in apps where app.bundleIdentifier.map(hiddenForTeaching.contains) == true { app.hide() }
             teaching = true
             lessonStart = Date()
+            lessonStudentFolder = lessonFolderProvider?()
+            openLessonApps()
+            scheduleChime()
             if let folder = teachingFolder, FileManager.default.fileExists(atPath: folder.path) {
                 NSWorkspace.shared.open(folder)
             }
@@ -256,11 +269,71 @@ final class DockModel: ObservableObject {
     func setLessonLength(_ minutes: Int?) {
         lessonMinutes = minutes
         UserDefaults.standard.set(minutes ?? 0, forKey: "DockLessonMinutes")
+        scheduleChime()
     }
 
     func restartLessonTimer() {
         if teaching { lessonStart = Date() }
+        scheduleChime()
     }
+
+    /// A soft chime when the set lesson length is reached.
+    private func scheduleChime() {
+        chimeTimer?.invalidate()
+        chimeTimer = nil
+        guard teaching, let start = lessonStart,
+              let delay = LessonTimer.chimeDelay(elapsed: Date().timeIntervalSince(start),
+                                                 length: lessonMinutes.map { TimeInterval($0 * 60) }) else { return }
+        chimeTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
+            MainActor.assumeIsolated { NSSound(named: "Glass")?.play() }
+        }
+    }
+
+    /// Opens the LMS and the whiteboard if they are not running yet.
+    private func openLessonApps() {
+        for id in TeachingMode.lessonApps.sorted()
+        where NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { continue }
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        }
+    }
+
+    // MARK: Lesson log
+
+    static var lessonLogURL: URL {
+        URL.applicationSupportDirectory.appending(path: "A-Worthy Desktop/Lesson Log.csv")
+    }
+
+    /// Adds the lesson to the log; slips shorter than a minute are left out.
+    private func logLesson(start: Date, end: Date) {
+        guard end.timeIntervalSince(start) >= 60 else { return }
+        let url = Self.lessonLogURL, manager = FileManager.default
+        let row = LessonLog.row(start: start, end: end, student: lessonStudentFolder?.lastPathComponent,
+                                folder: teachingFolder?.lastPathComponent) + "\n"
+        do {
+            if !manager.fileExists(atPath: url.path) {
+                try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data((LessonLog.header + "\n").utf8).write(to: url, options: .atomic)
+            }
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(row.utf8))
+        } catch {
+            NSSound.beep()
+        }
+    }
+
+    func openLessonLog() {
+        let url = Self.lessonLogURL
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.open(url)
+        } else {
+            NSWorkspace.shared.open(url.deletingLastPathComponent())
+        }
+    }
+
+    var hasLessonLog: Bool { FileManager.default.fileExists(atPath: Self.lessonLogURL.path) }
 
     /// Lets the user pick the folder teaching mode opens.
     func chooseTeachingFolder() {
@@ -321,6 +394,8 @@ final class DockModel: ObservableObject {
     }
 
     func showScreenshots() { ScreenshotStack.show() }
+    func showStack(at folder: URL) { FolderStackMenu.show(folder) }
+    func drop(_ urls: [URL], intoFolderAt folder: URL) { FolderDropper.drop(urls, into: folder) }
     func openScreenshotsFolder() { NSWorkspace.shared.open(ScreenshotStack.folder) }
     func takeScreenshot() { ScreenshotStack.takeScreenshot() }
 
@@ -416,7 +491,8 @@ struct DockBar: View {
 
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
-        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count + 2)
+        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count + 2
+                            + (model.lessonStudentFolder == nil ? 0 : 1))
         let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + 2) * 14
         let fit = (screenWidth - 36 - separators) / max(count, 1) - 2
         return min(96, max(44, fit.rounded(.down)))
@@ -432,6 +508,7 @@ struct DockBar: View {
             separator
             ForEach(model.folders, id: \.url) { folder in folderTile(folder) }
             screenshotsTile
+            if let student = model.lessonStudentFolder { studentTile(student) }
             separator
             teachingTile
         }
@@ -530,6 +607,7 @@ struct DockBar: View {
                                          set: { if $0 { model.setLessonLength(minutes) } }))
                 }
             }
+            if model.hasLessonLog { Button("Open Lesson Log") { model.openLessonLog() } }
             Divider()
             Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
             if let folder = model.teachingFolder {
@@ -543,6 +621,16 @@ struct DockBar: View {
         if minutes < 60 { return "\(minutes) minutes" }
         let hours = minutes / 60, half = minutes % 60 == 30
         return "\(hours)" + (half ? "½" : "") + (hours == 1 && !half ? " hour" : " hours")
+    }
+
+    /// The student folder of the lesson being taught, pinned while teaching.
+    private func studentTile(_ folder: URL) -> some View {
+        DockTile(image: model.icon(at: folder), name: "Student folder: " + folder.lastPathComponent,
+                 caption: folder.lastPathComponent, running: true, palette: palette, iconSize: iconSize,
+                 open: { model.showStack(at: folder) }, drop: { model.drop($0, intoFolderAt: folder) }) {
+            Button("Open \(folder.lastPathComponent)") { model.open(file: folder) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+        }
     }
 
     private var screenshotsTile: some View {
@@ -688,6 +776,11 @@ final class DockPresentation: NSObject {
     private var panel: NSPanel?
     private var host: NSHostingView<DockBar>?
     private let model = DockModel()
+    /// The student folder for the lesson under way, from the calendar.
+    var lessonFolder: (() -> URL?)? {
+        get { model.lessonFolderProvider }
+        set { model.lessonFolderProvider = newValue }
+    }
     private var changes: Any?
     private var palette: DesktopFeaturesPalette?
 

@@ -133,6 +133,12 @@ public enum LessonTimer {
         return ("+" + clock(Int(-left)), .over)
     }
 
+    /// Seconds until the end-of-lesson chime, or nil with no length set or once the lesson is over.
+    public static func chimeDelay(elapsed: TimeInterval, length: TimeInterval?) -> TimeInterval? {
+        guard let length, length > 0, elapsed < length else { return nil }
+        return length - max(0, elapsed)
+    }
+
     /// "4:07" under an hour, "1h05" from an hour.
     public static func clock(_ seconds: Int) -> String {
         let seconds = max(0, seconds)
@@ -159,5 +165,28 @@ public enum ScreenCaptures {
     /// Whether a file is a capture, by the flag macOS sets on screenshots or by its name.
     public static func isCapture(name: String, flagged: Bool) -> Bool {
         !name.hasPrefix(".") && (flagged || DesktopTidy.isCapture(name))
+    }
+}
+
+/// The lesson log: one spreadsheet row per lesson taught, for records and invoicing.
+public enum LessonLog {
+    public static let header = "Date,Start,End,Minutes,Student,Folder"
+
+    /// A CSV row. Times are local; minutes are rounded to the nearest whole minute.
+    public static func row(start: Date, end: Date, student: String?, folder: String?,
+                           calendar: Calendar = .current) -> String {
+        func two(_ value: Int) -> String { String(format: "%02d", value) }
+        let s = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: start)
+        let e = calendar.dateComponents([.hour, .minute], from: end)
+        let minutes = Int((max(0, end.timeIntervalSince(start)) / 60).rounded())
+        return ["\(s.year ?? 0)-\(two(s.month ?? 0))-\(two(s.day ?? 0))",
+                "\(two(s.hour ?? 0)):\(two(s.minute ?? 0))", "\(two(e.hour ?? 0)):\(two(e.minute ?? 0))",
+                String(minutes), field(student ?? ""), field(folder ?? "")].joined(separator: ",")
+    }
+
+    /// Quotes a field holding a comma, quote or line break, doubling quotes inside it.
+    public static func field(_ text: String) -> String {
+        guard text.contains(where: { ",\"\n\r".contains($0) }) else { return text }
+        return "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }
