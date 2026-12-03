@@ -886,6 +886,8 @@ final class DockPresentation: NSObject {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        // Take the mouse over clear areas too, so the macOS Dock behind never shows its own labels.
+        panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.isExcludedFromWindowsMenu = true
