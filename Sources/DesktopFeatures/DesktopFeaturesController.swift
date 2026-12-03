@@ -1132,6 +1132,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         guard !demoMode else { return }
         if dockVisible {
             dock.lessonFolder = { [weak self] in self?.lessonFolder }
+            dock.lessons = { [weak self] in self?.agendaSnapshot.events ?? [] }
             SystemDock.takeOver()
             dock.show(palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
         } else {

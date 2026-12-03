@@ -25,6 +25,18 @@ final class DockModel: ObservableObject {
     @Published private(set) var lessonStudentFolder: URL?
     /// Finds the student folder for the lesson under way, from the calendar.
     var lessonFolderProvider: (() -> URL?)?
+    /// Today's calendar events.
+    var lessonsProvider: (() -> [AgendaEvent])?
+    /// A calendar lesson starting now, offered on the Teach tile.
+    @Published private(set) var offeredLesson: AgendaEvent?
+    /// The battery percentage when it is low with a lesson near.
+    @Published private(set) var lowBattery: Int?
+    /// This month's minutes per student, from the lesson log.
+    @Published private(set) var monthHours: [(student: String, minutes: Int)] = []
+    private var dismissedOffers: Set<String> = []
+    private var cueTimer: Timer?
+    private let shortcut = GlobalHotkey(identifier: 2)
+    @Published private(set) var shortcutWorks = false
     @Published private(set) var lessonMinutes: Int? = {
         let saved = UserDefaults.standard.integer(forKey: "DockLessonMinutes")
         return saved > 0 ? saved : nil
@@ -68,9 +80,38 @@ final class DockModel: ObservableObject {
         recentTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.recentIndex.refresh() }
         }
+        cueTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshLessonCues() }
+        }
+        shortcutWorks = (try? shortcut.register(keyCode: TeachingShortcut.keyCode, modifiers: TeachingShortcut.modifiers,
+                                                label: TeachingShortcut.label) { [weak self] in self?.toggleTeaching() }) != nil
         refreshPins()
         refreshBadges()
         recentIndex.refresh()
+        refreshLessonCues()
+        refreshMonthHours()
+    }
+
+    /// The lesson offer and the low battery warning, from the calendar and the battery.
+    func refreshLessonCues() {
+        let events = lessonsProvider?() ?? [], now = Date()
+        let offer = teaching ? nil : TeachingPrompt.offer(events: events, now: now, dismissed: dismissedOffers)
+        if offer != offeredLesson { offeredLesson = offer }
+        let battery = PowerSource.battery()
+        let low = BatteryNudge.warns(percent: battery.percent, charging: battery.charging, events: events, now: now)
+            ? battery.percent : nil
+        if low != lowBattery { lowBattery = low }
+    }
+
+    func dismissOffer() {
+        if let offeredLesson { dismissedOffers.insert(offeredLesson.occurrenceKey) }
+        offeredLesson = nil
+    }
+
+    private func refreshMonthHours() {
+        let month = String(LessonLog.row(start: Date(), end: Date(), student: nil, folder: nil).prefix(7))
+        let csv = (try? String(contentsOf: Self.lessonLogURL, encoding: .utf8)) ?? ""
+        monthHours = LessonLog.monthlyMinutes(csv: csv, month: month)
     }
 
     func stop() {
@@ -86,6 +127,9 @@ final class DockModel: ObservableObject {
         if teaching { toggleTeaching() }
         chimeTimer?.invalidate()
         chimeTimer = nil
+        cueTimer?.invalidate()
+        cueTimer = nil
+        shortcut.unregister()
     }
 
     private func refreshBadges() {
@@ -244,7 +288,9 @@ final class DockModel: ObservableObject {
             lessonStart = nil
             lessonStudentFolder = nil
             scheduleChime()
+            refreshMonthHours()
         } else {
+            dismissOffer()
             let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
             hiddenForTeaching = TeachingMode.appsToHide(
                 running: apps.compactMap { app in app.bundleIdentifier.map { ($0, app.isHidden) } }, own: ownBundleID)
@@ -259,6 +305,7 @@ final class DockModel: ObservableObject {
             }
         }
         refreshRunning()
+        refreshLessonCues()
     }
 
     /// The lesson timer's caption and phase at a moment.
@@ -583,19 +630,34 @@ struct DockBar: View {
                 let timer = model.lessonCaption(at: context.date)
                 teachingTile(caption: timer.text, phase: timer.phase)
             }
+        } else if model.offeredLesson != nil {
+            teachingTile(caption: "Start?", phase: nil, offer: true)
         } else {
             teachingTile(caption: "Teach", phase: nil)
         }
     }
 
-    private func teachingTile(caption: String, phase: LessonTimer.Phase?) -> some View {
-        let name = model.teaching
+    private func teachingTile(caption: String, phase: LessonTimer.Phase?, offer: Bool = false) -> some View {
+        var name = model.teaching
             ? "Stop teaching, lesson timer \(caption)" + (phase == .over ? " over time" : "")
-            : "Teaching mode"
+            : offer ? "\(model.offeredLesson?.title ?? "A lesson") is starting. Start teaching mode" : "Teaching mode"
+        if let low = model.lowBattery { name += ", battery low at \(low)%, plug in before the lesson" }
         return DockTile(image: AWorthyIcon.image(.teach(live: model.teaching), dark: palette.dark),
-                        name: name, caption: caption, running: model.teaching, captionStyle: CaptionStyle(phase),
+                        name: name, caption: caption, running: model.teaching,
+                        badge: model.lowBattery.map { "\($0)%" },
+                        captionStyle: offer ? .offer : CaptionStyle(phase),
                         palette: palette, iconSize: iconSize, open: { model.toggleTeaching() }, drop: nil) {
-            Button(model.teaching ? "Stop Teaching" : "Start Teaching") { model.toggleTeaching() }
+            if offer, let lesson = model.offeredLesson {
+                Text("\(lesson.title) is starting")
+                Button("Not Now") { model.dismissOffer() }
+                Divider()
+            }
+            if let low = model.lowBattery {
+                Text("Battery at \(low)%: plug in before the lesson")
+                Divider()
+            }
+            Button((model.teaching ? "Stop Teaching" : "Start Teaching")
+                   + (model.shortcutWorks ? "  " + TeachingShortcut.label : "")) { model.toggleTeaching() }
             if model.teaching { Button("Restart Lesson Timer") { model.restartLessonTimer() } }
             Menu("Lesson Length") {
                 Toggle("No Limit (count up)", isOn: Binding(get: { model.lessonMinutes == nil },
@@ -605,6 +667,17 @@ struct DockBar: View {
                     Toggle(Self.lengthName(minutes),
                            isOn: Binding(get: { model.lessonMinutes == minutes },
                                          set: { if $0 { model.setLessonLength(minutes) } }))
+                }
+            }
+            if !model.monthHours.isEmpty {
+                Divider()
+                Section("This Month") {
+                    ForEach(model.monthHours, id: \.student) { row in
+                        Text("\(row.student): \(LessonLog.duration(row.minutes))")
+                    }
+                    if model.monthHours.count > 1 {
+                        Text("Total: \(LessonLog.duration(model.monthHours.reduce(0) { $0 + $1.minutes }))")
+                    }
                 }
             }
             if model.hasLessonLog { Button("Open Lesson Log") { model.openLessonLog() } }
@@ -761,6 +834,14 @@ struct CaptionStyle {
         default: bar = Color(red: 0.13, green: 0.17, blue: 0.27); text = .white
         }
     }
+
+    private init(bar: Color, text: Color) {
+        self.bar = bar
+        self.text = text
+    }
+
+    /// Mint, inviting a click when a lesson is starting.
+    static let offer = CaptionStyle(bar: StickerPalette.mint, text: StickerPalette.ink)
 }
 
 /// A plain @State needs the SwiftUI macro plugin, which only full Xcode ships.
@@ -780,6 +861,11 @@ final class DockPresentation: NSObject {
     var lessonFolder: (() -> URL?)? {
         get { model.lessonFolderProvider }
         set { model.lessonFolderProvider = newValue }
+    }
+    /// Today's calendar events, for the lesson offer and the battery warning.
+    var lessons: (() -> [AgendaEvent])? {
+        get { model.lessonsProvider }
+        set { model.lessonsProvider = newValue }
     }
     private var changes: Any?
     private var palette: DesktopFeaturesPalette?

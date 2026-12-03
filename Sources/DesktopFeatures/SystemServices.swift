@@ -5,59 +5,88 @@ import EventKit
 import ServiceManagement
 import UserNotifications
 
-/// Registers one system-wide key combination that opens the launcher from any app.
-/// Uses the Carbon hot key API, which needs no Accessibility permission.
+/// Registers one system-wide key combination, such as the launcher's, that works from any app.
+/// Uses the Carbon hot key API, which needs no Accessibility permission. Each instance has its own
+/// identifier and only answers its own key combination.
 @MainActor
 final class GlobalHotkey {
     enum Failure: LocalizedError {
         case unavailable(LauncherHotkey)
+        case taken(String)
 
         var errorDescription: String? {
             switch self {
             case .unavailable(let hotkey):
                 "\(hotkey.label) is already used by macOS or another app. Choose a different launcher shortcut."
+            case .taken(let label):
+                "\(label) is already used by macOS or another app."
             }
         }
     }
 
     private static let signature: OSType = 0x4157_5448 // "AWTH"
+    private let identifier: UInt32
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private(set) var registered: LauncherHotkey?
+    private var registeredKey: (code: UInt32, modifiers: UInt32)?
     private var action: (() -> Void)?
 
+    init(identifier: UInt32 = 1) {
+        self.identifier = identifier
+    }
+
     func register(_ hotkey: LauncherHotkey, action: @escaping () -> Void) throws {
-        self.action = action
-        guard registered != hotkey else { return }
-        unregister()
-        try installHandler(for: hotkey)
-        var reference: EventHotKeyRef?
-        let identifier = EventHotKeyID(signature: Self.signature, id: 1)
-        let status = RegisterEventHotKey(hotkey.keyCode, hotkey.carbonModifiers, identifier,
-                                         GetApplicationEventTarget(), 0, &reference)
-        guard status == noErr, let reference else { throw Failure.unavailable(hotkey) }
-        hotKey = reference
+        guard registered != hotkey else {
+            self.action = action
+            return
+        }
+        do {
+            try register(keyCode: hotkey.keyCode, modifiers: hotkey.carbonModifiers, label: hotkey.label, action: action)
+        } catch {
+            throw Failure.unavailable(hotkey)
+        }
         registered = hotkey
+    }
+
+    func register(keyCode: UInt32, modifiers: UInt32, label: String, action: @escaping () -> Void) throws {
+        self.action = action
+        if let key = registeredKey, key.code == keyCode, key.modifiers == modifiers { return }
+        unregister()
+        try installHandler(label: label)
+        var reference: EventHotKeyRef?
+        let id = EventHotKeyID(signature: Self.signature, id: identifier)
+        let status = RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &reference)
+        guard status == noErr, let reference else { throw Failure.taken(label) }
+        hotKey = reference
+        registeredKey = (keyCode, modifiers)
     }
 
     func unregister() {
         if let hotKey { UnregisterEventHotKey(hotKey) }
         hotKey = nil
         registered = nil
+        registeredKey = nil
     }
 
-    private func installHandler(for hotkey: LauncherHotkey) throws {
+    private func installHandler(label: String) throws {
         guard handler == nil else { return }
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
-        // The application event target delivers hot key events on the main thread.
-        let status = InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
-            guard let context else { return OSStatus(eventNotHandledErr) }
+        // The application event target delivers hot key events on the main thread. Every handler sees every
+        // hot key, so each passes on the ones that are not its own.
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let context, let event else { return OSStatus(eventNotHandledErr) }
+            var pressed = EventHotKeyID()
+            let read = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                         nil, MemoryLayout<EventHotKeyID>.size, nil, &pressed)
             let owner = Unmanaged<GlobalHotkey>.fromOpaque(context).takeUnretainedValue()
+            guard read == noErr, pressed.signature == GlobalHotkey.signature,
+                  MainActor.assumeIsolated({ pressed.id == owner.identifier }) else { return OSStatus(eventNotHandledErr) }
             MainActor.assumeIsolated { owner.action?() }
             return noErr
         }, 1, &event, context, &handler)
-        guard status == noErr else { throw Failure.unavailable(hotkey) }
+        guard status == noErr else { throw Failure.taken(label) }
     }
 }
 
