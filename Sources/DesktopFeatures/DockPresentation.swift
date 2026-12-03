@@ -12,10 +12,22 @@ final class DockModel: ObservableObject {
     @Published private(set) var extras: [DockLayout.Entry] = []
     @Published private(set) var folders: [DockLayout.Pin] = []
     @Published private(set) var frontmost: String?
+    /// Unread counts by app bundle identifier.
+    @Published private(set) var badges: [String: String] = [:]
+    /// Recently used files by app bundle identifier.
+    @Published private(set) var recent: [String: [URL]] = [:]
+    @Published private(set) var teaching = false
+    @Published private(set) var badgesAllowed = DockBadgeReader.isAllowed
 
     private var pinnedApps: [DockLayout.PinnedApp] = []
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
+    private var badgeTimer: Timer?
+    private var recentTimer: Timer?
+    private lazy var recentIndex = RecentDocumentsIndex { [weak self] in self?.recent = $0 }
+    /// The apps teaching mode hid, shown again when it ends.
+    private var hiddenForTeaching: [String] = []
+    private static let teachingFolderKey = "DockTeachingFolder"
     private var icons: [String: NSImage] = [:]
     private let ownBundleID = Bundle.main.bundleIdentifier ?? "sg.aworthy.desktop"
 
@@ -38,7 +50,15 @@ final class DockModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshPins() }
         }
+        badgeTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshBadges() }
+        }
+        recentTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recentIndex.refresh() }
+        }
         refreshPins()
+        refreshBadges()
+        recentIndex.refresh()
     }
 
     func stop() {
@@ -46,6 +66,19 @@ final class DockModel: ObservableObject {
         observers = []
         timer?.invalidate()
         timer = nil
+        badgeTimer?.invalidate()
+        badgeTimer = nil
+        recentTimer?.invalidate()
+        recentTimer = nil
+        recentIndex.stop()
+        if teaching { toggleTeaching() }
+    }
+
+    private func refreshBadges() {
+        let allowed = DockBadgeReader.isAllowed
+        if allowed != badgesAllowed { badgesAllowed = allowed }
+        let now = DockBadgeReader.badges()
+        if now != badges { badges = now }
     }
 
     func refreshPins() {
@@ -66,8 +99,13 @@ final class DockModel: ObservableObject {
                 app.bundleIdentifier.map { DockLayout.Running(bundleID: $0, name: app.localizedName ?? $0, url: app.bundleURL) }
             }
         let layout = DockLayout.entries(pinned: pinnedApps, running: running, hidden: [ownBundleID])
-        if layout.pinned != pinned { pinned = layout.pinned }
-        if layout.extras != extras { extras = layout.extras }
+        // While teaching, the dock shows only the lesson apps and the Bin.
+        let shown = { (entry: DockLayout.Entry) in
+            !self.teaching || self.isBin(entry) || TeachingMode.keepsVisible(self.bundleID(for: entry), own: self.ownBundleID)
+        }
+        let newPinned = layout.pinned.filter(shown), newExtras = layout.extras.filter(shown)
+        if newPinned != pinned { pinned = newPinned }
+        if newExtras != extras { extras = newExtras }
         frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     }
 
@@ -154,6 +192,68 @@ final class DockModel: ObservableObject {
         }
     }
 
+    /// The real app behind an entry, for badges and recent files.
+    func bundleID(for entry: DockLayout.Entry) -> String? {
+        switch entry {
+        case .pinned(let app, _): app.action == nil ? app.targetBundleID : nil
+        case .running(let app): app.bundleID
+        }
+    }
+
+    func badge(for entry: DockLayout.Entry) -> String? {
+        bundleID(for: entry).flatMap { badges[$0] }
+    }
+
+    func recentFiles(for entry: DockLayout.Entry) -> [URL] {
+        bundleID(for: entry).flatMap { recent[$0] } ?? []
+    }
+
+    func showUnreadCounts() {
+        DockBadgeReader.requestAccess()
+    }
+
+    // MARK: Teaching mode
+
+    var teachingFolder: URL? {
+        UserDefaults.standard.string(forKey: Self.teachingFolderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    /// On: hides every app except the lesson apps and opens the teaching folder. Off: shows the hidden apps again.
+    func toggleTeaching() {
+        if teaching {
+            teaching = false
+            for id in hiddenForTeaching {
+                NSRunningApplication.runningApplications(withBundleIdentifier: id).forEach { $0.unhide() }
+            }
+            hiddenForTeaching = []
+        } else {
+            let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+            hiddenForTeaching = TeachingMode.appsToHide(
+                running: apps.compactMap { app in app.bundleIdentifier.map { ($0, app.isHidden) } }, own: ownBundleID)
+            for app in apps where app.bundleIdentifier.map(hiddenForTeaching.contains) == true { app.hide() }
+            teaching = true
+            if let folder = teachingFolder, FileManager.default.fileExists(atPath: folder.path) {
+                NSWorkspace.shared.open(folder)
+            }
+        }
+        refreshRunning()
+    }
+
+    /// Lets the user pick the folder teaching mode opens.
+    func chooseTeachingFolder() {
+        NSApp.activate()
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.directoryURL = teachingFolder ?? URL.documentsDirectory
+        panel.prompt = "Use for Teaching"
+        panel.message = "Choose the folder to open when teaching mode starts."
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            UserDefaults.standard.set(url.path, forKey: Self.teachingFolderKey)
+        }
+    }
+
     // MARK: Actions
 
     private func runningApp(for entry: DockLayout.Entry) -> NSRunningApplication? {
@@ -190,6 +290,15 @@ final class DockModel: ObservableObject {
 
     func open(_ folder: DockLayout.Pin) {
         NSWorkspace.shared.open(folder.url)
+    }
+
+    /// Clicking a folder lists its newest items, as the macOS Dock's stacks do.
+    func showStack(_ folder: DockLayout.Pin) {
+        FolderStackMenu.show(folder.url)
+    }
+
+    func open(file: URL) {
+        NSWorkspace.shared.open(file)
     }
 
     func showInFinder(_ entry: DockLayout.Entry) {
@@ -275,8 +384,8 @@ struct DockBar: View {
 
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
-        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count)
-        let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + (model.folders.isEmpty ? 0 : 1)) * 14
+        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count + 1)
+        let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + (model.folders.isEmpty ? 0 : 1) + 1) * 14
         let fit = (screenWidth - 36 - separators) / max(count, 1) - 2
         return min(96, max(44, fit.rounded(.down)))
     }
@@ -292,6 +401,8 @@ struct DockBar: View {
                 separator
                 ForEach(model.folders, id: \.url) { folder in folderTile(folder) }
             }
+            separator
+            teachingTile
         }
         .padding(.horizontal, 8)
         .padding(.top, 8)
@@ -303,7 +414,10 @@ struct DockBar: View {
             casing.fill(Color(nsColor: palette.surface))
             casing.strokeBorder(palette.outline, lineWidth: 2)
         }
-        .contextMenu { Button("Add App to Dock…") { model.chooseApps() } }
+        .contextMenu {
+            Button("Add App to Dock…") { model.chooseApps() }
+            if !model.badgesAllowed { Button("Show Unread Counts…") { model.showUnreadCounts() } }
+        }
         .padding(.leading, 2)
         .padding(.bottom, 4)
         .padding(.trailing, 4)
@@ -324,7 +438,17 @@ struct DockBar: View {
 
     private func tile(_ entry: DockLayout.Entry) -> some View {
         DockTile(image: model.icon(for: entry), name: model.name(for: entry), caption: model.caption(for: entry),
-                 running: model.isRunning(entry), palette: palette, iconSize: iconSize, open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
+                 running: model.isRunning(entry), badge: model.badge(for: entry), palette: palette, iconSize: iconSize,
+                 open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
+            let recent = model.recentFiles(for: entry)
+            if !recent.isEmpty {
+                Section("Recent") {
+                    ForEach(recent, id: \.self) { url in
+                        Button(url.lastPathComponent) { model.open(file: url) }
+                    }
+                }
+                Divider()
+            }
             Button("Open") { model.open(entry) }
             if !model.isBin(entry) {
                 Button("Show in Finder") { model.showInFinder(entry) }
@@ -344,10 +468,24 @@ struct DockBar: View {
         }
     }
 
+    private var teachingTile: some View {
+        DockTile(image: TeachingIcon.image(on: model.teaching, accent: NSColor(palette.focus)),
+                 name: model.teaching ? "Stop teaching" : "Teaching mode", caption: model.teaching ? "Stop" : "Teach",
+                 running: model.teaching, palette: palette, iconSize: iconSize,
+                 open: { model.toggleTeaching() }, drop: nil) {
+            Button(model.teaching ? "Stop Teaching" : "Start Teaching") { model.toggleTeaching() }
+            Divider()
+            Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
+            if let folder = model.teachingFolder {
+                Text("Opens \(folder.lastPathComponent)")
+            }
+        }
+    }
+
     private func folderTile(_ folder: DockLayout.Pin) -> some View {
         DockTile(image: model.icon(for: folder), name: folder.name, caption: folder.name,
                  running: false, palette: palette, iconSize: iconSize,
-                 open: { model.open(folder) }, drop: nil) {
+                 open: { model.showStack(folder) }, drop: nil) {
             Button("Open \(folder.name)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
             Divider()
@@ -364,6 +502,7 @@ private struct DockTile<Menu: View>: View {
     /// Printed in Nunito on a navy bar along the bottom of the tile.
     let caption: String
     let running: Bool
+    var badge: String? = nil
     let palette: DesktopFeaturesPalette
     let iconSize: CGFloat
     let open: () -> Void
@@ -382,6 +521,7 @@ private struct DockTile<Menu: View>: View {
                     .frame(width: iconSize * 0.78, height: iconSize * 0.78)
                     .frame(width: iconSize, height: iconSize, alignment: .top)
                     .overlay(alignment: .bottom) { captionBar(caption) }
+                    .overlay(alignment: .topTrailing) { badge.map(badgeView) }
                     .scaleEffect(state.hovering || state.targeted ? 1.1 : 1, anchor: .bottom)
                     .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
                 Circle()
@@ -410,11 +550,25 @@ private struct DockTile<Menu: View>: View {
             return true
         }
         .help(name)
-        .accessibilityLabel(running ? "\(name), running" : name)
+        .accessibilityLabel([name, running ? "running" : nil, badge.map { "\($0) unread" }].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
 extension DockTile {
+    /// The red unread count in the icon's top corner.
+    func badgeView(_ text: String) -> some View {
+        Text(text)
+            .font(TopBarTypography.font(iconSize * 0.17, weight: 900))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, iconSize * 0.06)
+            .frame(minWidth: iconSize * 0.26, minHeight: iconSize * 0.26)
+            .background(Color(red: 0.89, green: 0.22, blue: 0.21), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white, lineWidth: 1.5) }
+            .offset(x: -iconSize * 0.02, y: iconSize * 0.02)
+            .accessibilityHidden(true)
+    }
+
     /// The navy caption bar with white heavy lettering, sized like the ones drawn into the A-Worthy icons.
     func captionBar(_ text: String) -> some View {
         Text(text)
