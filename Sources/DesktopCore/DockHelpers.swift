@@ -85,9 +85,8 @@ public enum FolderStack {
 
 /// Teaching mode: a clean screen for sharing, with only the lesson apps left showing.
 public enum TeachingMode {
-    /// Video calls, the LMS and the whiteboard stay visible while teaching.
+    /// The LMS and the whiteboard stay visible while teaching; everything else, video calls included, is hidden.
     public static let lessonApps: Set<String> = [
-        "us.zoom.xos", "com.microsoft.teams2", "com.microsoft.teams", "com.cisco.webexmeetingsapp", "Cisco-Systems.Spark",
         "com.google.Chrome.app.glehcgipolpjgbnbphkpddlooebplenl",   // A Worthy Learning Platform
         "com.google.Chrome.app.bjegdhmhbocbmieaadifinpcfmapepil",   // A Worthy Whiteboard
     ]

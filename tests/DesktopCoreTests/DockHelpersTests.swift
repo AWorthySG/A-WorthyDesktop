@@ -51,7 +51,8 @@ import Testing
         ("com.google.Chrome.app.glehcgipolpjgbnbphkpddlooebplenl", false),
     ]
     #expect(TeachingMode.appsToHide(running: running, own: "sg.aworthy.desktop")
-            == ["com.apple.mail", "net.whatsapp.WhatsApp"])
-    #expect(TeachingMode.keepsVisible("us.zoom.xos", own: "x"))
+            == ["com.apple.mail", "us.zoom.xos", "net.whatsapp.WhatsApp"])
+    #expect(TeachingMode.keepsVisible("com.google.Chrome.app.bjegdhmhbocbmieaadifinpcfmapepil", own: "x"))
+    #expect(!TeachingMode.keepsVisible("us.zoom.xos", own: "x"))
     #expect(!TeachingMode.keepsVisible(nil, own: "x"))
 }
