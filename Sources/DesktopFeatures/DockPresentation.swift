@@ -18,6 +18,13 @@ final class DockModel: ObservableObject {
     @Published private(set) var recent: [String: [URL]] = [:]
     @Published private(set) var teaching = false
     @Published private(set) var badgesAllowed = DockBadgeReader.isAllowed
+    /// When the current lesson started, while teaching.
+    @Published private(set) var lessonStart: Date?
+    /// The set lesson length in minutes; with none the timer counts up.
+    @Published private(set) var lessonMinutes: Int? = {
+        let saved = UserDefaults.standard.integer(forKey: "DockLessonMinutes")
+        return saved > 0 ? saved : nil
+    }()
 
     private var pinnedApps: [DockLayout.PinnedApp] = []
     private var observers: [NSObjectProtocol] = []
@@ -226,17 +233,33 @@ final class DockModel: ObservableObject {
                 NSRunningApplication.runningApplications(withBundleIdentifier: id).forEach { $0.unhide() }
             }
             hiddenForTeaching = []
+            lessonStart = nil
         } else {
             let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
             hiddenForTeaching = TeachingMode.appsToHide(
                 running: apps.compactMap { app in app.bundleIdentifier.map { ($0, app.isHidden) } }, own: ownBundleID)
             for app in apps where app.bundleIdentifier.map(hiddenForTeaching.contains) == true { app.hide() }
             teaching = true
+            lessonStart = Date()
             if let folder = teachingFolder, FileManager.default.fileExists(atPath: folder.path) {
                 NSWorkspace.shared.open(folder)
             }
         }
         refreshRunning()
+    }
+
+    /// The lesson timer's caption and phase at a moment.
+    func lessonCaption(at now: Date) -> (text: String, phase: LessonTimer.Phase) {
+        LessonTimer.caption(elapsed: now.timeIntervalSince(lessonStart ?? now), length: lessonMinutes.map { TimeInterval($0 * 60) })
+    }
+
+    func setLessonLength(_ minutes: Int?) {
+        lessonMinutes = minutes
+        UserDefaults.standard.set(minutes ?? 0, forKey: "DockLessonMinutes")
+    }
+
+    func restartLessonTimer() {
+        if teaching { lessonStart = Date() }
     }
 
     /// Lets the user pick the folder teaching mode opens.
@@ -295,6 +318,15 @@ final class DockModel: ObservableObject {
     /// Clicking a folder lists its newest items, as the macOS Dock's stacks do.
     func showStack(_ folder: DockLayout.Pin) {
         FolderStackMenu.show(folder.url)
+    }
+
+    func showScreenshots() { ScreenshotStack.show() }
+    func openScreenshotsFolder() { NSWorkspace.shared.open(ScreenshotStack.folder) }
+    func takeScreenshot() { ScreenshotStack.takeScreenshot() }
+
+    /// Files dropped on a folder move into it, or are copied there from another disk.
+    func drop(_ urls: [URL], into folder: DockLayout.Pin) {
+        FolderDropper.drop(urls, into: folder.url)
     }
 
     func open(file: URL) {
@@ -384,8 +416,8 @@ struct DockBar: View {
 
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
-        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count + 1)
-        let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + (model.folders.isEmpty ? 0 : 1) + 1) * 14
+        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count + 2)
+        let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + 2) * 14
         let fit = (screenWidth - 36 - separators) / max(count, 1) - 2
         return min(96, max(44, fit.rounded(.down)))
     }
@@ -397,10 +429,9 @@ struct DockBar: View {
                 separator
                 ForEach(model.extras) { entry in tile(entry) }
             }
-            if !model.folders.isEmpty {
-                separator
-                ForEach(model.folders, id: \.url) { folder in folderTile(folder) }
-            }
+            separator
+            ForEach(model.folders, id: \.url) { folder in folderTile(folder) }
+            screenshotsTile
             separator
             teachingTile
         }
@@ -468,12 +499,37 @@ struct DockBar: View {
         }
     }
 
-    private var teachingTile: some View {
-        DockTile(image: TeachingIcon.image(on: model.teaching, accent: NSColor(palette.focus)),
-                 name: model.teaching ? "Stop teaching" : "Teaching mode", caption: model.teaching ? "Stop" : "Teach",
-                 running: model.teaching, palette: palette, iconSize: iconSize,
-                 open: { model.toggleTeaching() }, drop: nil) {
+    @ViewBuilder private var teachingTile: some View {
+        if model.teaching {
+            // The caption is the lesson timer while teaching, ticking each second.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let timer = model.lessonCaption(at: context.date)
+                teachingTile(caption: timer.text, phase: timer.phase)
+            }
+        } else {
+            teachingTile(caption: "Teach", phase: nil)
+        }
+    }
+
+    private func teachingTile(caption: String, phase: LessonTimer.Phase?) -> some View {
+        let name = model.teaching
+            ? "Stop teaching, lesson timer \(caption)" + (phase == .over ? " over time" : "")
+            : "Teaching mode"
+        return DockTile(image: AWorthyIcon.image(.teach(live: model.teaching), dark: palette.dark),
+                        name: name, caption: caption, running: model.teaching, captionStyle: CaptionStyle(phase),
+                        palette: palette, iconSize: iconSize, open: { model.toggleTeaching() }, drop: nil) {
             Button(model.teaching ? "Stop Teaching" : "Start Teaching") { model.toggleTeaching() }
+            if model.teaching { Button("Restart Lesson Timer") { model.restartLessonTimer() } }
+            Menu("Lesson Length") {
+                Toggle("No Limit (count up)", isOn: Binding(get: { model.lessonMinutes == nil },
+                                                           set: { if $0 { model.setLessonLength(nil) } }))
+                Divider()
+                ForEach(LessonTimer.lengths, id: \.self) { minutes in
+                    Toggle(Self.lengthName(minutes),
+                           isOn: Binding(get: { model.lessonMinutes == minutes },
+                                         set: { if $0 { model.setLessonLength(minutes) } }))
+                }
+            }
             Divider()
             Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
             if let folder = model.teachingFolder {
@@ -482,10 +538,28 @@ struct DockBar: View {
         }
     }
 
+    /// "45 minutes", "1 hour", "1½ hours", "2 hours".
+    private static func lengthName(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) minutes" }
+        let hours = minutes / 60, half = minutes % 60 == 30
+        return "\(hours)" + (half ? "½" : "") + (hours == 1 && !half ? " hour" : " hours")
+    }
+
+    private var screenshotsTile: some View {
+        DockTile(image: AWorthyIcon.image(.screenshots, dark: palette.dark), name: "Screenshots", caption: "Shots",
+                 running: false, palette: palette, iconSize: iconSize, open: { model.showScreenshots() }, drop: nil) {
+            Button("Show Newest Screenshots") { model.showScreenshots() }
+            Button("Take Screenshot…") { model.takeScreenshot() }
+            Divider()
+            Button("Open Screenshots Folder") { model.openScreenshotsFolder() }
+            Text("Hold Option in the list to copy a screenshot")
+        }
+    }
+
     private func folderTile(_ folder: DockLayout.Pin) -> some View {
         DockTile(image: model.icon(for: folder), name: folder.name, caption: folder.name,
                  running: false, palette: palette, iconSize: iconSize,
-                 open: { model.showStack(folder) }, drop: nil) {
+                 open: { model.showStack(folder) }, drop: { model.drop($0, into: folder) }) {
             Button("Open \(folder.name)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
             Divider()
@@ -503,6 +577,7 @@ private struct DockTile<Menu: View>: View {
     let caption: String
     let running: Bool
     var badge: String? = nil
+    var captionStyle = CaptionStyle(nil)
     let palette: DesktopFeaturesPalette
     let iconSize: CGFloat
     let open: () -> Void
@@ -573,15 +648,30 @@ extension DockTile {
     func captionBar(_ text: String) -> some View {
         Text(text)
             .font(TopBarTypography.font(iconSize * 0.24, weight: 950))
-            .foregroundStyle(.white)
+            .foregroundStyle(captionStyle.text)
+            .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .padding(.horizontal, iconSize * 0.06)
             .frame(width: iconSize * 1.02, height: iconSize * 0.33)
-            .background(Color(red: 0.13, green: 0.17, blue: 0.27), in: RoundedRectangle(cornerRadius: iconSize * 0.08))
+            .background(captionStyle.bar, in: RoundedRectangle(cornerRadius: iconSize * 0.08))
             .overlay { RoundedRectangle(cornerRadius: iconSize * 0.08).strokeBorder(.white.opacity(0.9), lineWidth: 1.2) }
             .offset(y: -iconSize * 0.07)
             .accessibilityHidden(true)
+    }
+}
+
+/// The caption bar's colours: navy normally, gold in a lesson's last five minutes, coral once it runs over.
+struct CaptionStyle {
+    let bar: Color
+    let text: Color
+
+    init(_ phase: LessonTimer.Phase?) {
+        switch phase {
+        case .endingSoon?: bar = StickerPalette.gold; text = StickerPalette.ink
+        case .over?: bar = StickerPalette.coral; text = .white
+        default: bar = Color(red: 0.13, green: 0.17, blue: 0.27); text = .white
+        }
     }
 }
 

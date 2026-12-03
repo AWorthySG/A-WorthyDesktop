@@ -56,3 +56,33 @@ import Testing
     #expect(!TeachingMode.keepsVisible("us.zoom.xos", own: "x"))
     #expect(!TeachingMode.keepsVisible(nil, own: "x"))
 }
+
+@Test func lessonTimerCountsUpOrDown() {
+    #expect(LessonTimer.caption(elapsed: 0, length: nil) == ("0:00", .running))
+    #expect(LessonTimer.caption(elapsed: 247, length: nil).text == "4:07")
+    #expect(LessonTimer.caption(elapsed: 3900, length: nil).text == "1h05")
+    #expect(LessonTimer.caption(elapsed: 60, length: 3600) == ("59:00", .running))
+    #expect(LessonTimer.caption(elapsed: 3300, length: 3600) == ("5:00", .endingSoon))
+    #expect(LessonTimer.caption(elapsed: 3599.4, length: 3600) == ("0:01", .endingSoon))
+    #expect(LessonTimer.caption(elapsed: 3600, length: 3600) == ("+0:00", .over))
+    #expect(LessonTimer.caption(elapsed: 3725, length: 3600) == ("+2:05", .over))
+    #expect(LessonTimer.caption(elapsed: 5400, length: 7200).text == "30:00")
+    #expect(LessonTimer.caption(elapsed: 0, length: 7200).text == "2h00")
+}
+
+@Test func folderDropsMoveCopyOrSkip() {
+    let folder = URL(fileURLWithPath: "/Users/t/Documents/Notes")
+    #expect(FolderDrop.action(for: URL(fileURLWithPath: "/Users/t/Desktop/a.pdf"), into: folder, sameVolume: true) == .move)
+    #expect(FolderDrop.action(for: URL(fileURLWithPath: "/Volumes/USB/a.pdf"), into: folder, sameVolume: false) == .copy)
+    #expect(FolderDrop.action(for: URL(fileURLWithPath: "/Users/t/Documents/Notes/a.pdf"), into: folder, sameVolume: true) == .skip)
+    #expect(FolderDrop.action(for: folder, into: folder, sameVolume: true) == .skip)
+    #expect(FolderDrop.action(for: URL(fileURLWithPath: "/Users/t/Documents"), into: folder, sameVolume: true) == .skip)
+    #expect(FolderDrop.action(for: URL(fileURLWithPath: "/Users/t/Documents/Notes 2"), into: folder, sameVolume: true) == .move)
+}
+
+@Test func screenCapturesByFlagOrName() {
+    #expect(ScreenCaptures.isCapture(name: "Screenshot 2026-12-03 at 10.00.png", flagged: false))
+    #expect(ScreenCaptures.isCapture(name: "Bildschirmfoto.png", flagged: true))
+    #expect(!ScreenCaptures.isCapture(name: "Worksheet.pdf", flagged: false))
+    #expect(!ScreenCaptures.isCapture(name: ".Screenshot.png", flagged: true))
+}
