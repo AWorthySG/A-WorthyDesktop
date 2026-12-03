@@ -412,6 +412,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public func chooseStudentFoldersRoot() {
         guard !demoMode else { return }
+        NSApp.activate()
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -655,6 +656,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     func chooseShortcut(kind: LauncherShortcut.Kind) {
         guard !demoMode, kind != .website else { return }
+        NSApp.activate()
         let panel = NSOpenPanel()
         panel.canChooseDirectories = kind == .folder
         panel.canChooseFiles = kind == .document
@@ -813,7 +815,9 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         if launcherWindow == nil {
             let window = LauncherPanel(
                 contentRect: NSRect(x: 0, y: 0, width: LauncherMetrics.width, height: 222),
-                styleMask: [.borderless, .fullSizeContentView],
+                // Non-activating, as Spotlight is: the panel takes the keyboard straight away without
+                // bringing the whole app forward, which macOS may refuse to a background app.
+                styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
             )
@@ -841,7 +845,6 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         refreshStudentFolders()
         notice = nil
         if let launcherWindow, !launcherWindow.isVisible { placeLauncher(launcherWindow) }
-        NSApp.activate()
         launcherWindow?.makeKeyAndOrderFront(nil)
         launcherOpenCount += 1
     }
@@ -889,6 +892,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     func chooseApplications() {
         guard !demoMode else { return }
+        NSApp.activate()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.applicationBundle]
         panel.canChooseDirectories = false
@@ -940,6 +944,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     func chooseIcon(for entry: LauncherEntry) {
         guard !demoMode else { return }
+        NSApp.activate()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.canChooseDirectories = false
