@@ -44,6 +44,22 @@ final class TopBarPresentation: NSObject {
     private var displayID: CGDirectDisplayID?
     private var revealTimer: Timer?
     private var steppedAside = false
+    /// Control-Option-1 and on, one per app button. Identifiers from 10 keep clear of the launcher (1)
+    /// and teaching (2) shortcuts.
+    private var appHotkeys: [GlobalHotkey] = []
+
+    private func registerAppHotkeys() {
+        guard appHotkeys.isEmpty else { return }
+        for (index, app) in QuickApps.installed.enumerated() {
+            guard let keyCode = QuickAppShortcut.keyCode(at: index), let label = QuickAppShortcut.label(at: index) else { break }
+            let hotkey = GlobalHotkey(identifier: UInt32(10 + index))
+            // A combination another app already holds is skipped; the button still works.
+            try? hotkey.register(keyCode: keyCode, modifiers: QuickAppShortcut.modifiers, label: label) {
+                QuickApps.open(app)
+            }
+            appHotkeys.append(hotkey)
+        }
+    }
 
     func show(palette: DesktopFeaturesPalette, agenda: AgendaProvider?, brandMark: NSImage? = nil,
               lessons: LessonActions? = nil,
@@ -78,6 +94,7 @@ final class TopBarPresentation: NSObject {
                                                    name: NSApplication.didChangeScreenParametersNotification,
                                                    object: nil)
             reposition()
+            registerAppHotkeys()
             revealTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.followPointer() }
             }
@@ -93,6 +110,8 @@ final class TopBarPresentation: NSObject {
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification,
                                                   object: nil)
         status?.stop()
+        appHotkeys.forEach { $0.unregister() }
+        appHotkeys = []
         revealTimer?.invalidate()
         revealTimer = nil
         steppedAside = false
@@ -389,8 +408,8 @@ private struct TopBarContent: View {
         brand(compact: compact)
         if !compact { rule }
         action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
-        ForEach(QuickApps.installed) { app in
-            quickAppButton(app)
+        ForEach(Array(QuickApps.installed.enumerated()), id: \.element.id) { index, app in
+            quickAppButton(app, shortcut: QuickAppShortcut.label(at: index))
         }
         if let agenda, let lessons, let lesson = agenda.joinableEvent(at: date), let link = lesson.joinURL {
             joinButton(lesson, link: link, compact: compact, open: lessons.open)
@@ -437,7 +456,7 @@ private struct TopBarContent: View {
     }
 
     /// An icon-only button; six of them fit beside the launcher even on a narrow bar.
-    private func quickAppButton(_ app: QuickApps.App) -> some View {
+    private func quickAppButton(_ app: QuickApps.App, shortcut: String?) -> some View {
         Button { QuickApps.open(app) } label: {
             chip(square: true) {
                 if app.isWebsite {
@@ -449,7 +468,7 @@ private struct TopBarContent: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open " + app.name)
-        .help("Open " + app.name)
+        .help("Open " + app.name + (shortcut.map { " (\($0))" } ?? ""))
     }
 
     /// Every button and status in the bar shares one sticker-chip look: paper, ink outline and a

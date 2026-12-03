@@ -117,3 +117,18 @@ private func time(_ hour: Int, _ minute: Int = 0, day: Int = 1) -> Date {
     #expect(snapshot.tasks == [AgendaTask(title: "Mark 4B", due: nil)])
     #expect(snapshot.tasks.first?.allDay == nil)
 }
+
+@Test func quickAppShortcutsUseTheNumberKeysInOrder() {
+    #expect(QuickAppShortcut.keyCode(at: 0) == 18)
+    #expect(QuickAppShortcut.keyCode(at: 4) == 23)
+    #expect(QuickAppShortcut.keyCode(at: 5) == 22)
+    #expect(QuickAppShortcut.keyCode(at: 8) == 25)
+    #expect(QuickAppShortcut.label(at: 0) == "⌃⌥1")
+    #expect(QuickAppShortcut.label(at: 5) == "⌃⌥6")
+}
+
+@Test func quickAppShortcutsStopAfterNine() {
+    #expect(QuickAppShortcut.keyCode(at: 9) == nil)
+    #expect(QuickAppShortcut.label(at: 9) == nil)
+    #expect(QuickAppShortcut.keyCode(at: -1) == nil)
+}

@@ -267,3 +267,21 @@ public enum TopBarClock {
             .weekday(.wide).day().month(.wide).hour().minute())
     }
 }
+
+/// Control-Option and a number open the top bar's app buttons, in the order they appear.
+public enum QuickAppShortcut {
+    /// Carbon virtual key codes for the number keys 1 to 9 (`kVK_ANSI_1` … `kVK_ANSI_9`).
+    private static let digitKeyCodes: [UInt32] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+
+    /// Carbon modifier mask for Control-Option.
+    public static let modifiers: UInt32 = 0x1000 | 0x0800
+
+    /// The key for the button at `index` (0-based), or nil past the ninth button.
+    public static func keyCode(at index: Int) -> UInt32? {
+        digitKeyCodes.indices.contains(index) ? digitKeyCodes[index] : nil
+    }
+
+    public static func label(at index: Int) -> String? {
+        keyCode(at: index) == nil ? nil : "⌃⌥\(index + 1)"
+    }
+}
