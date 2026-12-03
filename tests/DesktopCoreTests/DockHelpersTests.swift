@@ -151,3 +151,13 @@ import Testing
     #expect(LessonLog.duration(390) == "6h 30m")
     #expect(LessonLog.fields(#"a,"b ""c"", d",,e"#) == ["a", #"b "c", d"#, "", "e"])
 }
+
+@Test func topBarStepsAsideOnlyOverWindowsNearThePointer() {
+    let bar = CGRect(x: 500, y: 900, width: 400, height: 40)
+    #expect(TopBarReveal.stepsAside(pointer: CGPoint(x: 700, y: 920), bar: bar, windowBeneath: true))
+    #expect(TopBarReveal.stepsAside(pointer: CGPoint(x: 700, y: 890), bar: bar, windowBeneath: true))
+    #expect(!TopBarReveal.stepsAside(pointer: CGPoint(x: 700, y: 920), bar: bar, windowBeneath: false))
+    #expect(!TopBarReveal.stepsAside(pointer: CGPoint(x: 700, y: 700), bar: bar, windowBeneath: true))
+    #expect(TopBarReveal.screenRect(fromWindowServer: CGRect(x: 10, y: 30, width: 100, height: 50), mainDisplayHeight: 1000)
+            == CGRect(x: 10, y: 920, width: 100, height: 50))
+}
