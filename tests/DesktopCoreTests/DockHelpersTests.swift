@@ -86,3 +86,23 @@ import Testing
     #expect(!ScreenCaptures.isCapture(name: "Worksheet.pdf", flagged: false))
     #expect(!ScreenCaptures.isCapture(name: ".Screenshot.png", flagged: true))
 }
+
+@Test func lessonChimeWaitsForTheEnd() {
+    #expect(LessonTimer.chimeDelay(elapsed: 0, length: nil) == nil)
+    #expect(LessonTimer.chimeDelay(elapsed: 600, length: 3600) == 3000)
+    #expect(LessonTimer.chimeDelay(elapsed: 3600, length: 3600) == nil)
+    #expect(LessonTimer.chimeDelay(elapsed: -5, length: 60) == 60)
+}
+
+@Test func lessonLogRowsAreSpreadsheetSafe() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Singapore")!
+    let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 9, minute: 5))!
+    let end = start.addingTimeInterval(89.6 * 60)
+    #expect(LessonLog.row(start: start, end: end, student: "Student A", folder: "Econ, Paper 1", calendar: calendar)
+            == "2026-12-03,09:05,10:34,90,Student A,\"Econ, Paper 1\"")
+    #expect(LessonLog.row(start: start, end: start, student: nil, folder: nil, calendar: calendar)
+            == "2026-12-03,09:05,09:05,0,,")
+    #expect(LessonLog.field("Say \"hi\"") == "\"Say \"\"hi\"\"\"")
+    #expect(LessonLog.field("plain") == "plain")
+}
