@@ -264,3 +264,19 @@ public extension LessonLog {
         return result
     }
 }
+
+/// The top bar floats above every app so the time and lesson stay in view, and steps aside when the
+/// pointer comes near it over an app window, so tabs and toolbars underneath can still be reached.
+public enum TopBarReveal {
+    public static let margin: Double = 14
+
+    public static func stepsAside(pointer: CGPoint, bar: CGRect, windowBeneath: Bool, margin: Double = margin) -> Bool {
+        windowBeneath && bar.insetBy(dx: -margin, dy: -margin).contains(pointer)
+    }
+
+    /// A window frame from the window server (origin top left of the main display) in screen
+    /// coordinates (origin bottom left).
+    public static func screenRect(fromWindowServer rect: CGRect, mainDisplayHeight: Double) -> CGRect {
+        CGRect(x: rect.minX, y: mainDisplayHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
+}

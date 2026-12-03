@@ -42,6 +42,8 @@ final class TopBarPresentation: NSObject {
     private var host: TopBarHostingView?
     private var status: TopBarStatus?
     private var displayID: CGDirectDisplayID?
+    private var revealTimer: Timer?
+    private var steppedAside = false
 
     func show(palette: DesktopFeaturesPalette, agenda: AgendaProvider?, brandMark: NSImage? = nil,
               lessons: LessonActions? = nil,
@@ -66,7 +68,9 @@ final class TopBarPresentation: NSObject {
             panel.isReleasedWhenClosed = false
             panel.animationBehavior = .none
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+            // Above app windows, so the time and lesson are always in view, and below the launcher and
+            // floating palettes.
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue - 1)
             self.status = status
             self.host = host
             self.panel = panel
@@ -74,6 +78,9 @@ final class TopBarPresentation: NSObject {
                                                    name: NSApplication.didChangeScreenParametersNotification,
                                                    object: nil)
             reposition()
+            revealTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.followPointer() }
+            }
         } else if let status {
             // Keep the observers and panel while theme colors change.
             host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
@@ -86,6 +93,9 @@ final class TopBarPresentation: NSObject {
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification,
                                                   object: nil)
         status?.stop()
+        revealTimer?.invalidate()
+        revealTimer = nil
+        steppedAside = false
         panel.close()
         self.panel = nil
         host = nil
@@ -115,6 +125,39 @@ final class TopBarPresentation: NSObject {
                               width: width, height: height), display: true)
         panel.orderFrontRegardless()
         status?.start()
+    }
+
+    /// Fades the bar out and lets clicks through while the pointer is near it over an app window.
+    private func followPointer() {
+        guard let panel, panel.isVisible else { return }
+        let pointer = NSEvent.mouseLocation
+        // Look for windows only when the pointer is close, so the check costs nothing the rest of the time.
+        let near = panel.frame.insetBy(dx: -TopBarReveal.margin, dy: -TopBarReveal.margin).contains(pointer)
+        let aside = near && TopBarReveal.stepsAside(pointer: pointer, bar: panel.frame,
+                                                    windowBeneath: Self.appWindowBeneath(panel.frame))
+        guard aside != steppedAside else { return }
+        steppedAside = aside
+        panel.ignoresMouseEvents = aside
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            panel.animator().alphaValue = aside ? 0 : 1
+        }
+    }
+
+    /// Whether another app's ordinary window lies under the bar.
+    private static func appWindowBeneath(_ bar: NSRect) -> Bool {
+        guard let mainHeight = NSScreen.screens.first?.frame.height,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return false }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        return windows.contains { info in
+            guard info[kCGWindowLayer as String] as? Int == 0,
+                  info[kCGWindowOwnerPID as String] as? Int32 != ownPID,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+            return TopBarReveal.screenRect(fromWindowServer: rect, mainDisplayHeight: mainHeight).intersects(bar)
+        }
     }
 
     private static func id(of screen: NSScreen) -> CGDirectDisplayID? {
