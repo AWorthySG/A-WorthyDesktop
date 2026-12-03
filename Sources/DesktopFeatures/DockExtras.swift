@@ -106,6 +106,7 @@ final class RecentDocumentsIndex {
 }
 
 /// The list that opens when a dock folder is clicked: its newest items, as the macOS Dock's stacks do.
+/// Holding Option turns each item into "Copy", for pasting into the whiteboard or the LMS.
 @MainActor
 enum FolderStackMenu {
     static func show(_ folder: URL) {
@@ -116,24 +117,32 @@ enum FolderStackMenu {
             return FolderStack.Item(url: url, date: values?.addedToDirectoryDate ?? values?.contentModificationDate,
                                     isHidden: values?.isHidden ?? false)
         }
+        show(FolderStack.newest(items), footer: ("Open in Finder", folder))
+    }
+
+    static func show(_ urls: [URL], footer: (title: String, url: URL), empty: String = "Nothing here yet") {
         let menu = NSMenu()
-        let newest = FolderStack.newest(items)
-        if newest.isEmpty {
-            menu.addItem(withTitle: "Nothing here yet", action: nil, keyEquivalent: "").isEnabled = false
+        if urls.isEmpty {
+            menu.addItem(withTitle: empty, action: nil, keyEquivalent: "").isEnabled = false
         }
-        for url in newest {
-            let item = NSMenuItem(title: url.lastPathComponent, action: #selector(Target.open(_:)), keyEquivalent: "")
-            item.target = Target.shared
-            item.representedObject = url
+        for url in urls {
             let icon = NSWorkspace.shared.icon(forFile: url.path)
             icon.size = NSSize(width: 22, height: 22)
-            item.image = icon
-            menu.addItem(item)
+            let open = NSMenuItem(title: url.lastPathComponent, action: #selector(Target.open(_:)), keyEquivalent: "")
+            let copy = NSMenuItem(title: "Copy " + url.lastPathComponent, action: #selector(Target.copy(_:)), keyEquivalent: "")
+            copy.keyEquivalentModifierMask = .option
+            copy.isAlternate = true
+            for item in [open, copy] {
+                item.target = Target.shared
+                item.representedObject = url
+                item.image = icon
+                menu.addItem(item)
+            }
         }
         menu.addItem(.separator())
-        let finder = NSMenuItem(title: "Open in Finder", action: #selector(Target.open(_:)), keyEquivalent: "")
+        let finder = NSMenuItem(title: footer.title, action: #selector(Target.open(_:)), keyEquivalent: "")
         finder.target = Target.shared
-        finder.representedObject = folder
+        finder.representedObject = footer.url
         menu.addItem(finder)
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
@@ -143,26 +152,91 @@ enum FolderStackMenu {
         @objc func open(_ sender: NSMenuItem) {
             (sender.representedObject as? URL).map { _ = NSWorkspace.shared.open($0) }
         }
+
+        /// Puts the file on the clipboard, with the picture itself for images, so browser apps can paste it.
+        @objc func copy(_ sender: NSMenuItem) {
+            guard let url = sender.representedObject as? URL else { return }
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .fileURL)
+            if let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                item.setData(png, forType: .png)
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([item])
+        }
     }
 }
 
-/// The teaching mode button's artwork: a mortarboard on a rounded tile, lit while teaching.
+/// The screenshots stack: the newest captures from where macOS saves screenshots, its month folders
+/// (where "Tidy desktop" files them) and the desktop.
 @MainActor
-enum TeachingIcon {
-    static func image(on: Bool, accent: NSColor) -> NSImage {
-        NSImage(size: NSSize(width: 256, height: 256), flipped: false) { rect in
-            let tile = NSBezierPath(roundedRect: rect.insetBy(dx: 18, dy: 18), xRadius: 52, yRadius: 52)
-            (on ? accent : NSColor(red: 0.13, green: 0.17, blue: 0.27, alpha: 1)).setFill()
-            tile.fill()
-            let config = NSImage.SymbolConfiguration(pointSize: 120, weight: .bold)
-                .applying(.init(paletteColors: [.white]))
-            if let symbol = NSImage(systemSymbolName: "graduationcap.fill", accessibilityDescription: nil)?
-                .withSymbolConfiguration(config) {
-                let size = symbol.size
-                symbol.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2 + 22,
-                                       width: size.width, height: size.height))
-            }
-            return true
+enum ScreenshotStack {
+    /// Where macOS saves screenshots: the Screenshot app's chosen location, or the desktop.
+    static var folder: URL {
+        let saved = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
+            .map { ($0 as NSString).expandingTildeInPath }
+        if let saved, FileManager.default.fileExists(atPath: saved) { return URL(fileURLWithPath: saved, isDirectory: true) }
+        return URL.desktopDirectory
+    }
+
+    static func newest(limit: Int = 15) -> [URL] {
+        let manager = FileManager.default
+        let keys: Set<URLResourceKey> = [.creationDateKey, .isRegularFileKey, .isDirectoryKey, .isHiddenKey]
+        func contents(_ folder: URL) -> [URL] {
+            (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
         }
+        let top = contents(folder)
+        // The three newest month folders, such as "2026-12", are enough for the newest captures.
+        let months = top.filter { (try? $0.resourceValues(forKeys: keys))?.isDirectory == true }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }.prefix(3)
+        var files = top + months.flatMap(contents)
+        if folder.standardizedFileURL != URL.desktopDirectory.standardizedFileURL { files += contents(URL.desktopDirectory) }
+        let items: [FolderStack.Item] = files.compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
+                  ScreenCaptures.isCapture(name: url.lastPathComponent, flagged: isFlagged(url)) else { return nil }
+            return FolderStack.Item(url: url, date: values.creationDate, isHidden: values.isHidden ?? false)
+        }
+        return FolderStack.newest(items, limit: limit)
+    }
+
+    /// macOS marks its screenshots with this extended attribute, whatever their name.
+    private static func isFlagged(_ url: URL) -> Bool {
+        getxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) >= 0
+    }
+
+    static func show() {
+        FolderStackMenu.show(newest(), footer: ("Open Screenshots Folder", folder), empty: "No screenshots yet")
+    }
+
+    static func takeScreenshot() {
+        let app = URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app")
+        NSWorkspace.shared.openApplication(at: app, configuration: .init())
+    }
+}
+
+/// Files dropped on a dock folder: moved there on the same disk, copied from another, as Finder does.
+@MainActor
+enum FolderDropper {
+    static func drop(_ urls: [URL], into folder: URL) {
+        let manager = FileManager.default
+        let folderVolume = try? folder.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject
+        var taken = Set((try? manager.contentsOfDirectory(atPath: folder.path)) ?? [])
+        var failed = false
+        for url in urls {
+            let volume = try? url.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject
+            let same = volume != nil && volume == folderVolume
+            let action = FolderDrop.action(for: url, into: folder, sameVolume: same)
+            guard action != .skip else { continue }
+            let name = DesktopTidy.uniqueName(url.lastPathComponent, taken: taken)
+            let target = folder.appending(path: name)
+            do {
+                if action == .move { try manager.moveItem(at: url, to: target) } else { try manager.copyItem(at: url, to: target) }
+                taken.insert(name)
+            } catch {
+                failed = true
+            }
+        }
+        if failed { NSSound.beep() }
     }
 }

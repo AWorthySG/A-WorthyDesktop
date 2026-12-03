@@ -106,3 +106,58 @@ public enum TeachingMode {
         }
     }
 }
+
+/// The lesson timer on the teaching mode tile: time taught, or time left when a lesson length is set.
+public enum LessonTimer {
+    public enum Phase: Equatable, Sendable {
+        case running
+        /// Five minutes or less to go.
+        case endingSoon
+        /// Past the set length.
+        case over
+    }
+
+    /// Lesson lengths offered, in minutes.
+    public static let lengths = [30, 45, 60, 90, 120]
+    public static let warning: TimeInterval = 5 * 60
+
+    /// The caption: elapsed time with no length set, otherwise time left, then "+" time over.
+    public static func caption(elapsed: TimeInterval, length: TimeInterval?) -> (text: String, phase: Phase) {
+        let elapsed = max(0, elapsed)
+        guard let length, length > 0 else { return (clock(Int(elapsed)), .running) }
+        let left = length - elapsed
+        if left > 0 {
+            // Rounded up, so "0:00" shows only once the lesson is over.
+            return (clock(Int(left.rounded(.up))), left <= warning ? .endingSoon : .running)
+        }
+        return ("+" + clock(Int(-left)), .over)
+    }
+
+    /// "4:07" under an hour, "1h05" from an hour.
+    public static func clock(_ seconds: Int) -> String {
+        let seconds = max(0, seconds)
+        if seconds >= 3600 { return String(format: "%dh%02d", seconds / 3600, seconds % 3600 / 60) }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// Files dropped on a dock folder, handled as Finder does: moved on the same disk, copied to another one.
+public enum FolderDrop {
+    public enum Action: Equatable, Sendable { case move, copy, skip }
+
+    /// Skips items already in the folder and the folder itself or any folder that contains it.
+    public static func action(for item: URL, into folder: URL, sameVolume: Bool) -> Action {
+        let item = item.standardizedFileURL.path, folder = folder.standardizedFileURL.path
+        let parent = (item as NSString).deletingLastPathComponent
+        if parent == folder || folder == item || folder.hasPrefix(item + "/") { return .skip }
+        return sameVolume ? .move : .copy
+    }
+}
+
+/// The screenshots dock stack: the newest captures from the screenshot folder, its month folders and the desktop.
+public enum ScreenCaptures {
+    /// Whether a file is a capture, by the flag macOS sets on screenshots or by its name.
+    public static func isCapture(name: String, flagged: Bool) -> Bool {
+        !name.hasPrefix(".") && (flagged || DesktopTidy.isCapture(name))
+    }
+}

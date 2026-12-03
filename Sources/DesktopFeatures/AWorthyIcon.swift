@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The top bar and launcher icons in the A-Worthy sticker style: chunky ink outlines, pastel fills,
@@ -9,6 +10,9 @@ struct AWorthyIcon: View {
         case wifi(connected: Bool)
         /// Battery level from 0 to 1.
         case battery(level: Double, charging: Bool)
+        /// Teaching mode: a whiteboard on an easel, with a live light while teaching.
+        case teach(live: Bool)
+        case screenshots
     }
 
     let kind: Kind
@@ -38,6 +42,22 @@ struct AWorthyIcon: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
+    }
+}
+
+extension AWorthyIcon {
+    private static var rendered: [String: NSImage] = [:]
+
+    /// The sticker as an image, for places that take one, such as the dock.
+    @MainActor
+    static func image(_ kind: Kind, dark: Bool = false, side: CGFloat = 256) -> NSImage {
+        let key = "\(kind)-\(dark)-\(side)"
+        if let done = rendered[key] { return done }
+        let renderer = ImageRenderer(content: AWorthyIcon(kind: kind, dark: dark).frame(width: side, height: side))
+        renderer.scale = 1
+        let image = renderer.nsImage ?? NSImage()
+        rendered[key] = image
+        return image
     }
 }
 
@@ -71,6 +91,8 @@ private struct Pen {
         case .school: school()
         case .wifi(let connected): wifi(connected: connected)
         case .battery(let level, let charging): battery(level: level, charging: charging)
+        case .teach(let live): teach(live: live)
+        case .screenshots: screenshots()
         }
     }
 
@@ -179,6 +201,41 @@ private struct Pen {
         stroke(tassel, Icon.gold, line * 0.9)
         sticker([circle(19.4, 17.6, 1.5)], fill: Icon.gold)
         sparkle(3.4, 18.4, 1.8)
+    }
+
+    func teach(live: Bool) {
+        // A cream whiteboard on navy easel legs, with a coral "A", navy lines of writing and a gold sparkle.
+        for (top, bottom) in [((8.0, 15.0), (5.0, 22.4)), ((16.0, 15.0), (19.0, 22.4))] {
+            var leg = Path()
+            leg.move(to: p(CGFloat(top.0), CGFloat(top.1))); leg.addLine(to: p(CGFloat(bottom.0), CGFloat(bottom.1)))
+            band(leg, Icon.navy, width: unit * 1.8)
+        }
+        sticker([box(1.8, 3.4, 20.4, 13.4, 2.4)], fill: Icon.cream)
+        sticker([box(9.4, 1.4, 5.2, 2.8, 1.2)], fill: Icon.navy)
+        var letter = Path()
+        letter.move(to: p(4.8, 13.6)); letter.addLine(to: p(7.7, 6.4)); letter.addLine(to: p(10.6, 13.6))
+        letter.move(to: p(5.9, 11.0)); letter.addLine(to: p(9.5, 11.0))
+        stroke(letter, Icon.coral, line * 1.15)
+        var writing = Path()
+        writing.move(to: p(13.0, 7.6)); writing.addLine(to: p(19.2, 7.6))
+        writing.move(to: p(13.0, 10.6)); writing.addLine(to: p(17.4, 10.6))
+        stroke(writing, Icon.navy, line * 0.85)
+        if live {
+            sticker([circle(18.6, 13.4, 1.9)], fill: Icon.coral)
+            sparkle(18.1, 12.9, 0.7, Icon.shine)
+            sparkle(2.4, 20.2, 1.6)
+        }
+        sparkle(22.2, 1.8, 1.8)
+    }
+
+    func screenshots() {
+        // A lavender camera with a blue glossy lens, a gold flash and a sparkle.
+        sticker([box(7.4, 4.6, 9.2, 4.4, 1.6), box(1.8, 7.0, 20.4, 13.6, 3.6)], fill: Icon.lavender)
+        sticker([circle(12, 13.8, 4.8)], fill: Icon.lens)
+        gloss(12, 13.8, 3.2)
+        sparkle(12.6, 14.4, 1.3, Icon.shine)
+        sticker([circle(18.4, 10.2, 1.1)], fill: Icon.gold)
+        sparkle(21.6, 2.8, 2.0)
     }
 
     func wifi(connected: Bool) {
