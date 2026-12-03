@@ -1,5 +1,7 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
+import IOKit.ps
 import DesktopCore
 
 /// Reads the unread counts macOS shows on apps in its own Dock, which keeps running behind the A-Worthy
@@ -239,4 +241,30 @@ enum FolderDropper {
         }
         if failed { NSSound.beep() }
     }
+}
+
+/// The internal battery's charge, read the same way as the top bar's battery.
+enum PowerSource {
+    static func battery() -> (percent: Int?, charging: Bool) {
+        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return (nil, false) }
+        for source in sources {
+            guard let info = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any],
+                  info[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                  let current = info[kIOPSCurrentCapacityKey] as? Double,
+                  let maximum = info[kIOPSMaxCapacityKey] as? Double,
+                  maximum > 0, maximum.isFinite, current.isFinite else { continue }
+            let charging = info[kIOPSIsChargingKey] as? Bool ?? false
+                || info[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
+            return (Int(min(100, max(0, (current / maximum * 100).rounded()))), charging)
+        }
+        return (nil, false)
+    }
+}
+
+/// The teaching mode shortcut, Control-Option-T.
+enum TeachingShortcut {
+    static let label = "⌃⌥T"
+    static let keyCode = UInt32(kVK_ANSI_T)
+    static let modifiers = UInt32(controlKey | optionKey)
 }

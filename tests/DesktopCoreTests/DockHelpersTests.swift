@@ -106,3 +106,48 @@ import Testing
     #expect(LessonLog.field("Say \"hi\"") == "\"Say \"\"hi\"\"\"")
     #expect(LessonLog.field("plain") == "plain")
 }
+
+@Test func teachingPromptOffersTheLessonStartingNow() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    func event(_ title: String, _ startMinutes: Double, _ length: Double = 60, allDay: Bool = false) -> AgendaEvent {
+        AgendaEvent(title: title, start: now + startMinutes * 60, end: now + (startMinutes + length) * 60, allDay: allDay)
+    }
+    let lesson = event("Lesson A", -5)
+    #expect(TeachingPrompt.offer(events: [lesson], now: now, dismissed: [])?.title == "Lesson A")
+    #expect(TeachingPrompt.offer(events: [lesson], now: now, dismissed: [lesson.occurrenceKey]) == nil)
+    #expect(TeachingPrompt.offer(events: [event("Lesson B", 1)], now: now, dismissed: [])?.title == "Lesson B")
+    #expect(TeachingPrompt.offer(events: [event("Later", 10)], now: now, dismissed: []) == nil)
+    #expect(TeachingPrompt.offer(events: [event("Long ago", -20)], now: now, dismissed: []) == nil)
+    #expect(TeachingPrompt.offer(events: [event("Marking essays", 0)], now: now, dismissed: []) == nil)
+    #expect(TeachingPrompt.offer(events: [event("Holiday", -1, allDay: true)], now: now, dismissed: []) == nil)
+}
+
+@Test func batteryNudgeOnlyBeforeLessonsWhenLow() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    let soon = [AgendaEvent(title: "Lesson", start: now + 600, end: now + 4200)]
+    #expect(BatteryNudge.warns(percent: 20, charging: false, events: soon, now: now))
+    #expect(!BatteryNudge.warns(percent: 20, charging: true, events: soon, now: now))
+    #expect(!BatteryNudge.warns(percent: 30, charging: false, events: soon, now: now))
+    #expect(!BatteryNudge.warns(percent: nil, charging: false, events: soon, now: now))
+    #expect(!BatteryNudge.warns(percent: 10, charging: false, events: [], now: now))
+    #expect(!BatteryNudge.warns(percent: 10, charging: false,
+                                events: [AgendaEvent(title: "Later", start: now + 7200, end: now + 9000)], now: now))
+}
+
+@Test func monthlyHoursFromTheLessonLog() {
+    let csv = """
+    Date,Start,End,Minutes,Student,Folder
+    2026-12-01,09:00,10:00,60,Student A,Econ
+    2026-12-02,09:00,10:30,90,"Student B, Group",Econ
+    2026-12-03,09:00,09:30,30,Student A,
+    2026-11-30,09:00,10:00,60,Student A,Econ
+    2026-12-04,09:00,09:45,45,,
+    """
+    let summary = LessonLog.monthlyMinutes(csv: csv, month: "2026-12")
+    #expect(summary.map(\.student) == ["Student A", "Student B, Group", "Other"])
+    #expect(summary.map(\.minutes) == [90, 90, 45])
+    #expect(LessonLog.duration(45) == "45m")
+    #expect(LessonLog.duration(120) == "2h")
+    #expect(LessonLog.duration(390) == "6h 30m")
+    #expect(LessonLog.fields(#"a,"b ""c"", d",,e"#) == ["a", #"b "c", d"#, "", "e"])
+}

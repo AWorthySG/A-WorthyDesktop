@@ -190,3 +190,77 @@ public enum LessonLog {
         return "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }
+
+/// When a calendar lesson begins, the Teach tile offers to start teaching mode.
+public enum TeachingPrompt {
+    /// The lesson to offer for: a timed, non-marking event starting within `lead` or under way for at most
+    /// `window`, that the user has not waved away. Earliest first.
+    public static func offer(events: [AgendaEvent], now: Date, dismissed: Set<String>,
+                             lead: TimeInterval = 2 * 60, window: TimeInterval = 15 * 60) -> AgendaEvent? {
+        events.filter { event in
+            !event.allDay && event.end > now && !dismissed.contains(event.occurrenceKey)
+                && event.start.timeIntervalSince(now) <= lead && now.timeIntervalSince(event.start) <= window
+                && event.title.range(of: "marking", options: [.caseInsensitive, .diacriticInsensitive]) == nil
+        }
+        .min { $0.start < $1.start }
+    }
+}
+
+/// A low battery warning on the Teach tile when a lesson is near.
+public enum BatteryNudge {
+    public static let threshold = 30
+
+    /// Under the threshold, not charging, with a timed lesson under way or starting within `lead`.
+    public static func warns(percent: Int?, charging: Bool, events: [AgendaEvent], now: Date,
+                             lead: TimeInterval = 30 * 60) -> Bool {
+        guard let percent, percent < threshold, !charging else { return false }
+        return events.contains { !$0.allDay && $0.end > now && $0.start.timeIntervalSince(now) <= lead }
+    }
+}
+
+public extension LessonLog {
+    /// Minutes taught per student in a month such as "2026-12", most first. Lessons with no student
+    /// folder are counted under "Other".
+    static func monthlyMinutes(csv: String, month: String) -> [(student: String, minutes: Int)] {
+        var totals: [String: Int] = [:]
+        for line in csv.split(whereSeparator: \.isNewline).dropFirst() {
+            let fields = fields(String(line))
+            guard fields.count >= 5, fields[0].hasPrefix(month + "-"), let minutes = Int(fields[3]) else { continue }
+            let student = fields[4].isEmpty ? "Other" : fields[4]
+            totals[student, default: 0] += minutes
+        }
+        return totals.map { ($0.key, $0.value) }
+            .sorted { $0.minutes != $1.minutes ? $0.minutes > $1.minutes : $0.student < $1.student }
+    }
+
+    /// "45m", "2h", "6h 30m".
+    static func duration(_ minutes: Int) -> String {
+        let hours = minutes / 60, rest = minutes % 60
+        if hours == 0 { return "\(rest)m" }
+        return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
+    }
+
+    /// The fields of one CSV row, honouring quoted fields with doubled quotes.
+    static func fields(_ line: String) -> [String] {
+        var result: [String] = [], current = "", quoted = false
+        var characters = Array(line)[...]
+        while let character = characters.popFirst() {
+            if quoted {
+                if character == "\"" {
+                    if characters.first == "\"" { current.append("\""); characters.removeFirst() } else { quoted = false }
+                } else {
+                    current.append(character)
+                }
+            } else if character == "\"" {
+                quoted = true
+            } else if character == "," {
+                result.append(current)
+                current = ""
+            } else {
+                current.append(character)
+            }
+        }
+        result.append(current)
+        return result
+    }
+}
