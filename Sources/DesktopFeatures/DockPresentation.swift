@@ -869,6 +869,17 @@ final class DockPresentation: NSObject {
     }
     private var changes: Any?
     private var palette: DesktopFeaturesPalette?
+    /// Keeps the dock off screen until the pointer reaches the bottom edge.
+    var autoHide = false {
+        didSet {
+            guard autoHide != oldValue else { return }
+            revealed = !autoHide
+            watchPointer()
+            reposition()
+        }
+    }
+    private var revealed = true
+    private var pointerTimer: Timer?
 
     func show(palette: DesktopFeaturesPalette) {
         if let host {
@@ -897,19 +908,49 @@ final class DockPresentation: NSObject {
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
         self.host = host
         self.panel = panel
-        NotificationCenter.default.addObserver(self, selector: #selector(reposition),
+        NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         // Resize when apps start or quit.
         changes = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.reposition() }
         }
         model.start()
+        revealed = !autoHide
+        watchPointer()
         reposition()
         panel.orderFrontRegardless()
     }
 
+    /// Polls the pointer while auto-hide is on. The timer runs only in the default run loop mode, so the
+    /// dock stays up while one of its menus is open.
+    private func watchPointer() {
+        pointerTimer?.invalidate()
+        pointerTimer = nil
+        guard autoHide, panel != nil else { return }
+        pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.followPointer() }
+        }
+    }
+
+    private func followPointer() {
+        guard let panel, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let point = NSEvent.mouseLocation
+        let show: Bool
+        if revealed {
+            // Stay up while the pointer is over the dock or just above it.
+            show = panel.frame.insetBy(dx: -12, dy: -24).contains(point)
+        } else {
+            show = point.y <= screen.frame.minY + 2 && screen.frame.minX...screen.frame.maxX ~= point.x
+        }
+        guard show != revealed else { return }
+        revealed = show
+        reposition(animated: true)
+    }
+
     func hide() {
         guard let panel else { return }
+        pointerTimer?.invalidate()
+        pointerTimer = nil
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         model.stop()
         changes = nil
@@ -924,7 +965,9 @@ final class DockPresentation: NSObject {
         return screen.visibleFrame.minY - screen.frame.minY
     }
 
-    @objc private func reposition() {
+    @objc private func screenChanged() { reposition() }
+
+    private func reposition(animated: Bool = false) {
         guard let panel, let host, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         // The space the macOS Dock holds changes as apps start and quit; keep covering all of it.
         if let palette, host.rootView.reservedHeight != Self.reservedHeight {
@@ -933,14 +976,25 @@ final class DockPresentation: NSObject {
         }
         let size = host.fittingSize
         let width = min(size.width, screen.frame.width - 16)
-        panel.setFrame(NSRect(x: screen.frame.midX - width / 2, y: screen.frame.minY, width: width, height: size.height),
-                       display: true)
+        let y = revealed ? screen.frame.minY : screen.frame.minY - size.height
+        let frame = NSRect(x: screen.frame.midX - width / 2, y: y, width: width, height: size.height)
+        guard animated else {
+            panel.setFrame(frame, display: true)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: revealed ? .easeOut : .easeIn)
+            panel.animator().setFrame(frame, display: true)
+        }
     }
 }
 
 /// Lets the dock's context menus and drops work without making A-Worthy Desktop the active app.
 private final class DockPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    // Auto-hide parks the dock below the screen; AppKit would otherwise pull it back into view.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// While the A-Worthy dock is on, the macOS Dock sits behind it at the bottom, always shown, holding only
@@ -986,6 +1040,19 @@ enum SystemDock {
                                      "tilesize": reservingTileSize, "magnification": false, "show-recents": false,
                                      "minimize-to-application": true, "orientation": "bottom"]
         for (key, value) in values { CFPreferencesSetAppValue(key as CFString, value as CFPropertyList, domain) }
+        CFPreferencesAppSynchronize(domain)
+        run("/usr/bin/killall", ["Dock"])
+    }
+
+    /// Auto-hides the macOS Dock behind the A-Worthy dock, so it holds no space, with a long delay so it
+    /// never slides up itself when the pointer reaches the bottom edge.
+    static func setAutoHide(_ autoHide: Bool) {
+        guard isTakenOver else { return }
+        let domain = "com.apple.dock" as CFString
+        let current = CFPreferencesCopyAppValue("autohide" as CFString, domain) as? Bool ?? false
+        guard current != autoHide else { return }
+        CFPreferencesSetAppValue("autohide" as CFString, autoHide as CFPropertyList, domain)
+        CFPreferencesSetAppValue("autohide-delay" as CFString, autoHide ? 1000.0 as CFPropertyList : nil, domain)
         CFPreferencesAppSynchronize(domain)
         run("/usr/bin/killall", ["Dock"])
     }

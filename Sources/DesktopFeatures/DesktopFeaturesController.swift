@@ -134,6 +134,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         var lessonNudges: Bool?
         var studentFoldersPath: String?
         var dockVisible: Bool?
+        var dockAutoHide: Bool?
     }
 
     private struct Settings: Codable {
@@ -231,6 +232,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     public var menuBarVisible: Bool { settings.current.menuBarVisible }
     public var topBarVisible: Bool { settings.current.topBarVisible == true }
     public var dockVisible: Bool { settings.current.dockVisible == true }
+    public var dockAutoHide: Bool { settings.current.dockAutoHide == true }
     public var watermarkVisible: Bool { settings.current.watermarkVisible == true }
     public var autoModes: Bool { settings.current.autoModes == true }
     public var lessonNudges: Bool { settings.current.lessonNudges == true }
@@ -347,6 +349,12 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     /// above it; off, the macOS Dock goes back to how it was.
     public func setDockVisible(_ visible: Bool) {
         modify { $0.dockVisible = visible ? true : nil }
+    }
+
+    /// Hides the A-Worthy dock until the pointer reaches the bottom of the screen, giving windows the
+    /// full height. The macOS Dock then holds no space and stays out of sight.
+    public func setDockAutoHide(_ autoHide: Bool) {
+        modify { $0.dockAutoHide = autoHide ? true : nil }
     }
 
     public func setWatermarkVisible(_ visible: Bool) {
@@ -1139,6 +1147,8 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             dock.lessonFolder = { [weak self] in self?.lessonFolder }
             dock.lessons = { [weak self] in self?.agendaSnapshot.events ?? [] }
             SystemDock.takeOver()
+            SystemDock.setAutoHide(dockAutoHide)
+            dock.autoHide = dockAutoHide
             dock.show(palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
         } else {
             dock.hide()

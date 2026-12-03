@@ -131,6 +131,15 @@ struct CompanionPage: View {
                     Text("Shows your Dock apps along the bottom in the A-Worthy style, with one icon per app. Windows open and maximise above it. Minimised windows return when you click their app. Turn this off to put the macOS Dock back as it was.")
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
+                    if controller.dockVisible {
+                        Toggle("Automatically hide the dock", isOn: Binding(get: { controller.dockAutoHide },
+                                                                           set: controller.setDockAutoHide))
+                            .padding(.leading, 20)
+                        Text("Slides the dock away until you move the pointer to the bottom of the screen, so windows can use the full height.")
+                            .font(DesktopTypography.font(13))
+                            .foregroundStyle(design.color("text-sec"))
+                            .padding(.leading, 20)
+                    }
                     Divider().padding(.vertical, 3)
                     Toggle("Show A-Worthy logo on the desktop", isOn: Binding(get: { controller.watermarkVisible },
                                                                               set: controller.setWatermarkVisible))
