@@ -29,6 +29,11 @@ sticker_files = {
     "reading": "sticker-reading.webp",
     "wave": "sticker-wave.jpg",
 }
+# Subject and section mascots from the LMS icon pack, shown in the main window.
+lms_mascots = (
+    "english mathematics economics biology chemistry general_paper subjects search "
+    "classes_groups topic_checklist revision_tools resource_library calendar_lessons settings"
+).split()
 with zipfile.ZipFile(archive) as brand:
     source = json.loads(brand.read("A-Worthy/tokens.json"))
     assert source["name"] == "A-Worthy" and source["version"] == 1
@@ -42,6 +47,10 @@ with zipfile.ZipFile(archive) as brand:
     (assets / "mascot-documents.webp").write_bytes(
         brand.read("A-Worthy/assets/Mascot icons/board/documents.webp")
     )
+    for name in lms_mascots:
+        (assets / f"mascot-{name}.webp").write_bytes(
+            brand.read(f"A-Worthy/assets/Mascot icons/lms/{name}.webp")
+        )
 
 roles = set("bg bg-sidebar bg-card bg-muted bg-hover text text-sec ink ink-shadow accent accent-ink".split())
 colors = {token["name"]: token["value"] for token in source["color"]["tokens"] if token["name"] in roles}
@@ -64,6 +73,7 @@ manifest = {
         "folder-light": "assets/folder-light.png",
         "folder-dark": "assets/folder-dark.png",
         **{f"sticker-{pose}": f"assets/{filename}" for pose, filename in sticker_files.items()},
+        **{f"mascot-{name}": f"assets/mascot-{name}.webp" for name in lms_mascots},
     },
 }
 if sprite:

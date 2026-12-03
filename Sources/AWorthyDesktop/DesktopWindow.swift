@@ -20,7 +20,6 @@ struct DesktopWindow: View {
             sidebar
             VStack(spacing: 0) {
                 topBar
-                Divider().overlay(design.color("ink").opacity(0.12))
                 if snapshot {
                     contentColumn
                         .frame(maxHeight: .infinity, alignment: .top)
@@ -28,23 +27,13 @@ struct DesktopWindow: View {
                     ScrollView { contentColumn }
                 }
             }
-            .background {
-                design.color("bg")
-                Canvas { context, size in
-                    for y in stride(from: 13.0, to: size.height, by: 22) {
-                        for x in stride(from: 11.0, to: size.width, by: 22) {
-                            context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.5, height: 1.5)),
-                                         with: .color(design.color("text").opacity(0.13)))
-                        }
-                    }
-                }
-                .accessibilityHidden(true)
-            }
+            .background(design.color("bg"))
         }
         .foregroundStyle(design.color("text"))
         .font(DesktopTypography.font(15))
         .tint(design.color("accent-ink"))
         .frame(minWidth: 860, minHeight: 630)
+        .environment(\.mascotResolver, model.resource)
         .onChange(of: scheme, initial: true) { _, value in model.refreshFeaturePalette(value) }
         .onChange(of: model.appearance) { _, _ in model.refreshFeaturePalette(scheme) }
         .onChange(of: model.pack) { _, _ in model.refreshFeaturePalette(scheme) }
@@ -72,7 +61,7 @@ struct DesktopWindow: View {
     }
 
     private var contentColumn: some View {
-        VStack(alignment: .leading, spacing: 21) {
+        VStack(alignment: .leading, spacing: 24) {
             if let status = model.status {
                 HStack(alignment: .top) {
                     Image(systemName: "info.circle").accessibilityHidden(true)
@@ -86,9 +75,10 @@ struct DesktopWindow: View {
             }
             pageContent
         }
-        .padding(.horizontal, 34)
-        .padding(.vertical, 27)
-        .frame(maxWidth: 1180)
+        .padding(.horizontal, 40)
+        .padding(.top, 8)
+        .padding(.bottom, 36)
+        .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
     }
 
@@ -104,37 +94,40 @@ struct DesktopWindow: View {
                             .foregroundStyle(design.color("accent-ink"))
                     }
                 }
-                .frame(width: 39, height: 39)
-                .background(.white, in: RoundedRectangle(cornerRadius: 9))
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(design.color("ink"), lineWidth: 1))
+                .frame(width: 38, height: 38)
+                .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .shadow(color: .black.opacity(0.06), radius: 4, y: 1)
                 .accessibilityHidden(true)
                 Text("A-Worthy\nDesktop")
-                    .font(DesktopTypography.font(17, weight: 900))
+                    .font(DesktopTypography.font(16, weight: 850))
                     .lineSpacing(-1)
             }
             .padding(.top, 23)
             .padding(.leading, 7)
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 ForEach(DesktopPage.allCases) { page in
                     Button {
                         model.page = page
                     } label: {
                         HStack(spacing: 11) {
-                            MascotIcon(model: model, sticker: page.sticker, symbol: page.symbol, size: 30)
+                            MascotIcon(model: model, sticker: page.sticker, symbol: page.symbol, size: 32)
                                 .foregroundStyle(model.page == page ? design.color("accent-ink") : design.color("text-sec"))
-                                .opacity(model.page == page ? 1 : 0.88)
                             Text(page == .surfaces ? "Desktop" : page.rawValue)
-                                .font(DesktopTypography.font(14, weight: model.page == page ? 850 : 675))
+                                .font(DesktopTypography.font(14, weight: model.page == page ? 800 : 600))
+                                .foregroundStyle(model.page == page ? design.color("text") : design.color("text-sec"))
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 11)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
                         .contentShape(Rectangle())
-                        .background(model.page == page ? design.color("bg-card") : .clear,
-                                    in: RoundedRectangle(cornerRadius: 9))
-                        .overlay(RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(model.page == page ? design.color("ink") : .clear, lineWidth: 1))
+                        .background {
+                            if model.page == page {
+                                RoundedRectangle(cornerRadius: 11)
+                                    .fill(design.color("bg-card"))
+                                    .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(model.page == page ? .isSelected : [])
@@ -151,28 +144,25 @@ struct DesktopWindow: View {
             .padding(.horizontal, 9)
             .padding(.bottom, 19)
         }
-        .padding(.horizontal, 17)
-        .frame(width: 191)
+        .padding(.horizontal, 14)
+        .frame(width: 204)
         .background(design.color("bg-sidebar"))
-        .overlay(alignment: .trailing) { Rectangle().fill(design.color("ink").opacity(0.19)).frame(width: 1) }
+        .overlay(alignment: .trailing) { Rectangle().fill(design.color("ink").opacity(0.08)).frame(width: 1) }
     }
 
     private var topBar: some View {
         HStack {
             Text(model.page.rawValue)
-                .font(DesktopTypography.font(19, weight: 900))
+                .font(DesktopTypography.font(24, weight: 850))
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if model.page == .themes {
-                Button { model.importTheme() } label: {
-                    MascotLabel(title: "Import theme", model: model, sticker: "icon-import", symbol: "square.and.arrow.down")
-                }
+                Button("Import theme", systemImage: "square.and.arrow.down") { model.importTheme() }
                     .buttonStyle(StickerButton(design: design))
             }
         }
-        .padding(.horizontal, 34)
-        .frame(height: 62)
-        .background(design.color("bg-card"))
+        .padding(.horizontal, 40)
+        .frame(height: 76)
     }
 
     @ViewBuilder private var pageContent: some View {
@@ -187,14 +177,15 @@ struct DesktopWindow: View {
 
     private var themes: some View {
         VStack(alignment: .leading, spacing: 21) {
-            StickerCard(design: design, insets: 23) {
-                HStack(spacing: 22) {
-                    VStack(alignment: .leading, spacing: 11) {
-                        Label("Active theme", systemImage: "checkmark.circle")
-                            .font(DesktopTypography.font(12, weight: 850))
-                            .foregroundStyle(design.color("accent-ink"))
+            StickerCard(design: design, insets: 26) {
+                HStack(spacing: 26) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("ACTIVE THEME")
+                            .font(DesktopTypography.font(11, weight: 800))
+                            .tracking(0.8)
+                            .foregroundStyle(design.color("text-sec"))
                         Text(model.pack.name)
-                            .font(DesktopTypography.font(35, weight: 900))
+                            .font(DesktopTypography.font(30, weight: 850))
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                         Text("Choose a light or dark look, then pick a sticker for your desktop companion.")
@@ -202,9 +193,7 @@ struct DesktopWindow: View {
                             .foregroundStyle(design.color("text-sec"))
                             .fixedSize(horizontal: false, vertical: true)
                         if model.pack.id == "a-worthy", model.packDirectory == model.bundledDirectory {
-                            Button { model.page = .surfaces } label: {
-                    MascotLabel(title: "Customize desktop", model: model, sticker: "icon-desktop", symbol: "macwindow")
-                }
+                            Button("Customize desktop") { model.page = .surfaces }
                                 .buttonStyle(StickerButton(design: design, primary: true))
                                 .padding(.top, 3)
                         } else {
@@ -215,14 +204,22 @@ struct DesktopWindow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     wallpaperPreview
-                        .frame(maxWidth: 460)
+                        .frame(maxWidth: 440)
                         .frame(minWidth: 250)
+                }
+            }
+            if model.resource("mascot-economics") != nil {
+                StickerCard(design: design) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        CardTitle(title: "Subjects", symbol: "books.vertical", design: design, mascot: "mascot-subjects")
+                        SubjectStrip(model: model, design: design)
+                    }
                 }
             }
             if !model.savedThemes.isEmpty {
                 StickerCard(design: design) {
                     HStack {
-                        CardTitle(title: "Theme library", symbol: "books.vertical", design: design)
+                        CardTitle(title: "Theme library", symbol: "books.vertical", design: design, mascot: "mascot-resource_library")
                         Spacer()
                         Picker("Active theme", selection: Binding(get: { model.selectedThemeID }, set: model.useTheme)) {
                             Text("A-Worthy Education").tag(nil as UUID?)
@@ -235,7 +232,7 @@ struct DesktopWindow: View {
             HStack(alignment: .top, spacing: 19) {
                 StickerCard(design: design) {
                     VStack(alignment: .leading, spacing: 12) {
-                        CardTitle(title: "Appearance", symbol: "circle.lefthalf.filled", design: design)
+                        CardTitle(title: "Appearance", symbol: "circle.lefthalf.filled", design: design, mascot: "mascot-revision_tools")
                         HStack(spacing: 7) {
                             ForEach(AppearanceChoice.allCases) { mode in
                                 Button(mode.title) { model.setAppearance(mode) }
@@ -250,13 +247,11 @@ struct DesktopWindow: View {
                 }
                 StickerCard(design: design) {
                     VStack(alignment: .leading, spacing: 12) {
-                        CardTitle(title: "Restore", symbol: "arrow.counterclockwise", design: design)
+                        CardTitle(title: "Restore", symbol: "arrow.counterclockwise", design: design, mascot: "mascot-topic_checklist")
                         Text("Review backups and return to your original appearance.")
                             .font(DesktopTypography.font(13, weight: 600))
                             .foregroundStyle(design.color("text-sec"))
-                        Button { model.page = .recovery } label: {
-                    MascotLabel(title: "View recovery", model: model, sticker: "icon-restore", symbol: "arrow.right")
-                }
+                        Button("View recovery") { model.page = .recovery }
                             .buttonStyle(StickerButton(design: design))
                     }
                 }
@@ -282,23 +277,11 @@ struct DesktopWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityHidden(true)
             }
-            HStack(spacing: 7) {
-                ForEach(["folder.fill", "sparkle", "paintpalette.fill"], id: \.self) { icon in
-                    Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(design.color("accent-ink"))
-                        .frame(width: 21, height: 21)
-                        .background(design.color("bg-muted"), in: RoundedRectangle(cornerRadius: 5))
-                }
-            }
-            .padding(5)
-            .background(design.color("bg-card"), in: RoundedRectangle(cornerRadius: 8))
-            .padding(.bottom, 8)
-            .accessibilityHidden(true)
         }
-        .frame(height: 195)
+        .frame(height: 190)
         .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(design.color("ink"), lineWidth: 1.5))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(design.color("ink").opacity(0.12), lineWidth: 1))
         .accessibilityLabel("Desktop wallpaper preview")
     }
 
@@ -321,28 +304,24 @@ struct DesktopWindow: View {
             HStack(alignment: .top, spacing: 19) {
                 StickerCard(design: design) {
                     VStack(alignment: .leading, spacing: 12) {
-                        CardTitle(title: "Wallpaper", symbol: "photo", design: design)
+                        CardTitle(title: "Wallpaper", symbol: "photo", design: design, mascot: "mascot-home")
                         Text("Static wallpaper on one display. With more than one desktop Space, first turn on Show wallpaper on all Spaces in the guided steps.")
                             .font(DesktopTypography.font(13))
                             .foregroundStyle(design.color("text-sec"))
                         Toggle("I use one desktop Space, or Show on all Spaces is on", isOn: $model.oneSpaceConfirmed)
                             .font(DesktopTypography.font(12, weight: 700))
-                        Button { model.previewWallpaper(scheme) } label: {
-                    MascotLabel(title: "Review wallpaper", model: model, sticker: "icon-themes", symbol: "photo")
-                }
+                        Button("Review wallpaper") { model.previewWallpaper(scheme) }
                             .buttonStyle(StickerButton(design: design, primary: true))
                             .disabled(!model.desktopActionsUnlocked || !model.oneSpaceConfirmed)
                     }
                 }
                 StickerCard(design: design) {
                     VStack(alignment: .leading, spacing: 12) {
-                        CardTitle(title: "Folder icon", symbol: "folder", design: design)
+                        CardTitle(title: "Folder icon", symbol: "folder", design: design, mascot: "mascot-resource_library")
                         Text(model.selectedFolder.map(\.lastPathComponent) ?? "Choose a local folder with its default icon.")
                             .font(DesktopTypography.font(13))
                             .foregroundStyle(design.color("text-sec"))
-                        Button { model.chooseFolder() } label: {
-                    MascotLabel(title: "Choose folder", model: model, sticker: "icon-folder", symbol: "folder")
-                }
+                        Button("Choose folder") { model.chooseFolder() }
                             .buttonStyle(StickerButton(design: design))
                         Button("Review icon") { model.previewFolder(scheme) }
                             .buttonStyle(StickerButton(design: design, primary: true))
@@ -355,7 +334,7 @@ struct DesktopWindow: View {
             }
             StickerCard(design: design) {
                 VStack(alignment: .leading, spacing: 9) {
-                    CardTitle(title: "Widgets", symbol: "rectangle.on.rectangle", design: design)
+                    CardTitle(title: "Widgets", symbol: "rectangle.on.rectangle", design: design, mascot: "mascot-calendar_lessons")
                     Text("On the desktop, choose Edit Widgets and add A-Worthy Theme. Use the widget gallery again to remove it.")
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
@@ -372,7 +351,7 @@ struct DesktopWindow: View {
         VStack(alignment: .leading, spacing: 20) {
             StickerCard(design: design) {
                 VStack(alignment: .leading, spacing: 12) {
-                    CardTitle(title: "Restore original appearance", symbol: "arrow.counterclockwise", design: design)
+                    CardTitle(title: "Restore original appearance", symbol: "arrow.counterclockwise", design: design, mascot: "mascot-topic_checklist")
                     Text("Restore the earliest saved state for each A-Worthy change. Conflicts stay in the recovery list for review.")
                         .font(DesktopTypography.font(14))
                         .foregroundStyle(design.color("text-sec"))
@@ -389,7 +368,7 @@ struct DesktopWindow: View {
             }
             StickerCard(design: design) {
                 VStack(alignment: .leading, spacing: 10) {
-                    CardTitle(title: "Saved changes", symbol: "clock.arrow.circlepath", design: design)
+                    CardTitle(title: "Saved changes", symbol: "clock.arrow.circlepath", design: design, mascot: "mascot-resource_library")
                     FeatureRecoveryStatus(controller: model.features,
                                           hasOtherChanges: !model.outstanding.isEmpty || !model.pendingRecovery.isEmpty,
                                           design: design)
@@ -413,33 +392,61 @@ struct DesktopWindow: View {
     }
 }
 
+/// Looks up a theme asset by key; the window injects the active theme's lookup.
+private struct MascotResolverKey: EnvironmentKey {
+    static let defaultValue: @MainActor @Sendable (String) -> URL? = { _ in nil }
+}
+
+extension EnvironmentValues {
+    var mascotResolver: @MainActor @Sendable (String) -> URL? {
+        get { self[MascotResolverKey.self] }
+        set { self[MascotResolverKey.self] = newValue }
+    }
+}
+
+/// A card heading with the theme's mascot sticker, or `symbol` when the theme has none.
 struct CardTitle: View {
     let title: String
     let symbol: String
     let design: ThemeStyle
+    var mascot: String? = nil
+    @Environment(\.mascotResolver) private var resolve
 
     var body: some View {
-        Label(title, systemImage: symbol)
-            .font(DesktopTypography.font(17, weight: 875))
-            .symbolRenderingMode(.monochrome)
-            .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 10) {
+            if let mascot, let image = MascotImageCache.shared.image(resolve(mascot)) {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                    .frame(width: 34, height: 34)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(design.color("text-sec"))
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
+            }
+            Text(title).font(DesktopTypography.font(16, weight: 800))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
+/// A calm card: soft surface, hairline edge and a faint shadow.
 struct StickerCard<Content: View>: View {
     let design: ThemeStyle
-    var insets: CGFloat = 18
+    var insets: CGFloat = 20
     @ViewBuilder let content: Content
 
     var body: some View {
-        let outline = RoundedRectangle(cornerRadius: 15)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(insets)
             .background {
-                outline.fill(design.color("ink-shadow")).offset(x: 4, y: 4)
-                outline.fill(design.color("bg-card"))
-                outline.strokeBorder(design.color("ink"), lineWidth: 1.5)
+                shape.fill(design.color("bg-card"))
+                    .shadow(color: .black.opacity(0.05), radius: 10, y: 3)
+                shape.strokeBorder(design.color("ink").opacity(0.08), lineWidth: 1)
             }
     }
 }
@@ -451,13 +458,42 @@ struct StickerButton: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(DesktopTypography.font(12.5, weight: 850))
+            .font(DesktopTypography.font(13, weight: 750))
             .foregroundStyle(primary ? .white : design.color("text"))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .background(primary ? design.color("accent") : design.color("bg-card"), in: Capsule())
-            .overlay(Capsule().strokeBorder(design.color("ink"), lineWidth: 1))
-            .opacity(isEnabled ? configuration.isPressed ? 0.72 : 1 : 0.43)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(primary ? design.color("accent") : design.color("bg-muted"), in: Capsule())
+            .overlay(Capsule().strokeBorder(design.color("ink").opacity(primary ? 0 : 0.08), lineWidth: 1))
+            .opacity(isEnabled ? configuration.isPressed ? 0.75 : 1 : 0.45)
+    }
+}
+
+/// The subject mascots in a row, each with its name.
+struct SubjectStrip: View {
+    @ObservedObject var model: DesktopModel
+    let design: ThemeStyle
+
+    private static let subjects = [("english", "English"), ("mathematics", "Maths"), ("economics", "Economics"),
+                                   ("biology", "Biology"), ("chemistry", "Chemistry"), ("general_paper", "General Paper")]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(Self.subjects, id: \.0) { key, name in
+                if model.resource("mascot-" + key) != nil {
+                    VStack(spacing: 7) {
+                        MascotIcon(model: model, sticker: "mascot-" + key, symbol: "book", size: 56)
+                        Text(name)
+                            .font(DesktopTypography.font(12, weight: 700))
+                            .foregroundStyle(design.color("text-sec"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Subjects: " + Self.subjects.map(\.1).joined(separator: ", "))
     }
 }
 
@@ -496,22 +532,6 @@ struct MascotIcon: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
-    }
-}
-
-/// A button label with a mascot sticker in place of the usual symbol.
-struct MascotLabel: View {
-    let title: String
-    @ObservedObject var model: DesktopModel
-    let sticker: String
-    let symbol: String
-
-    var body: some View {
-        Label {
-            Text(title)
-        } icon: {
-            MascotIcon(model: model, sticker: sticker, symbol: symbol, size: 24)
-        }
     }
 }
 

@@ -67,11 +67,11 @@ enum DesktopPage: String, CaseIterable, Identifiable {
     /// The theme mascot icon for this page; `symbol` stands in when the theme has none.
     var sticker: String {
         switch self {
-        case .themes: "icon-themes"
-        case .surfaces: "icon-desktop"
-        case .launcher: "icon-launcher"
-        case .companion: "icon-companion"
-        case .recovery: "icon-restore"
+        case .themes: "mascot-subjects"
+        case .surfaces: "mascot-home"
+        case .launcher: "mascot-search"
+        case .companion: "mascot-classes_groups"
+        case .recovery: "mascot-topic_checklist"
         }
     }
 }

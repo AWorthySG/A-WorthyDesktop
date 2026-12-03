@@ -26,7 +26,7 @@ struct GuidedSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            CardTitle(title: restoring ? "Guided restore" : "Dock, menu bar and wallpaper", symbol: "slider.horizontal.3", design: design)
+            CardTitle(title: restoring ? "Guided restore" : "Dock, menu bar and wallpaper", symbol: "slider.horizontal.3", design: design, mascot: "mascot-settings")
             Text(restoring ? "Set the saved value in System Settings, then confirm what you see." :
                  "Check the existing value in System Settings. Save it here before making a guided change.")
                 .font(DesktopTypography.font(13))
@@ -107,14 +107,13 @@ struct CompanionPage: View {
                             .padding(12)
                             .frame(width: 174, height: 194)
                             .background(design.color("bg-muted"), in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(design.color("ink"), lineWidth: 1))
                             .accessibilityHidden(true)
                     }
                 }
             }
             StickerCard(design: design) {
                 VStack(alignment: .leading, spacing: 11) {
-                    CardTitle(title: "Menu bar", symbol: "menubar.rectangle", design: design)
+                    CardTitle(title: "Menu bar", symbol: "menubar.rectangle", design: design, mascot: "mascot-settings")
                     Text("Open the A-Worthy manager and launcher from a menu bar item.")
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
@@ -151,7 +150,7 @@ struct CompanionPage: View {
 
     private var everyday: some View {
         VStack(alignment: .leading, spacing: 11) {
-            CardTitle(title: "Every desktop, every day", symbol: "bolt", design: design)
+            CardTitle(title: "Every desktop, every day", symbol: "bolt", design: design, mascot: "mascot-revision_tools")
             Text("The top bar, companion and launcher appear on every desktop Space. Restore original appearance turns all of these off again.")
                 .font(DesktopTypography.font(13))
                 .foregroundStyle(design.color("text-sec"))
@@ -198,7 +197,7 @@ struct CompanionPage: View {
 
     private var lessons: some View {
         VStack(alignment: .leading, spacing: 11) {
-            CardTitle(title: "Lessons", symbol: "graduationcap", design: design)
+            CardTitle(title: "Lessons", symbol: "graduationcap", design: design, mascot: "mascot-calendar_lessons")
             Text("Lessons with a Zoom, Meet, Teams or Lessonspace link get a Join button in the top bar, the Today list and the launcher.")
                 .font(DesktopTypography.font(13))
                 .foregroundStyle(design.color("text-sec"))
@@ -243,7 +242,7 @@ struct CompanionPage: View {
 
     private var companionControls: some View {
         VStack(alignment: .leading, spacing: 13) {
-            CardTitle(title: "A-Worthy desktop companion", symbol: "sparkles", design: design)
+            CardTitle(title: "A-Worthy desktop companion", symbol: "sparkles", design: design, mascot: "mascot-classes_groups")
             Text("Choose a sticker and a corner. The companion stays still when idle and follows macOS Reduce Motion.")
                 .font(DesktopTypography.font(14))
                 .foregroundStyle(design.color("text-sec"))
