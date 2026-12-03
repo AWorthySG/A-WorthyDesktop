@@ -161,3 +161,17 @@ import Testing
     #expect(TopBarReveal.screenRect(fromWindowServer: CGRect(x: 10, y: 30, width: 100, height: 50), mainDisplayHeight: 1000)
             == CGRect(x: 10, y: 920, width: 100, height: 50))
 }
+
+@Test func topBarSplitsAroundTheNotchOnlyWhenTheMenuBarHides() {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    let left = CGRect(x: 0, y: 924, width: 645.5, height: 32), right = CGRect(x: 824.5, y: 924, width: 645.5, height: 32)
+    #expect(TopBarLayout.placement(screen: screen, leftOfNotch: left, rightOfNotch: right, menuBarHides: true)
+            == .split(strip: CGRect(x: 0, y: 924, width: 1470, height: 32), gap: 633.5...836.5))
+    #expect(TopBarLayout.placement(screen: screen, leftOfNotch: left, rightOfNotch: right, menuBarHides: false) == .below)
+    #expect(TopBarLayout.placement(screen: screen, leftOfNotch: nil, rightOfNotch: nil, menuBarHides: true) == .below)
+    let second = CGRect(x: 1470, y: 0, width: 1470, height: 956)
+    let secondLeft = CGRect(x: 1470, y: 924, width: 645.5, height: 32)
+    let secondRight = CGRect(x: 2294.5, y: 924, width: 645.5, height: 32)
+    #expect(TopBarLayout.placement(screen: second, leftOfNotch: secondLeft, rightOfNotch: secondRight, menuBarHides: true)
+            == .split(strip: CGRect(x: 1470, y: 924, width: 1470, height: 32), gap: 633.5...836.5))
+}
