@@ -82,12 +82,13 @@ private func app(_ name: String) -> DockLayout.Entry {
 @Test func stacksFoldRelatedAppsWhereTheFirstStood() {
     let entries = ["Finder", "Mail", "Calendar", "A-Worthy WhatsApp", "Claude", "ChatGPT", "Terminal"].map(app)
     let groups = DockLayout.grouped(entries)
-    #expect(groups.map(\.id) == ["pin:/Shortcuts/Finder.app", "stack:Chat", "pin:/Shortcuts/Calendar.app",
-                                  "stack:AI", "pin:/Shortcuts/Terminal.app"])
+    #expect(groups.map(\.id) == ["pin:/Shortcuts/Finder.app", "stack:Chat", "stack:Tools",
+                                  "pin:/Shortcuts/Claude.app", "pin:/Shortcuts/ChatGPT.app"])
     #expect(groups[1] == .stack(name: "Chat", members: [app("Mail"), app("A-Worthy WhatsApp")]))
+    #expect(groups[2] == .stack(name: "Tools", members: [app("Calendar"), app("Terminal")]))
 }
 
 @Test func aLoneStackMemberStaysAPlainTile() {
-    let groups = DockLayout.grouped(["Finder", "Claude", "Mail"].map(app))
-    #expect(groups == ["Finder", "Claude", "Mail"].map { .single(app($0)) })
+    let groups = DockLayout.grouped(["Finder", "Terminal", "Mail"].map(app))
+    #expect(groups == ["Finder", "Terminal", "Mail"].map { .single(app($0)) })
 }

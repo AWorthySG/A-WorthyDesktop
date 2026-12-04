@@ -77,7 +77,7 @@ public enum DockLayout {
 
     public static let defaultStacks = [
         Stack(name: "Chat", members: ["Mail", "WhatsApp", "Telegram"]),
-        Stack(name: "AI", members: ["Claude", "ChatGPT"]),
+        Stack(name: "Tools", members: ["Calendar", "Settings", "PDFgear", "Terminal"]),
         Stack(name: "A-Worthy", members: ["A-Worthy", "Whiteboard", "Adventure", "LMS", "Lure Master"]),
     ]
 
