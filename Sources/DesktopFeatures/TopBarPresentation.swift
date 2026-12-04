@@ -435,7 +435,7 @@ private struct TopBarContent: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Date and time")
         .accessibilityValue(TopBarClock.spokenText(for: date))
-        action(.settings, title: "Theme settings", compact: true, invoke: openManager)
+        action(.settings, title: "Settings", compact: true) { SettingsMenu.show(openManager: openManager) }
     }
 
     private func joinButton(_ lesson: AgendaEvent, link: URL, compact: Bool, open: @escaping (URL) -> Void) -> some View {
@@ -816,5 +816,38 @@ enum QuickApps {
         } else {
             NSWorkspace.shared.openApplication(at: app.url, configuration: NSWorkspace.OpenConfiguration())
         }
+    }
+}
+
+/// The top bar's cog: a menu at the pointer for the Mac's System Settings or A-Worthy Desktop's own.
+@MainActor
+enum SettingsMenu {
+    static func show(openManager: @escaping () -> Void) {
+        let menu = NSMenu()
+        let system = NSMenuItem(title: "System Settings…", action: #selector(Target.run(_:)), keyEquivalent: "")
+        system.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        system.representedObject = Target.Box {
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/System Settings.app"),
+                                               configuration: .init())
+        }
+        let own = NSMenuItem(title: "A-Worthy Settings…", action: #selector(Target.run(_:)), keyEquivalent: "")
+        own.image = NSImage(systemSymbolName: "swatchpalette", accessibilityDescription: nil)
+        own.representedObject = Target.Box(openManager)
+        for item in [system, own] {
+            item.target = Target.shared
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    @MainActor private final class Target: NSObject {
+        static let shared = Target()
+
+        final class Box: NSObject {
+            let run: () -> Void
+            init(_ run: @escaping () -> Void) { self.run = run }
+        }
+
+        @objc func run(_ item: NSMenuItem) { (item.representedObject as? Box)?.run() }
     }
 }

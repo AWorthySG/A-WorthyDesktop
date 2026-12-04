@@ -143,8 +143,12 @@ final class DesktopModel: ObservableObject {
             if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" || $0.title == "A-Worthy Desktop" }),
                window.isVisible || window.isMiniaturized {
                 window.makeKeyAndOrderFront(nil)
-            } else {
-                self?.openManagerWindow?()
+            } else if let open = self?.openManagerWindow {
+                open()
+            } else if let url = URL(string: "aworthydesktop://themes") {
+                // The window has not appeared since launch, so SwiftUI has not handed over a way to open it;
+                // the app's own link opens it on the Themes page.
+                NSWorkspace.shared.open(url)
             }
         }
         features.onModeAppearance = { [weak self] appearance in
