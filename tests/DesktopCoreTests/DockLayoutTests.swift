@@ -74,3 +74,21 @@ private func running(_ id: String) -> DockLayout.Running {
     #expect(!DockLayout.hasBuiltInCaption(bundleID: "com.google.Chrome.app.jphfepaklgbnlpandijbcmcmpbleiann"))
     #expect(!DockLayout.hasBuiltInCaption(bundleID: nil))
 }
+
+private func app(_ name: String) -> DockLayout.Entry {
+    .pinned(pinned(name, target: "test." + name), running: false)
+}
+
+@Test func stacksFoldRelatedAppsWhereTheFirstStood() {
+    let entries = ["Finder", "Mail", "Calendar", "A-Worthy WhatsApp", "Claude", "ChatGPT", "Terminal"].map(app)
+    let groups = DockLayout.grouped(entries)
+    #expect(groups.map(\.id) == ["pin:/Shortcuts/Finder.app", "stack:Chat", "stack:Tools",
+                                  "pin:/Shortcuts/Claude.app", "pin:/Shortcuts/ChatGPT.app"])
+    #expect(groups[1] == .stack(name: "Chat", members: [app("Mail"), app("A-Worthy WhatsApp")]))
+    #expect(groups[2] == .stack(name: "Tools", members: [app("Calendar"), app("Terminal")]))
+}
+
+@Test func aLoneStackMemberStaysAPlainTile() {
+    let groups = DockLayout.grouped(["Finder", "Terminal", "Mail"].map(app))
+    #expect(groups == ["Finder", "Terminal", "Mail"].map { .single(app($0)) })
+}

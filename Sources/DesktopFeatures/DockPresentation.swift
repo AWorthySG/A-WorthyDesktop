@@ -44,6 +44,57 @@ final class DockModel: ObservableObject {
         alwaysShowNames.toggle()
         UserDefaults.standard.set(alwaysShowNames, forKey: "DockAlwaysShowNames")
     }
+
+    /// Chat, AI and A-Worthy apps each fold into one tile, unless turned off.
+    @Published private(set) var stacksOn = !UserDefaults.standard.bool(forKey: "DockStacksOff")
+
+    func toggleStacks() {
+        stacksOn.toggle()
+        UserDefaults.standard.set(!stacksOn, forKey: "DockStacksOff")
+    }
+
+    /// The pinned apps as dock tiles, with stacks folded in.
+    var pinnedGroups: [DockLayout.Group] {
+        stacksOn ? DockLayout.grouped(pinned) : pinned.map(DockLayout.Group.single)
+    }
+
+    private var stackIcons: [String: NSImage] = [:]
+
+    /// Up to four member icons in a two-by-two grid on a soft rounded tile, like a folder on iPhone.
+    func stackIcon(_ members: [DockLayout.Entry]) -> NSImage {
+        let key = members.map(\.id).joined(separator: "|")
+        if let done = stackIcons[key] { return done }
+        let side: CGFloat = 256
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+            let tile = NSRect(x: 18, y: 10, width: side - 36, height: side - 36)
+            let shape = NSBezierPath(roundedRect: tile, xRadius: 48, yRadius: 48)
+            NSColor.white.withAlphaComponent(0.85).setFill()
+            shape.fill()
+            NSColor(calibratedRed: 0.13, green: 0.17, blue: 0.27, alpha: 0.35).setStroke()
+            shape.lineWidth = 4
+            shape.stroke()
+            let cell = (tile.width - 30) / 2
+            for (index, member) in members.prefix(4).enumerated() {
+                let x = tile.minX + 10 + CGFloat(index % 2) * (cell + 10)
+                let y = tile.minY + 10 + CGFloat(index / 2) * (cell + 10)
+                self.icon(for: member).draw(in: NSRect(x: x, y: y, width: cell, height: cell))
+            }
+            return true
+        }
+        stackIcons[key] = image
+        return image
+    }
+
+    /// The stack whose apps are popped up above it, if any.
+    @Published var openStack: String?
+
+    /// The members' unread counts added up, or the first that is not a number.
+    func stackBadge(_ members: [DockLayout.Entry]) -> String? {
+        let badges = members.compactMap(badge(for:))
+        guard !badges.isEmpty else { return nil }
+        let numbers = badges.compactMap(Int.init)
+        return numbers.count == badges.count ? String(numbers.reduce(0, +)) : badges[0]
+    }
     @Published private(set) var lessonMinutes: Int? = {
         let saved = UserDefaults.standard.integer(forKey: "DockLessonMinutes")
         return saved > 0 ? saved : nil
@@ -545,7 +596,7 @@ struct DockBar: View {
 
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
-        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count + 2
+        let count = CGFloat(model.pinnedGroups.count + model.extras.count + model.folders.count + 2
                             + (model.lessonStudentFolder == nil ? 0 : 1))
         let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + 2) * 14
         let fit = (screenWidth - 36 - separators) / max(count, 1) - 8
@@ -554,7 +605,12 @@ struct DockBar: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            ForEach(model.pinned) { entry in tile(entry) }
+            ForEach(model.pinnedGroups) { group in
+                switch group {
+                case .single(let entry): tile(entry)
+                case .stack(let name, let members): stackTile(name, members)
+                }
+            }
             if !model.extras.isEmpty {
                 separator
                 ForEach(model.extras) { entry in tile(entry) }
@@ -580,6 +636,7 @@ struct DockBar: View {
             Button("Add App to Dock…") { model.chooseApps() }
             Toggle("Always Show Names", isOn: Binding(get: { model.alwaysShowNames },
                                                       set: { _ in model.toggleAlwaysShowNames() }))
+            stacksToggle
             if !model.badgesAllowed { Button("Show Unread Counts…") { model.showUnreadCounts() } }
         }
         .padding(.leading, 2)
@@ -598,6 +655,28 @@ struct DockBar: View {
             .padding(.horizontal, 4)
             .padding(.bottom, 9)
             .accessibilityHidden(true)
+    }
+
+    private var stacksToggle: some View {
+        Toggle("Group Apps into Stacks", isOn: Binding(get: { model.stacksOn }, set: { _ in model.toggleStacks() }))
+    }
+
+    private func stackTile(_ name: String, _ members: [DockLayout.Entry]) -> some View {
+        DockTile(image: model.stackIcon(members), name: name + ": " + members.map(model.name(for:)).joined(separator: ", "),
+                 caption: name, running: members.contains(where: model.isRunning), badge: model.stackBadge(members),
+                 palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
+                 open: { model.openStack = model.openStack == name ? nil : name }, drop: nil) {
+            ForEach(members) { member in
+                Button("Open " + model.name(for: member)) { model.open(member) }
+            }
+            Divider()
+            stacksToggle
+        }
+        .popover(isPresented: Binding(get: { model.openStack == name },
+                                      set: { if !$0, model.openStack == name { model.openStack = nil } }),
+                 arrowEdge: .top) {
+            StackGrid(model: model, name: name, members: members, palette: palette)
+        }
     }
 
     private func tile(_ entry: DockLayout.Entry) -> some View {
@@ -737,6 +816,98 @@ struct DockBar: View {
             Button("Remove from Dock") { model.remove(folder) }
             Button("Add App to Dock…") { model.chooseApps() }
         }
+    }
+}
+
+/// A stack's apps popped up above its tile: large icons with their names, unread counts and running dots.
+/// Clicking one opens it; the number keys 1 to 9 open them in order.
+@MainActor
+private struct StackGrid: View {
+    @ObservedObject var model: DockModel
+    let name: String
+    let members: [DockLayout.Entry]
+    let palette: DesktopFeaturesPalette
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(name)
+                .font(TopBarTypography.font(20, weight: 900))
+                .foregroundStyle(Color(nsColor: palette.foreground))
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(136), spacing: 12), count: members.count == 4 ? 2 : min(members.count, 3)),
+                      spacing: 14) {
+                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
+                    StackGridButton(image: model.icon(for: member), name: model.name(for: member),
+                                    running: model.isRunning(member), badge: model.badge(for: member),
+                                    number: index + 1, palette: palette) {
+                        model.openStack = nil
+                        model.open(member)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .background(Color(nsColor: palette.surface))
+        .colorScheme(palette.dark ? .dark : .light)
+        .background {
+            // The number keys open the apps in order.
+            ForEach(Array(members.prefix(9).enumerated()), id: \.element.id) { index, member in
+                Button("") { model.openStack = nil; model.open(member) }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [])
+                    .opacity(0)
+            }
+        }
+    }
+}
+
+@MainActor
+private struct StackGridButton: View {
+    let image: NSImage
+    let name: String
+    let running: Bool
+    let badge: String?
+    let number: Int
+    let palette: DesktopFeaturesPalette
+    let open: () -> Void
+    @StateObject private var state = DockTileState()
+
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: 4) {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 100, height: 100)
+                    .overlay(alignment: .topTrailing) {
+                        if let badge {
+                            Text(badge)
+                                .font(TopBarTypography.font(14, weight: 900))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 26, minHeight: 26)
+                                .background(Color(red: 0.89, green: 0.22, blue: 0.21), in: Capsule())
+                                .offset(x: 6, y: -4)
+                        }
+                    }
+                Text(name)
+                    .font(TopBarTypography.font(17, weight: 800))
+                    .foregroundStyle(Color(nsColor: palette.foreground))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Circle()
+                    .fill(running ? palette.focus : .clear)
+                    .frame(width: 7, height: 7)
+            }
+            .padding(.vertical, 10)
+            .frame(width: 136)
+            .background(state.hovering ? palette.outline.opacity(0.12) : .clear,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { state.hovering = $0 }
+        .help("\(name)  (\(number))")
+        .accessibilityLabel([name, running ? "running" : nil, badge.map { "\($0) unread" }].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -955,8 +1126,9 @@ final class DockPresentation: NSObject {
         let point = NSEvent.mouseLocation
         let show: Bool
         if revealed {
-            // Stay up while the pointer is over the dock or just above it.
-            show = panel.frame.insetBy(dx: -12, dy: -24).contains(point)
+            // Stay up while the pointer is over the dock or just above it,
+            // and while a stack's apps are popped up above it.
+            show = model.openStack != nil || panel.frame.insetBy(dx: -12, dy: -24).contains(point)
         } else {
             show = point.y <= screen.frame.minY + 2 && screen.frame.minX...screen.frame.maxX ~= point.x
         }
@@ -1093,3 +1265,4 @@ enum SystemDock {
         return process.terminationStatus == 0
     }
 }
+
