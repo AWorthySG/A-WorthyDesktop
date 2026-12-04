@@ -286,7 +286,7 @@ public enum TopBarReveal {
 /// slides down above it rather than over it. Otherwise it sits below the menu bar.
 public enum TopBarLayout {
     public enum Placement: Equatable, Sendable {
-        /// The strip just below the menu bar's, as tall as it, and the clear gap lined up with the camera
+        /// The strip just below the menu bar's, a little taller than it, and the clear gap lined up with the camera
         /// in the strip's own coordinates, from its left edge.
         case split(strip: CGRect, gap: ClosedRange<Double>)
         case below
@@ -296,12 +296,15 @@ public enum TopBarLayout {
     public static let notchMargin: Double = 12
     /// Space between the menu bar's strip and the top bar beneath it.
     public static let menuBarGap: Double = 2
+    /// How much taller the split bar is than the menu bar's strip.
+    public static let extraHeight: Double = 8
 
     public static func placement(screen: CGRect, leftOfNotch: CGRect?, rightOfNotch: CGRect?,
                                  menuBarHides: Bool) -> Placement {
         guard menuBarHides, let left = leftOfNotch, let right = rightOfNotch,
               right.minX > left.maxX, left.height >= 24 else { return .below }
-        let strip = CGRect(x: screen.minX, y: left.minY - left.height - menuBarGap, width: screen.width, height: left.height)
+        let height = left.height + extraHeight
+        let strip = CGRect(x: screen.minX, y: left.minY - height - menuBarGap, width: screen.width, height: height)
         return .split(strip: strip, gap: (left.maxX - screen.minX - notchMargin)...(right.minX - screen.minX + notchMargin))
     }
 }

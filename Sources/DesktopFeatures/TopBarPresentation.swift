@@ -319,8 +319,8 @@ private struct TopBarContent: View {
     /// Split either side of the camera, just below the menu bar strip, slimmer to fit.
     var split: ClosedRange<CGFloat>? = nil
 
-    /// Sizes shrink to fit a strip as tall as the menu bar.
-    private var s: CGFloat { split == nil ? 1 : 0.72 }
+    /// Sizes shrink to fit the split strip, a little taller than the menu bar.
+    private var s: CGFloat { split == nil ? 1 : 0.88 }
 
     private var ink: Color { Color(nsColor: palette.foreground) }
     private var paper: Color { Color(nsColor: palette.surface) }
