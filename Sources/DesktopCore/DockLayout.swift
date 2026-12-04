@@ -54,6 +54,62 @@ public enum DockLayout {
             case .running(let app): "run:" + app.bundleID
             }
         }
+        /// The caption under the tile.
+        public var caption: String {
+            switch self {
+            case .pinned(let app, _): DockLayout.label(for: app.pin.name)
+            case .running(let app): DockLayout.label(for: app.name)
+            }
+        }
+    }
+
+    /// Related apps folded into one dock tile that pops up its members.
+    public struct Stack: Equatable, Sendable {
+        public let name: String
+        /// Dock captions of the apps it holds, as `label(for:)` gives them.
+        public let members: Set<String>
+
+        public init(name: String, members: Set<String>) {
+            self.name = name
+            self.members = members
+        }
+    }
+
+    public static let defaultStacks = [
+        Stack(name: "Chat", members: ["Mail", "WhatsApp", "Telegram"]),
+        Stack(name: "AI", members: ["Claude", "ChatGPT"]),
+        Stack(name: "A-Worthy", members: ["A-Worthy", "Whiteboard", "Adventure", "LMS", "Lure Master"]),
+    ]
+
+    /// A dock tile: one app, or a stack of several.
+    public enum Group: Equatable, Sendable, Identifiable {
+        case single(Entry)
+        case stack(name: String, members: [Entry])
+
+        public var id: String {
+            switch self {
+            case .single(let entry): entry.id
+            case .stack(let name, _): "stack:" + name
+            }
+        }
+    }
+
+    /// Entries in order, with each stack's apps folded into one tile where the first of them stood.
+    /// A stack needs at least two of its apps in the dock; a lone member stays a plain tile.
+    public static func grouped(_ entries: [Entry], into stacks: [Stack] = defaultStacks) -> [Group] {
+        let captions = entries.map(\.caption)
+        let members = stacks.map { stack in entries.indices.filter { stack.members.contains(captions[$0]) } }
+        var placed = Set<Int>(), groups: [Group] = []
+        for (index, entry) in entries.enumerated() {
+            guard let s = members.firstIndex(where: { $0.count >= 2 && $0.contains(index) }) else {
+                groups.append(.single(entry))
+                continue
+            }
+            if placed.insert(s).inserted {
+                groups.append(.stack(name: stacks[s].name, members: members[s].map { entries[$0] }))
+            }
+        }
+        return groups
     }
 
     /// Pinned apps in Dock order with running dots, then running apps that nothing pinned stands for.

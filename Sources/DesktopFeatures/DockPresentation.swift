@@ -44,6 +44,71 @@ final class DockModel: ObservableObject {
         alwaysShowNames.toggle()
         UserDefaults.standard.set(alwaysShowNames, forKey: "DockAlwaysShowNames")
     }
+
+    /// Chat, AI and A-Worthy apps each fold into one tile, unless turned off.
+    @Published private(set) var stacksOn = !UserDefaults.standard.bool(forKey: "DockStacksOff")
+
+    func toggleStacks() {
+        stacksOn.toggle()
+        UserDefaults.standard.set(!stacksOn, forKey: "DockStacksOff")
+    }
+
+    /// The pinned apps as dock tiles, with stacks folded in.
+    var pinnedGroups: [DockLayout.Group] {
+        stacksOn ? DockLayout.grouped(pinned) : pinned.map(DockLayout.Group.single)
+    }
+
+    private var stackIcons: [String: NSImage] = [:]
+
+    /// Up to four member icons in a two-by-two grid on a soft rounded tile, like a folder on iPhone.
+    func stackIcon(_ members: [DockLayout.Entry]) -> NSImage {
+        let key = members.map(\.id).joined(separator: "|")
+        if let done = stackIcons[key] { return done }
+        let side: CGFloat = 256
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+            let tile = NSRect(x: 18, y: 10, width: side - 36, height: side - 36)
+            let shape = NSBezierPath(roundedRect: tile, xRadius: 48, yRadius: 48)
+            NSColor.white.withAlphaComponent(0.85).setFill()
+            shape.fill()
+            NSColor(calibratedRed: 0.13, green: 0.17, blue: 0.27, alpha: 0.35).setStroke()
+            shape.lineWidth = 4
+            shape.stroke()
+            let cell = (tile.width - 30) / 2
+            for (index, member) in members.prefix(4).enumerated() {
+                let x = tile.minX + 10 + CGFloat(index % 2) * (cell + 10)
+                let y = tile.minY + 10 + CGFloat(index / 2) * (cell + 10)
+                self.icon(for: member).draw(in: NSRect(x: x, y: y, width: cell, height: cell))
+            }
+            return true
+        }
+        stackIcons[key] = image
+        return image
+    }
+
+    /// A stack's apps in a menu at the pointer, with unread counts.
+    func showStack(_ members: [DockLayout.Entry]) {
+        let menu = NSMenu()
+        for member in members {
+            let badge = badge(for: member).map { "  (\($0))" } ?? ""
+            let item = NSMenuItem(title: name(for: member) + badge, action: #selector(MenuAction.run(_:)), keyEquivalent: "")
+            let image = icon(for: member).copy() as? NSImage
+            image?.size = NSSize(width: 32, height: 32)
+            item.image = image
+            item.state = isRunning(member) ? .mixed : .off
+            item.target = MenuAction.shared
+            item.representedObject = MenuAction.Box { [weak self] in self?.open(member) }
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    /// The members' unread counts added up, or the first that is not a number.
+    func stackBadge(_ members: [DockLayout.Entry]) -> String? {
+        let badges = members.compactMap(badge(for:))
+        guard !badges.isEmpty else { return nil }
+        let numbers = badges.compactMap(Int.init)
+        return numbers.count == badges.count ? String(numbers.reduce(0, +)) : badges[0]
+    }
     @Published private(set) var lessonMinutes: Int? = {
         let saved = UserDefaults.standard.integer(forKey: "DockLessonMinutes")
         return saved > 0 ? saved : nil
@@ -545,7 +610,7 @@ struct DockBar: View {
 
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
-        let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count + 2
+        let count = CGFloat(model.pinnedGroups.count + model.extras.count + model.folders.count + 2
                             + (model.lessonStudentFolder == nil ? 0 : 1))
         let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + 2) * 14
         let fit = (screenWidth - 36 - separators) / max(count, 1) - 8
@@ -554,7 +619,12 @@ struct DockBar: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            ForEach(model.pinned) { entry in tile(entry) }
+            ForEach(model.pinnedGroups) { group in
+                switch group {
+                case .single(let entry): tile(entry)
+                case .stack(let name, let members): stackTile(name, members)
+                }
+            }
             if !model.extras.isEmpty {
                 separator
                 ForEach(model.extras) { entry in tile(entry) }
@@ -580,6 +650,7 @@ struct DockBar: View {
             Button("Add App to Dock…") { model.chooseApps() }
             Toggle("Always Show Names", isOn: Binding(get: { model.alwaysShowNames },
                                                       set: { _ in model.toggleAlwaysShowNames() }))
+            stacksToggle
             if !model.badgesAllowed { Button("Show Unread Counts…") { model.showUnreadCounts() } }
         }
         .padding(.leading, 2)
@@ -598,6 +669,23 @@ struct DockBar: View {
             .padding(.horizontal, 4)
             .padding(.bottom, 9)
             .accessibilityHidden(true)
+    }
+
+    private var stacksToggle: some View {
+        Toggle("Group Apps into Stacks", isOn: Binding(get: { model.stacksOn }, set: { _ in model.toggleStacks() }))
+    }
+
+    private func stackTile(_ name: String, _ members: [DockLayout.Entry]) -> some View {
+        DockTile(image: model.stackIcon(members), name: name + ": " + members.map(model.name(for:)).joined(separator: ", "),
+                 caption: name, running: members.contains(where: model.isRunning), badge: model.stackBadge(members),
+                 palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
+                 open: { model.showStack(members) }, drop: nil) {
+            ForEach(members) { member in
+                Button("Open " + model.name(for: member)) { model.open(member) }
+            }
+            Divider()
+            stacksToggle
+        }
     }
 
     private func tile(_ entry: DockLayout.Entry) -> some View {
@@ -1092,4 +1180,17 @@ enum SystemDock {
         process.waitUntilExit()
         return process.terminationStatus == 0
     }
+}
+
+/// Runs the closure a menu item carries, for menus built in AppKit.
+@MainActor
+final class MenuAction: NSObject {
+    static let shared = MenuAction()
+
+    final class Box: NSObject {
+        let run: () -> Void
+        init(_ run: @escaping () -> Void) { self.run = run }
+    }
+
+    @objc func run(_ item: NSMenuItem) { (item.representedObject as? Box)?.run() }
 }
