@@ -83,8 +83,8 @@ final class TopBarPresentation: NSObject {
             panel.isExcludedFromWindowsMenu = true
             panel.isReleasedWhenClosed = false
             panel.animationBehavior = .none
-            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-            // Above app windows, so the time and lesson are always in view, and below the launcher and
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+            // Above app windows, full-screen ones included, so the time and lesson are always in view, and below the launcher and
             // floating palettes.
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue - 1)
             self.status = status
