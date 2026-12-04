@@ -135,7 +135,7 @@ final class TopBarPresentation: NSObject {
         if case .split(let strip, let gap) = TopBarLayout.placement(
             screen: screen.frame, leftOfNotch: screen.auxiliaryTopLeftArea, rightOfNotch: screen.auxiliaryTopRightArea,
             menuBarHides: menuBarHides) {
-            // In the strip beside the camera, where windows never reach, as the menu bar does.
+            // Split like the menu bar, just below its strip, so the menu bar slides down above it.
             let range = CGFloat(gap.lowerBound)...CGFloat(gap.upperBound)
             if status?.split != range { status?.split = range }
             panel.setFrame(strip, display: true)
@@ -316,10 +316,10 @@ private struct TopBarContent: View {
     /// The theme's logo mark; the drawn spark stands in when a theme has none.
     var brandMark: NSImage? = nil
     var lessons: LessonActions? = nil
-    /// Split either side of the camera in the top strip, slimmer to fit it.
+    /// Split either side of the camera, just below the menu bar strip, slimmer to fit.
     var split: ClosedRange<CGFloat>? = nil
 
-    /// Sizes shrink to fit the 32-point strip beside the camera.
+    /// Sizes shrink to fit a strip as tall as the menu bar.
     private var s: CGFloat { split == nil ? 1 : 0.72 }
 
     private var ink: Color { Color(nsColor: palette.foreground) }

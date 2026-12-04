@@ -281,25 +281,27 @@ public enum TopBarReveal {
     }
 }
 
-/// Where the top bar goes. On a display with a camera notch and a menu bar that hides itself, it sits in
-/// the strip along the top that windows never use, split either side of the camera like the macOS menu
-/// bar. Otherwise it sits below the menu bar.
+/// Where the top bar goes. On a display with a camera notch and a menu bar that hides itself, it sits just
+/// below the menu bar's strip, split either side of the camera like the macOS menu bar, so the menu bar
+/// slides down above it rather than over it. Otherwise it sits below the menu bar.
 public enum TopBarLayout {
     public enum Placement: Equatable, Sendable {
-        /// The strip across the top of the screen, and the clear gap around the camera in the strip's own
-        /// coordinates, from its left edge.
+        /// The strip just below the menu bar's, as tall as it, and the clear gap lined up with the camera
+        /// in the strip's own coordinates, from its left edge.
         case split(strip: CGRect, gap: ClosedRange<Double>)
         case below
     }
 
     /// Clear space kept either side of the camera.
     public static let notchMargin: Double = 12
+    /// Space between the menu bar's strip and the top bar beneath it.
+    public static let menuBarGap: Double = 2
 
     public static func placement(screen: CGRect, leftOfNotch: CGRect?, rightOfNotch: CGRect?,
                                  menuBarHides: Bool) -> Placement {
         guard menuBarHides, let left = leftOfNotch, let right = rightOfNotch,
               right.minX > left.maxX, left.height >= 24 else { return .below }
-        let strip = CGRect(x: screen.minX, y: left.minY, width: screen.width, height: left.height)
+        let strip = CGRect(x: screen.minX, y: left.minY - left.height - menuBarGap, width: screen.width, height: left.height)
         return .split(strip: strip, gap: (left.maxX - screen.minX - notchMargin)...(right.minX - screen.minX + notchMargin))
     }
 }
