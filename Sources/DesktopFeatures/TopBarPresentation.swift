@@ -131,28 +131,18 @@ final class TopBarPresentation: NSObject {
             return
         }
         displayID = Self.id(of: screen)
-        let menuBarHides = UserDefaults.standard.bool(forKey: "_HIHideMenuBar")
-        if case .split(let strip, let gap) = TopBarLayout.placement(
-            screen: screen.frame, leftOfNotch: screen.auxiliaryTopLeftArea, rightOfNotch: screen.auxiliaryTopRightArea,
-            menuBarHides: menuBarHides) {
-            // In the strip beside the camera, where windows never reach, as the menu bar does.
-            let range = CGFloat(gap.lowerBound)...CGFloat(gap.upperBound)
-            if status?.split != range { status?.split = range }
-            panel.setFrame(strip, display: true)
-        } else {
-            if status?.split != nil { status?.split = nil }
-            let visible = screen.visibleFrame
-            let height = AworthyTopBarSnapshot.height
-            let width = min(AworthyTopBarSnapshot.preferredWidth, visible.width - 28)
-            let safeTop = min(visible.maxY, screen.frame.maxY - max(28, screen.safeAreaInsets.top))
-            guard width >= 282, safeTop - visible.minY >= height + 7 else {
-                panel.orderOut(nil)
-                status?.stop()
-                return
-            }
-            panel.setFrame(NSRect(x: visible.midX - width / 2, y: safeTop - height - 7,
-                                  width: width, height: height), display: true)
+        // Below the menu bar's strip, so a menu bar that hides itself slides down above the bar, not over it.
+        let visible = screen.visibleFrame
+        let height = AworthyTopBarSnapshot.height
+        let width = min(AworthyTopBarSnapshot.preferredWidth, visible.width - 28)
+        let safeTop = min(visible.maxY, screen.frame.maxY - max(NSStatusBar.system.thickness, screen.safeAreaInsets.top))
+        guard width >= 282, safeTop - visible.minY >= height + 7 else {
+            panel.orderOut(nil)
+            status?.stop()
+            return
         }
+        panel.setFrame(NSRect(x: visible.midX - width / 2, y: safeTop - height - 7,
+                              width: width, height: height), display: true)
         panel.orderFrontRegardless()
         status?.start()
     }
@@ -210,8 +200,6 @@ private final class TopBarHostingView: NSHostingView<LiveTopBar> {
 
 @MainActor
 private final class TopBarStatus: ObservableObject {
-    /// The clear gap around the camera while the bar sits split in the top strip; nil below the menu bar.
-    @Published var split: ClosedRange<CGFloat>?
     @Published private(set) var connectedViaWiFi: Bool?
     @Published private(set) var batteryPercent: Int?
     @Published private(set) var charging = false
@@ -289,7 +277,7 @@ private struct LiveTopBar: View {
             TopBarContent(palette: palette, connectedViaWiFi: status.connectedViaWiFi,
                           batteryPercent: status.batteryPercent, charging: status.charging,
                           date: entry.date, openManager: openManager, openLauncher: openLauncher,
-                          agenda: snapshot, brandMark: brandMark, lessons: lessons, split: status.split)
+                          agenda: snapshot, brandMark: brandMark, lessons: lessons)
         }
     }
 }
@@ -316,11 +304,6 @@ private struct TopBarContent: View {
     /// The theme's logo mark; the drawn spark stands in when a theme has none.
     var brandMark: NSImage? = nil
     var lessons: LessonActions? = nil
-    /// Split either side of the camera in the top strip, slimmer to fit it.
-    var split: ClosedRange<CGFloat>? = nil
-
-    /// Sizes shrink to fit the 32-point strip beside the camera.
-    private var s: CGFloat { split == nil ? 1 : 0.72 }
 
     private var ink: Color { Color(nsColor: palette.foreground) }
     private var paper: Color { Color(nsColor: palette.surface) }
@@ -338,9 +321,7 @@ private struct TopBarContent: View {
     }
 
     var body: some View {
-        Group {
-            if let split { splitBody(gap: split) } else { fullBody }
-        }
+        fullBody
         .foregroundStyle(ink)
         .colorScheme(palette.dark ? .dark : .light)
         .accessibilityElement(children: .contain)
@@ -363,43 +344,12 @@ private struct TopBarContent: View {
         }
     }
 
-    /// Two halves either side of the camera, like the macOS menu bar, with clear space between them.
-    private func splitBody(gap: ClosedRange<CGFloat>) -> some View {
-        GeometryReader { proxy in
-            let height = max(0, proxy.size.height - 4)
-            HStack(spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    half(height: height) { leftItems(compact: false) }
-                    half(height: height) { leftItems(compact: true) }
-                }
-                .padding(.leading, 14)
-                .frame(width: max(0, gap.lowerBound), alignment: .leading)
-                Color.clear.frame(width: max(0, gap.upperBound - gap.lowerBound))
-                ViewThatFits(in: .horizontal) {
-                    half(height: height) { rightItems(compact: false) }
-                    half(height: height) { rightItems(compact: true) }
-                }
-                .padding(.trailing, 14)
-                .frame(width: max(0, proxy.size.width - gap.upperBound), alignment: .trailing)
-            }
-            .frame(height: proxy.size.height, alignment: .center)
-        }
-    }
-
-    private func half<Content: View>(height: CGFloat, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 7) { content() }
-            .padding(.horizontal, 7)
-            .frame(height: height)
-            .fixedSize(horizontal: true, vertical: false)
-            .background { casing(radius: 11, shadow: CGSize(width: 1, height: 1.5)) }
-    }
-
     private func casing(radius: CGFloat, shadow: CGSize) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius)
         return ZStack {
             shape.fill(palette.shadow).offset(shadow)
             shape.fill(paper)
-            shape.strokeBorder(palette.outline, lineWidth: split == nil ? 2 : 1.5)
+            shape.strokeBorder(palette.outline, lineWidth: 2)
         }
     }
 
@@ -428,7 +378,7 @@ private struct TopBarContent: View {
         }
         chip {
             Text(TopBarClock.text(for: date, compact: compact))
-                .font(TopBarTypography.font((compact ? 12 : 13) * s, weight: 850))
+                .font(TopBarTypography.font(compact ? 12 : 13, weight: 850))
                 .monospacedDigit()
                 .fixedSize()
         }
@@ -441,13 +391,13 @@ private struct TopBarContent: View {
     private func joinButton(_ lesson: AgendaEvent, link: URL, compact: Bool, open: @escaping (URL) -> Void) -> some View {
         Button { open(link) } label: {
             HStack(spacing: 5) {
-                Image(systemName: "video.fill").font(.system(size: 11 * s, weight: .bold))
-                Text("Join").font(TopBarTypography.font(12 * s, weight: 900))
+                Image(systemName: "video.fill").font(.system(size: 11, weight: .bold))
+                Text("Join").font(TopBarTypography.font(12, weight: 900))
             }
             .foregroundStyle(paper)
-            .padding(.horizontal, 9 * s)
-            .frame(height: 27 * s)
-            .background(palette.focus, in: RoundedRectangle(cornerRadius: 9 * s))
+            .padding(.horizontal, 9)
+            .frame(height: 27)
+            .background(palette.focus, in: RoundedRectangle(cornerRadius: 9))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -460,9 +410,9 @@ private struct TopBarContent: View {
         Button { QuickApps.open(app) } label: {
             chip(square: true) {
                 if app.isWebsite {
-                    AWorthyIcon(kind: .school, dark: palette.dark).frame(width: 24 * s, height: 24 * s)
+                    AWorthyIcon(kind: .school, dark: palette.dark).frame(width: 24, height: 24)
                 } else {
-                    Image(nsImage: app.icon).resizable().scaledToFit().frame(width: 23 * s, height: 23 * s)
+                    Image(nsImage: app.icon).resizable().scaledToFit().frame(width: 23, height: 23)
                 }
             }
         }
@@ -475,12 +425,12 @@ private struct TopBarContent: View {
     /// small offset shadow, echoing the bar's own casing.
     private func chip<Content: View>(tint: Color? = nil, square: Bool = false,
                                      @ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10 * s, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return content()
-            .padding(.horizontal, square ? 0 : 8 * s)
-            .frame(width: square ? 32 * s : nil, height: 32 * s)
+            .padding(.horizontal, square ? 0 : 8)
+            .frame(width: square ? 32 : nil, height: 32)
             .background {
-                shape.fill(palette.shadow).offset(x: 1.5 * s, y: 2 * s)
+                shape.fill(palette.shadow).offset(x: 1.5, y: 2)
                 shape.fill(tint.map { $0.opacity(palette.dark ? 0.26 : 0.14) } ?? Color.clear).background(shape.fill(paper))
                 shape.strokeBorder(palette.outline.opacity(palette.dark ? 0.75 : 0.85), lineWidth: 1.5)
             }
@@ -489,7 +439,7 @@ private struct TopBarContent: View {
 
     private var rule: some View {
         Rectangle().fill(palette.outline.opacity(0.5))
-            .frame(width: 1, height: 21 * s)
+            .frame(width: 1, height: 21)
             .accessibilityHidden(true)
     }
 
@@ -501,18 +451,18 @@ private struct TopBarContent: View {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFit()
-                        .frame(width: 22 * s, height: 26 * s)
+                        .frame(width: 22, height: 26)
                 } else {
                     TopBarGlyph(.spark)
                         .stroke(palette.focus, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                        .frame(width: 22 * s, height: 22 * s)
-                        .background(palette.focus.opacity(0.14), in: RoundedRectangle(cornerRadius: 7 * s))
+                        .frame(width: 22, height: 22)
+                        .background(palette.focus.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
                 }
             }
             .accessibilityHidden(true)
             if !compact {
                 Text("A-Worthy")
-                    .font(TopBarTypography.font(16 * s, weight: 950))
+                    .font(TopBarTypography.font(16, weight: 950))
                     .fixedSize()
             }
         }
@@ -525,7 +475,7 @@ private struct TopBarContent: View {
                 HStack(spacing: 6) {
                     symbol(icon, color: palette.focus)
                     if !compact {
-                        Text(title).font(TopBarTypography.font(13 * s, weight: 850)).fixedSize()
+                        Text(title).font(TopBarTypography.font(13, weight: 850)).fixedSize()
                     }
                 }
             }
@@ -541,7 +491,7 @@ private struct TopBarContent: View {
                 symbol(icon, color: color)
                 if !compact {
                     Text(title)
-                        .font(TopBarTypography.font(12 * s, weight: 850))
+                        .font(TopBarTypography.font(12, weight: 850))
                         .monospacedDigit()
                         .fixedSize()
                 }
@@ -554,17 +504,17 @@ private struct TopBarContent: View {
     private func symbol(_ kind: TopBarGlyph.Kind, color: Color) -> some View {
         let level = Double(batteryPercent ?? 0) / 100
         switch kind {
-        case .search: AWorthyIcon(kind: .search, dark: palette.dark).frame(width: 23 * s, height: 23 * s)
-        case .settings: AWorthyIcon(kind: .settings, dark: palette.dark).frame(width: 23 * s, height: 23 * s)
+        case .search: AWorthyIcon(kind: .search, dark: palette.dark).frame(width: 23, height: 23)
+        case .settings: AWorthyIcon(kind: .settings, dark: palette.dark).frame(width: 23, height: 23)
         case .wifi:
-            AWorthyIcon(kind: .wifi(connected: connectedViaWiFi == true), dark: palette.dark).frame(width: 23 * s, height: 23 * s)
+            AWorthyIcon(kind: .wifi(connected: connectedViaWiFi == true), dark: palette.dark).frame(width: 23, height: 23)
         case .battery, .charging:
             AWorthyIcon(kind: .battery(level: level, charging: kind == .charging), dark: palette.dark)
-                .frame(width: 25 * s, height: 25 * s)
+                .frame(width: 25, height: 25)
         default:
             TopBarGlyph(kind)
                 .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                .frame(width: 18 * s, height: 18 * s)
+                .frame(width: 18, height: 18)
                 .accessibilityHidden(true)
         }
     }
