@@ -37,6 +37,13 @@ final class DockModel: ObservableObject {
     private var cueTimer: Timer?
     private let shortcut = GlobalHotkey(identifier: 2)
     @Published private(set) var shortcutWorks = false
+    /// Names show only while the pointer is over an icon, unless this is on.
+    @Published private(set) var alwaysShowNames = UserDefaults.standard.bool(forKey: "DockAlwaysShowNames")
+
+    func toggleAlwaysShowNames() {
+        alwaysShowNames.toggle()
+        UserDefaults.standard.set(alwaysShowNames, forKey: "DockAlwaysShowNames")
+    }
     @Published private(set) var lessonMinutes: Int? = {
         let saved = UserDefaults.standard.integer(forKey: "DockLessonMinutes")
         return saved > 0 ? saved : nil
@@ -541,12 +548,12 @@ struct DockBar: View {
         let count = CGFloat(model.pinned.count + model.extras.count + model.folders.count + 2
                             + (model.lessonStudentFolder == nil ? 0 : 1))
         let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + 2) * 14
-        let fit = (screenWidth - 36 - separators) / max(count, 1) - 2
+        let fit = (screenWidth - 36 - separators) / max(count, 1) - 8
         return min(96, max(44, fit.rounded(.down)))
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
+        HStack(alignment: .bottom, spacing: 8) {
             ForEach(model.pinned) { entry in tile(entry) }
             if !model.extras.isEmpty {
                 separator
@@ -571,6 +578,8 @@ struct DockBar: View {
         }
         .contextMenu {
             Button("Add App to Dock…") { model.chooseApps() }
+            Toggle("Always Show Names", isOn: Binding(get: { model.alwaysShowNames },
+                                                      set: { _ in model.toggleAlwaysShowNames() }))
             if !model.badgesAllowed { Button("Show Unread Counts…") { model.showUnreadCounts() } }
         }
         .padding(.leading, 2)
@@ -593,7 +602,7 @@ struct DockBar: View {
 
     private func tile(_ entry: DockLayout.Entry) -> some View {
         DockTile(image: model.icon(for: entry), name: model.name(for: entry), caption: model.caption(for: entry),
-                 running: model.isRunning(entry), badge: model.badge(for: entry), palette: palette, iconSize: iconSize,
+                 running: model.isRunning(entry), badge: model.badge(for: entry), palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
             let recent = model.recentFiles(for: entry)
             if !recent.isEmpty {
@@ -646,7 +655,8 @@ struct DockBar: View {
                         name: name, caption: caption, running: model.teaching,
                         badge: model.lowBattery.map { "\($0)%" },
                         captionStyle: offer ? .offer : CaptionStyle(phase),
-                        palette: palette, iconSize: iconSize, open: { model.toggleTeaching() }, drop: nil) {
+                        palette: palette, iconSize: iconSize,
+                        showNames: model.alwaysShowNames || model.teaching || offer, open: { model.toggleTeaching() }, drop: nil) {
             if offer, let lesson = model.offeredLesson {
                 Text("\(lesson.title) is starting")
                 Button("Not Now") { model.dismissOffer() }
@@ -699,7 +709,7 @@ struct DockBar: View {
     /// The student folder of the lesson being taught, pinned while teaching.
     private func studentTile(_ folder: URL) -> some View {
         DockTile(image: model.icon(at: folder), name: "Student folder: " + folder.lastPathComponent,
-                 caption: folder.lastPathComponent, running: true, palette: palette, iconSize: iconSize,
+                 caption: folder.lastPathComponent, running: true, palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.showStack(at: folder) }, drop: { model.drop($0, intoFolderAt: folder) }) {
             Button("Open \(folder.lastPathComponent)") { model.open(file: folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
@@ -708,7 +718,7 @@ struct DockBar: View {
 
     private var screenshotsTile: some View {
         DockTile(image: AWorthyIcon.image(.screenshots, dark: palette.dark), name: "Screenshots", caption: "Shots",
-                 running: false, palette: palette, iconSize: iconSize, open: { model.showScreenshots() }, drop: nil) {
+                 running: false, palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames, open: { model.showScreenshots() }, drop: nil) {
             Button("Show Newest Screenshots") { model.showScreenshots() }
             Button("Take Screenshot…") { model.takeScreenshot() }
             Divider()
@@ -719,7 +729,7 @@ struct DockBar: View {
 
     private func folderTile(_ folder: DockLayout.Pin) -> some View {
         DockTile(image: model.icon(for: folder), name: folder.name, caption: folder.name,
-                 running: false, palette: palette, iconSize: iconSize,
+                 running: false, palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.showStack(folder) }, drop: { model.drop($0, into: folder) }) {
             Button("Open \(folder.name)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
@@ -741,10 +751,16 @@ private struct DockTile<Menu: View>: View {
     var captionStyle = CaptionStyle(nil)
     let palette: DesktopFeaturesPalette
     let iconSize: CGFloat
+    /// Off: the caption appears only while the pointer is over the tile or a file is dragged onto it.
+    var showNames = true
     let open: () -> Void
     let drop: (([URL]) -> Void)?
     @ViewBuilder let menu: () -> Menu
     @StateObject private var state = DockTileState()
+
+    private var captionShown: Bool {
+        showNames || state.hovering || state.targeted
+    }
 
     var body: some View {
         Button(action: open) {
@@ -753,10 +769,12 @@ private struct DockTile<Menu: View>: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    // The artwork fills the top of the tile and the Nunito caption bar sits below it.
-                    .frame(width: iconSize * 0.78, height: iconSize * 0.78)
-                    .frame(width: iconSize, height: iconSize, alignment: .top)
-                    .overlay(alignment: .bottom) { captionBar(caption) }
+                    // With its caption the artwork fills the top of the tile and the Nunito caption bar
+                    // sits below it; without, the artwork grows to fill the tile.
+                    .frame(width: iconSize * (captionShown ? 0.78 : 0.9), height: iconSize * (captionShown ? 0.78 : 0.9))
+                    .frame(width: iconSize, height: iconSize, alignment: captionShown ? .top : .center)
+                    .overlay(alignment: .bottom) { if captionShown { captionBar(caption).transition(.opacity) } }
+                    .animation(.easeOut(duration: 0.15), value: captionShown)
                     .overlay(alignment: .topTrailing) { badge.map(badgeView) }
                     .scaleEffect(state.hovering || state.targeted ? 1.1 : 1, anchor: .bottom)
                     .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
