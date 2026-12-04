@@ -387,7 +387,7 @@ private struct TopBarContent: View {
     }
 
     private func half<Content: View>(height: CGFloat, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 7) { content() }
+        HStack(spacing: 12) { content() }
             .padding(.horizontal, 7)
             .frame(height: height)
             .fixedSize(horizontal: true, vertical: false)
