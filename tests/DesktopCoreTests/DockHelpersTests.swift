@@ -44,6 +44,15 @@ import Testing
     #expect(urls.map(\.lastPathComponent) == ["new.pdf", "old.pdf", "a.pdf", "b.pdf"])
 }
 
+@Test func folderStackPopupSitsAbovePointerAndStaysOnScreen() {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    let size = CGSize(width: 320, height: 400)
+    #expect(FolderStack.popupOrigin(pointer: CGPoint(x: 700, y: 60), size: size, within: screen) == CGPoint(x: 540, y: 72))
+    #expect(FolderStack.popupOrigin(pointer: CGPoint(x: 20, y: 60), size: size, within: screen).x == 8)
+    #expect(FolderStack.popupOrigin(pointer: CGPoint(x: 1460, y: 60), size: size, within: screen).x == 1142)
+    #expect(FolderStack.popupOrigin(pointer: CGPoint(x: 700, y: 900), size: size, within: screen).y == 548)
+}
+
 @Test func teachingModeHidesEverythingButLessonApps() {
     let running: [(bundleID: String, hidden: Bool)] = [
         ("com.apple.mail", false), ("us.zoom.xos", false), ("sg.aworthy.desktop", false),

@@ -107,69 +107,6 @@ final class RecentDocumentsIndex {
     }
 }
 
-/// The list that opens when a dock folder is clicked: its newest items, as the macOS Dock's stacks do.
-/// Holding Option turns each item into "Copy", for pasting into the whiteboard or the LMS.
-@MainActor
-enum FolderStackMenu {
-    static func show(_ folder: URL) {
-        let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .contentModificationDateKey, .isHiddenKey]
-        let contents = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
-        let items = contents.map { url in
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            return FolderStack.Item(url: url, date: values?.addedToDirectoryDate ?? values?.contentModificationDate,
-                                    isHidden: values?.isHidden ?? false)
-        }
-        show(FolderStack.newest(items), footer: ("Open in Finder", folder))
-    }
-
-    static func show(_ urls: [URL], footer: (title: String, url: URL), empty: String = "Nothing here yet") {
-        let menu = NSMenu()
-        if urls.isEmpty {
-            menu.addItem(withTitle: empty, action: nil, keyEquivalent: "").isEnabled = false
-        }
-        for url in urls {
-            let icon = NSWorkspace.shared.icon(forFile: url.path)
-            icon.size = NSSize(width: 22, height: 22)
-            let open = NSMenuItem(title: url.lastPathComponent, action: #selector(Target.open(_:)), keyEquivalent: "")
-            let copy = NSMenuItem(title: "Copy " + url.lastPathComponent, action: #selector(Target.copy(_:)), keyEquivalent: "")
-            copy.keyEquivalentModifierMask = .option
-            copy.isAlternate = true
-            for item in [open, copy] {
-                item.target = Target.shared
-                item.representedObject = url
-                item.image = icon
-                menu.addItem(item)
-            }
-        }
-        menu.addItem(.separator())
-        let finder = NSMenuItem(title: footer.title, action: #selector(Target.open(_:)), keyEquivalent: "")
-        finder.target = Target.shared
-        finder.representedObject = footer.url
-        menu.addItem(finder)
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
-    @MainActor private final class Target: NSObject {
-        static let shared = Target()
-        @objc func open(_ sender: NSMenuItem) {
-            (sender.representedObject as? URL).map { _ = NSWorkspace.shared.open($0) }
-        }
-
-        /// Puts the file on the clipboard, with the picture itself for images, so browser apps can paste it.
-        @objc func copy(_ sender: NSMenuItem) {
-            guard let url = sender.representedObject as? URL else { return }
-            let item = NSPasteboardItem()
-            item.setString(url.absoluteString, forType: .fileURL)
-            if let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
-               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                item.setData(png, forType: .png)
-            }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([item])
-        }
-    }
-}
-
 /// The screenshots stack: the newest captures from where macOS saves screenshots, its month folders
 /// (where "Tidy desktop" files them) and the desktop.
 @MainActor
@@ -208,7 +145,7 @@ enum ScreenshotStack {
     }
 
     static func show() {
-        FolderStackMenu.show(newest(), footer: ("Open Screenshots Folder", folder), empty: "No screenshots yet")
+        FolderStackPopup.show(newest(), footer: ("Open Screenshots Folder", folder), empty: "No screenshots yet")
     }
 
     static func takeScreenshot() {
