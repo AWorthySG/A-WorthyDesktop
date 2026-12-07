@@ -495,11 +495,11 @@ final class DockModel: ObservableObject {
 
     /// Clicking a folder lists its newest items, as the macOS Dock's stacks do.
     func showStack(_ folder: DockLayout.Pin) {
-        FolderStackMenu.show(folder.url)
+        FolderStackPopup.show(folder.url)
     }
 
     func showScreenshots() { ScreenshotStack.show() }
-    func showStack(at folder: URL) { FolderStackMenu.show(folder) }
+    func showStack(at folder: URL) { FolderStackPopup.show(folder) }
     func drop(_ urls: [URL], intoFolderAt folder: URL) { FolderDropper.drop(urls, into: folder) }
     func openScreenshotsFolder() { NSWorkspace.shared.open(ScreenshotStack.folder) }
     func takeScreenshot() { ScreenshotStack.takeScreenshot() }

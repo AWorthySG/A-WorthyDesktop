@@ -81,6 +81,13 @@ public enum FolderStack {
             .prefix(limit)
             .map(\.url)
     }
+
+    /// Where the stack's pop-up goes: centred over the pointer and just above it, kept whole on screen.
+    public static func popupOrigin(pointer: CGPoint, size: CGSize, within screen: CGRect, gap: CGFloat = 12) -> CGPoint {
+        let x = min(max(pointer.x - size.width / 2, screen.minX + 8), screen.maxX - size.width - 8)
+        let y = min(max(pointer.y + gap, screen.minY + 8), screen.maxY - size.height - 8)
+        return CGPoint(x: x, y: y)
+    }
 }
 
 /// Teaching mode: a clean screen for sharing, with only the lesson apps left showing.
