@@ -92,3 +92,19 @@ public enum DownloadsBadge {
         count <= 0 ? nil : count > 99 ? "99+" : "\(count)"
     }
 }
+
+/// Which files in a dock pop-up get a picture on hover. Folders, apps and downloads still in
+/// progress are skipped: their pictures are just icons, or the file is still changing.
+public enum FilePreviewRule {
+    /// How long the pointer must rest on a row before a picture is made.
+    public static let hoverDelay: Duration = .milliseconds(300)
+    /// The longest side of the picture, in points.
+    public static let side: Double = 300
+
+    public static func shouldPreview(_ url: URL, isFolder: Bool) -> Bool {
+        guard url.isFileURL, !isFolder else { return false }
+        let ext = url.pathExtension.lowercased()
+        if ["app", "pkg", "dmg", "zip", "alias"].contains(ext) { return false }
+        return !DownloadsBadge.isUnfinished(url) && !url.lastPathComponent.hasPrefix(".")
+    }
+}

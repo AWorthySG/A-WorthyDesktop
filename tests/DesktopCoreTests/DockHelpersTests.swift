@@ -264,3 +264,14 @@ import Testing
     #expect(DownloadsBadge.newCount(items, since: nil) == 0)
     #expect(DownloadsBadge.text(0) == nil && DownloadsBadge.text(7) == "7" && DownloadsBadge.text(140) == "99+")
 }
+
+@Test func filePreviewSkipsFoldersAppsAndUnfinishedDownloads() {
+    let dir = URL(fileURLWithPath: "/tmp/x")
+    #expect(FilePreviewRule.shouldPreview(dir.appendingPathComponent("notes.pdf"), isFolder: false))
+    #expect(FilePreviewRule.shouldPreview(dir.appendingPathComponent("Photo.JPG"), isFolder: false))
+    #expect(!FilePreviewRule.shouldPreview(dir.appendingPathComponent("Lessons"), isFolder: true))
+    #expect(!FilePreviewRule.shouldPreview(dir.appendingPathComponent("Tool.app"), isFolder: false))
+    #expect(!FilePreviewRule.shouldPreview(dir.appendingPathComponent("video.mp4.crdownload"), isFolder: false))
+    #expect(!FilePreviewRule.shouldPreview(dir.appendingPathComponent(".DS_Store"), isFolder: false))
+    #expect(!FilePreviewRule.shouldPreview(URL(string: "https://example.com/a.pdf")!, isFolder: false))
+}
