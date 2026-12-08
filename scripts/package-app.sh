@@ -8,7 +8,14 @@ if [[ $# -gt 2 ]]; then
 fi
 output=${1:-"$repo/dist/A-Worthy Desktop.app"}
 theme=${2:-"$repo/private-assets/theme"}
-identity=${AWORTHY_SIGN_IDENTITY:--}
+# Without an identity, use the local "A-Worthy Local Signing" certificate if this Mac has one, so
+# permissions such as Accessibility survive rebuilds; ad-hoc signing makes every build a new app to macOS.
+local_identity="A-Worthy Local Signing"
+if [[ -z "${AWORTHY_SIGN_IDENTITY:-}" ]] && security find-identity -p codesigning 2>/dev/null | grep -q "\"$local_identity\""; then
+    identity=$local_identity
+else
+    identity=${AWORTHY_SIGN_IDENTITY:--}
+fi
 group=${AWORTHY_APP_GROUP:-}
 
 if [[ -e "$output" || "$output" != *.app ]]; then
@@ -97,7 +104,11 @@ if [[ -n "${AWORTHY_WIDGET_PROFILE:-}" ]]; then
 fi
 
 signing_options=(--timestamp=none)
-if [[ "$identity" != "-" ]]; then signing_options=(--timestamp --options runtime); fi
+if [[ "$identity" == "$local_identity" ]]; then
+    signing_options=(--timestamp=none --options runtime)   # a local certificate gets no secure timestamp
+elif [[ "$identity" != "-" ]]; then
+    signing_options=(--timestamp --options runtime)
+fi
 plutil -lint -- "$app/Contents/Info.plist" "$ext/Contents/Info.plist" >&2
 codesign --force --sign "$identity" "${signing_options[@]}" --entitlements "$widget_entitlements" "$ext"
 codesign --force --sign "$identity" "${signing_options[@]}" ${host_options[@]+"${host_options[@]}"} "$app"
