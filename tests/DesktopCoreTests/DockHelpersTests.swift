@@ -200,11 +200,33 @@ import Testing
 }
 
 @Test func browserWindowsAreScriptedOnEveryDesktop() {
-    #expect(BrowserWindows.listScript("com.apple.Safari")?.contains("miniaturized of w") == true)
-    #expect(BrowserWindows.listScript("com.google.Chrome")?.contains("minimized of w") == true)
-    #expect(BrowserWindows.listScript("com.apple.finder") == nil)
+    #expect(BrowserWindows.tabsScript("com.apple.Safari")?.contains("miniaturized of w") == true)
+    #expect(BrowserWindows.tabsScript("com.google.Chrome")?.contains("incognito") == true)
+    #expect(BrowserWindows.tabsScript("com.apple.finder") == nil)
     #expect(BrowserWindows.raiseScript("com.google.Chrome", windowID: 42)?.contains("window id 42") == true)
-    let windows = BrowserWindows.parse("12\tNews\n7\t \nbad line\n31\tMail\twith tab\n")
-    #expect(windows.map(\.id) == [12, 31])
-    #expect(windows.map(\.title) == ["News", "Mail\twith tab"])
+    #expect(BrowserWindows.selectTabScript("com.apple.Safari", windowID: 4, tabIndex: 2)?.contains("set current tab of w to tab 2 of w") == true)
+    #expect(BrowserWindows.closeTabScript("com.google.Chrome", windowID: 9, tabIndex: 3) == "tell application id \"com.google.Chrome\" to close tab 3 of window id 9")
+    let output = "12\t1\t0\t0\thttps://a.test\tNews\n12\t2\t1\t0\thttps://b.test\tMail\twith tab\n"
+        + "7\t1\t1\t1\thttps://secret.test\t \nbad line\n31\t1\t1\t0\tfavorites://\t\n"
+    let windows = BrowserWindows.parseTabs(output)
+    #expect(windows.map(\.id) == [12, 7, 31])
+    #expect(windows[0].title == "Mail\twith tab")
+    #expect(windows[0].tabs.map(\.index) == [1, 2])
+    #expect(windows[1].title == "https://secret.test" && windows[1].isPrivate)
+    #expect(BrowserWindows.session(windows) == [["https://a.test", "https://b.test"]])
+}
+
+@Test func browserSessionsReopenWithEscapedAddresses() {
+    let script = BrowserWindows.reopenScript("com.google.Chrome", session: [["https://a.test/?q=\"x\"", "https://b.test"]])
+    #expect(script?.contains("set URL of active tab of w to \"https://a.test/?q=\\\"x\\\"\"") == true)
+    #expect(script?.contains("make new tab at end of tabs of w with properties {URL:\"https://b.test\"}") == true)
+    #expect(BrowserWindows.reopenScript("com.apple.Safari", session: [["https://a.test"]])?.contains("make new document") == true)
+    #expect(BrowserWindows.reopenScript("com.apple.Safari", session: []) == nil)
+}
+
+@Test func popupSearchMatchesEveryWordIgnoringCase() {
+    #expect(PopupSearch.matches("", "Anything"))
+    #expect(PopupSearch.matches("maths  WORK", "Year 9 Maths homework"))
+    #expect(PopupSearch.matches("cafe", "Café notes"))
+    #expect(!PopupSearch.matches("maths essay", "Year 9 Maths homework"))
 }

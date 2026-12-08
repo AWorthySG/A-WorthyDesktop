@@ -87,20 +87,94 @@ public enum BrowserWindows {
         }
     }
 
-    /// Lists each shown or minimised window as `id<TAB>title` lines, front to back.
-    public static func listScript(_ bundleID: String) -> String? {
+    /// A browser tab, as listed under its window.
+    public struct Tab: Equatable, Sendable {
+        public let index: Int
+        public let title: String
+        public let url: String
+        public let active: Bool
+    }
+
+    /// A browser window with its tabs; its title is the active tab's.
+    public struct Window: Equatable, Sendable {
+        public let id: Int
+        public let isPrivate: Bool
+        public var tabs: [Tab]
+        public var title: String { (tabs.first(where: \.active) ?? tabs.first)?.title ?? "" }
+    }
+
+    /// Lists every tab of each shown or minimised window, front to back, one line per tab:
+    /// `windowID<TAB>tabIndex<TAB>active<TAB>private<TAB>url<TAB>title`. The title goes last as it may hold tabs.
+    public static func tabsScript(_ bundleID: String) -> String? {
         guard let minimised = minimisedProperty(bundleID) else { return nil }
+        let safari = bundleID == "com.apple.Safari"
+        let current = safari ? "index of current tab of w" : "active tab index of w"
+        let title = safari ? "name" : "title"
+        let isPrivate = safari ? "" : "if (mode of w) is \"incognito\" then set p to \"1\""
+        // `tab` names a class inside the browser's dictionary, so the separator is set up outside it.
         return """
+        set sepr to character id 9
         tell application id "\(bundleID)"
             set out to ""
             repeat with w in windows
                 try
-                    if (visible of w) or (\(minimised) of w) then set out to out & (id of w) & tab & (name of w) & linefeed
+                    if (visible of w) or (\(minimised) of w) then
+                        set wid to id of w
+                        set cur to 0
+                        try
+                            set cur to \(current)
+                        end try
+                        set p to "0"
+                        try
+                            \(isPrivate)
+                        end try
+                        set i to 0
+                        repeat with t in tabs of w
+                            set i to i + 1
+                            set u to ""
+                            try
+                                set u to URL of t
+                            end try
+                            if u is missing value then set u to ""
+                            set n to ""
+                            try
+                                set n to \(title) of t
+                            end try
+                            if n is missing value then set n to ""
+                            if i = cur then
+                                set a to "1"
+                            else
+                                set a to "0"
+                            end if
+                            set out to out & wid & sepr & i & sepr & a & sepr & p & sepr & u & sepr & n & linefeed
+                        end repeat
+                    end if
                 end try
             end repeat
             return out
         end tell
         """
+    }
+
+    /// The windows in `tabsScript`'s output, in order. Untitled tabs are named by their address; a window
+    /// left with no tabs is dropped.
+    public static func parseTabs(_ output: String) -> [Window] {
+        var windows: [Window] = []
+        for line in output.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: "\t", maxSplits: 5, omittingEmptySubsequences: false)
+            guard parts.count == 6, let id = Int(parts[0]), let index = Int(parts[1]) else { continue }
+            let url = String(parts[4])
+            var title = parts[5].trimmingCharacters(in: .whitespaces)
+            if title.isEmpty { title = url }
+            guard !title.isEmpty else { continue }
+            let tab = Tab(index: index, title: title, url: url, active: parts[2] == "1")
+            if let last = windows.indices.last, windows[last].id == id {
+                windows[last].tabs.append(tab)
+            } else {
+                windows.append(Window(id: id, isPrivate: parts[3] == "1", tabs: [tab]))
+            }
+        }
+        return windows
     }
 
     /// Brings one window forward; macOS then switches to the desktop it is on.
@@ -118,15 +192,81 @@ public enum BrowserWindows {
         """
     }
 
-    /// The windows named in `listScript`'s output; untitled ones are left out.
-    public static func parse(_ output: String) -> [(id: Int, title: String)] {
-        output.split(whereSeparator: \.isNewline).compactMap { line in
-            let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
-            guard parts.count == 2, let id = Int(parts[0]) else { return nil }
-            let title = parts[1].trimmingCharacters(in: .whitespaces)
-            return title.isEmpty ? nil : (id, title)
+    /// Shows one tab in its window, then brings the window forward.
+    public static func selectTabScript(_ bundleID: String, windowID: Int, tabIndex: Int) -> String? {
+        guard let raise = raiseScript(bundleID, windowID: windowID) else { return nil }
+        let select = bundleID == "com.apple.Safari"
+            ? "set current tab of w to tab \(tabIndex) of w"
+            : "set active tab index of w to \(tabIndex)"
+        return """
+        tell application id "\(bundleID)"
+            set w to window id \(windowID)
+            \(select)
+        end tell
+        """ + "\n" + raise
+    }
+
+    public static func closeWindowScript(_ bundleID: String, windowID: Int) -> String? {
+        guard minimisedProperty(bundleID) != nil else { return nil }
+        return "tell application id \"\(bundleID)\" to close window id \(windowID)"
+    }
+
+    public static func closeTabScript(_ bundleID: String, windowID: Int, tabIndex: Int) -> String? {
+        guard minimisedProperty(bundleID) != nil else { return nil }
+        return "tell application id \"\(bundleID)\" to close tab \(tabIndex) of window id \(windowID)"
+    }
+
+    /// The web pages worth reopening later: each ordinary window's addresses, private windows and blank
+    /// or browser-internal pages left out.
+    public static func session(_ windows: [Window]) -> [[String]] {
+        windows.filter { !$0.isPrivate }.compactMap { window in
+            let urls = window.tabs.map(\.url).filter { url in
+                ["http://", "https://", "file://"].contains { url.lowercased().hasPrefix($0) }
+            }
+            return urls.isEmpty ? nil : urls
         }
     }
+
+    /// Opens each saved window again with its tabs.
+    public static func reopenScript(_ bundleID: String, session: [[String]]) -> String? {
+        guard minimisedProperty(bundleID) != nil, !session.isEmpty else { return nil }
+        let safari = bundleID == "com.apple.Safari"
+        var lines = ["tell application id \"\(bundleID)\"", "activate"]
+        for window in session {
+            guard let first = window.first else { continue }
+            if safari {
+                lines.append("make new document with properties {URL:\(quoted(first))}")
+                lines.append("set w to window 1")
+            } else {
+                lines.append("set w to make new window")
+                lines.append("set URL of active tab of w to \(quoted(first))")
+            }
+            for url in window.dropFirst() {
+                lines.append("make new tab at end of tabs of w with properties {URL:\(quoted(url))}")
+            }
+        }
+        lines.append("end tell")
+        return lines.joined(separator: "\n")
+    }
+
+    /// An AppleScript string literal.
+    static func quoted(_ text: String) -> String {
+        let escaped = text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "").replacingOccurrences(of: "\r", with: "")
+        return "\"" + escaped + "\""
+    }
+}
+
+/// Filtering a dock pop-up's rows by what is typed into its search field.
+public enum PopupSearch {
+    /// Whether the text holds every word of the query, ignoring case and accents. An empty query matches all.
+    public static func matches(_ query: String, _ text: String) -> Bool {
+        let words = query.split(whereSeparator: \.isWhitespace)
+        return words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
+    /// Lists this long or longer get a search field.
+    public static let minimumRows = 7
 }
 
 /// The newest items in a dock folder, shown as a list when the folder is clicked.
