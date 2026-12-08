@@ -216,6 +216,21 @@ public enum BrowserWindows {
         return "tell application id \"\(bundleID)\" to close tab \(tabIndex) of window id \(windowID)"
     }
 
+    /// The front window's current page, as `url<TAB>title`.
+    public static func currentPageScript(_ bundleID: String) -> String? {
+        guard minimisedProperty(bundleID) != nil else { return nil }
+        let safari = bundleID == "com.apple.Safari"
+        let page = safari ? "current tab of front window" : "active tab of front window"
+        let title = safari ? "name" : "title"
+        return """
+        set sepr to character id 9
+        tell application id "\(bundleID)"
+            set t to \(page)
+            return (URL of t) & sepr & (\(title) of t)
+        end tell
+        """
+    }
+
     /// The web pages worth reopening later: each ordinary window's addresses, private windows and blank
     /// or browser-internal pages left out.
     public static func session(_ windows: [Window]) -> [[String]] {
