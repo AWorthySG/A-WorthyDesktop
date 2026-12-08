@@ -20,6 +20,13 @@ final class DockModel: ObservableObject {
     @Published private(set) var badgesAllowed = DockBadgeReader.isAllowed
     /// A missing permission's warning by app bundle identifier, for the apps whose click lists windows.
     @Published private(set) var warnings: [String: String] = [:]
+    /// Apps opened from the dock that have not finished opening yet, whose tiles bounce.
+    @Published private(set) var launching: Set<String> = []
+    /// Web pages pinned as their own tiles, and their site icons.
+    @Published private(set) var webPins: [WebPin] = WebPinStore.load()
+    @Published private(set) var webIcons: [URL: NSImage] = [:]
+    /// Files that arrived in Downloads since its list was last opened.
+    @Published private(set) var newDownloads = 0
     /// When the current lesson started, while teaching.
     @Published private(set) var lessonStart: Date?
     /// The set lesson length in minutes; with none the timer counts up.
@@ -124,6 +131,7 @@ final class DockModel: ObservableObject {
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 let dockRestarted = name == NSWorkspace.didLaunchApplicationNotification
                     && app?.bundleIdentifier == "com.apple.dock"
+                let launched = name == NSWorkspace.didLaunchApplicationNotification ? app?.bundleIdentifier : nil
                 let quitBrowser = name == NSWorkspace.didTerminateApplicationNotification
                     ? app?.bundleIdentifier.flatMap { AppWindows.browsers.contains($0) ? $0 : nil } : nil
                 MainActor.assumeIsolated {
@@ -131,6 +139,7 @@ final class DockModel: ObservableObject {
                     if dockRestarted { self?.refreshPins() } else { self?.refreshRunning() }
                     // A browser that quit leaves its windows to be offered when it is next opened.
                     if let quitBrowser { BrowserSessions.promote(quitBrowser) }
+                    if let launched { self?.launching.remove(launched) }
                 }
             })
         }
@@ -154,6 +163,8 @@ final class DockModel: ObservableObject {
         }
         shortcutWorks = (try? shortcut.register(keyCode: TeachingShortcut.keyCode, modifiers: TeachingShortcut.modifiers,
                                                 label: TeachingShortcut.label) { [weak self] in self?.toggleTeaching() }) != nil
+        DownloadsWatch.begin()
+        loadWebIcons()
         refreshPins()
         refreshBadges()
         recentIndex.refresh()
@@ -211,6 +222,8 @@ final class DockModel: ObservableObject {
             found[id] = Permissions.tileWarning(for: id)
         }
         if found != warnings { warnings = found }
+        let downloads = DownloadsWatch.newCount()
+        if downloads != newDownloads { newDownloads = downloads }
     }
 
     func refreshPins() {
@@ -540,10 +553,76 @@ final class DockModel: ObservableObject {
             if let url = app.bundleURL { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
             return
         }
+        if let id = bundleID(for: entry) { bounce(id) }
         switch entry {
         case .pinned(let app, _): NSWorkspace.shared.openApplication(at: app.pin.url, configuration: .init())
         case .running(let app): app.url.map { NSWorkspace.shared.openApplication(at: $0, configuration: .init()) }
         }
+    }
+
+    /// Bounces the app's tile until it has opened, or for 15 seconds at most.
+    private func bounce(_ bundleID: String) {
+        launching.insert(bundleID)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.launching.remove(bundleID) }
+    }
+
+    func isLaunching(_ entry: DockLayout.Entry) -> Bool {
+        bundleID(for: entry).map(launching.contains) ?? false
+    }
+
+    // MARK: Web pages
+
+    func openWebPin(_ pin: WebPin) { NSWorkspace.shared.open(pin.url) }
+
+    func addWebPin() {
+        guard let pin = WebPinStore.ask() else { return }
+        addWebPin(pin)
+    }
+
+    /// Pins the page showing in the browser's front window.
+    func pinCurrentPage(of entry: DockLayout.Entry) {
+        guard let id = bundleID(for: entry), let pin = WebPinStore.currentPage(of: id) else { return }
+        addWebPin(pin)
+    }
+
+    func canPinCurrentPage(_ entry: DockLayout.Entry) -> Bool {
+        bundleID(for: entry).map { AppWindows.browsers.contains($0) && AppWindows.running($0) != nil } ?? false
+    }
+
+    private func addWebPin(_ pin: WebPin) {
+        guard !webPins.contains(where: { $0.url == pin.url }) else { return }
+        webPins.append(pin)
+        WebPinStore.save(webPins)
+        loadWebIcons()
+    }
+
+    func removeWebPin(_ pin: WebPin) {
+        webPins.removeAll { $0.url == pin.url }
+        WebPinStore.save(webPins)
+    }
+
+    func icon(for pin: WebPin) -> NSImage {
+        webIcons[pin.url] ?? WebIcons.placeholder(pin.url)
+    }
+
+    /// Reads saved site icons, and fetches the ones not saved yet.
+    private func loadWebIcons() {
+        for pin in webPins where webIcons[pin.url] == nil {
+            if let saved = WebIcons.saved(pin.url) {
+                webIcons[pin.url] = saved
+            } else {
+                WebIcons.fetch(pin.url) { [weak self] image in self?.webIcons[pin.url] = image }
+            }
+        }
+    }
+
+    // MARK: Downloads
+
+    /// Downloads gets its own tile unless it is already pinned as a folder.
+    var showsDownloadsTile: Bool { !folders.contains { DownloadsWatch.isDownloads($0.url) } }
+
+    func downloadsBadge(for folder: URL) -> String? {
+        DownloadsWatch.isDownloads(folder) ? DownloadsBadge.text(newDownloads) : nil
     }
 
     func open(_ folder: DockLayout.Pin) {
@@ -552,11 +631,17 @@ final class DockModel: ObservableObject {
 
     /// Clicking a folder lists its newest items, as the macOS Dock's stacks do.
     func showStack(_ folder: DockLayout.Pin) {
-        FolderStackPopup.show(folder.url)
+        showStack(at: folder.url)
     }
 
     func showScreenshots() { ScreenshotStack.show() }
-    func showStack(at folder: URL) { FolderStackPopup.show(folder) }
+    func showStack(at folder: URL) {
+        if DownloadsWatch.isDownloads(folder) {
+            DownloadsWatch.markSeen()
+            newDownloads = 0
+        }
+        FolderStackPopup.show(folder)
+    }
     func drop(_ urls: [URL], intoFolderAt folder: URL) { FolderDropper.drop(urls, into: folder) }
     func openScreenshotsFolder() { NSWorkspace.shared.open(ScreenshotStack.folder) }
     func takeScreenshot() { ScreenshotStack.takeScreenshot() }
@@ -654,8 +739,9 @@ struct DockBar: View {
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
         let count = CGFloat(model.pinnedGroups.count + model.extras.count + model.folders.count + 2
-                            + (model.lessonStudentFolder == nil ? 0 : 1))
-        let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + 2) * 14
+                            + (model.lessonStudentFolder == nil ? 0 : 1) + model.webPins.count
+                            + (model.showsDownloadsTile ? 1 : 0))
+        let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + (model.webPins.isEmpty ? 0 : 1) + 2) * 14
         let fit = (screenWidth - 36 - separators) / max(count, 1) - 8
         return min(96, max(44, fit.rounded(.down)))
     }
@@ -672,8 +758,13 @@ struct DockBar: View {
                 separator
                 ForEach(model.extras) { entry in tile(entry) }
             }
+            if !model.webPins.isEmpty {
+                separator
+                ForEach(model.webPins) { pin in webTile(pin) }
+            }
             separator
             ForEach(model.folders, id: \.url) { folder in folderTile(folder) }
+            if model.showsDownloadsTile { downloadsTile }
             screenshotsTile
             if let student = model.lessonStudentFolder { studentTile(student) }
             separator
@@ -691,6 +782,7 @@ struct DockBar: View {
         }
         .contextMenu {
             Button("Add App to Dock…") { model.chooseApps() }
+            Button("Add Web Page to Dock…") { model.addWebPin() }
             Toggle("Always Show Names", isOn: Binding(get: { model.alwaysShowNames },
                                                       set: { _ in model.toggleAlwaysShowNames() }))
             stacksToggle
@@ -721,6 +813,7 @@ struct DockBar: View {
     private func stackTile(_ name: String, _ members: [DockLayout.Entry]) -> some View {
         DockTile(image: model.stackIcon(members), name: name + ": " + members.map(model.name(for:)).joined(separator: ", "),
                  caption: name, running: members.contains(where: model.isRunning), badge: model.stackBadge(members),
+                 launching: members.contains(where: model.isLaunching),
                  palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.openStack = model.openStack == name ? nil : name }, drop: nil) {
             ForEach(members) { member in
@@ -739,6 +832,7 @@ struct DockBar: View {
     private func tile(_ entry: DockLayout.Entry) -> some View {
         DockTile(image: model.icon(for: entry), name: model.name(for: entry), caption: model.caption(for: entry),
                  running: model.isRunning(entry), badge: model.badge(for: entry), warning: model.warning(for: entry),
+                 launching: model.isLaunching(entry),
                  palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.click(entry) }, drop: { model.drop($0, on: entry) }) {
             let recent = model.recentFiles(for: entry)
@@ -753,6 +847,9 @@ struct DockBar: View {
             Button("Open") { model.open(entry) }
             if let saved = model.savedWindows(for: entry) {
                 Button(saved) { model.reopenSavedWindows(for: entry) }
+            }
+            if model.canPinCurrentPage(entry) {
+                Button("Pin Current Page to Dock") { model.pinCurrentPage(of: entry) }
             }
             if !model.isBin(entry) {
                 Button("Show in Finder") { model.showInFinder(entry) }
@@ -867,9 +964,35 @@ struct DockBar: View {
         }
     }
 
+    private func webTile(_ pin: WebPin) -> some View {
+        DockTile(image: model.icon(for: pin), name: "\(pin.title), web page, \(pin.url.host() ?? "")",
+                 caption: WebPin.caption(for: pin.url), running: false, palette: palette, iconSize: iconSize,
+                 showNames: model.alwaysShowNames, open: { model.openWebPin(pin) }, drop: nil) {
+            Button("Open \(pin.title)") { model.openWebPin(pin) }
+            Button("Copy Address") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(pin.url.absoluteString, forType: .string)
+            }
+            Divider()
+            Button("Remove from Dock") { model.removeWebPin(pin) }
+            Button("Add Web Page to Dock…") { model.addWebPin() }
+        }
+    }
+
+    private var downloadsTile: some View {
+        let folder = DownloadsWatch.folder
+        return DockTile(image: model.icon(at: folder), name: "Downloads", caption: "Downloads", running: false,
+                        badge: model.downloadsBadge(for: folder), palette: palette, iconSize: iconSize,
+                        showNames: model.alwaysShowNames, open: { model.showStack(at: folder) },
+                        drop: { model.drop($0, intoFolderAt: folder) }) {
+            Button("Show Newest Downloads") { model.showStack(at: folder) }
+            Button("Open Downloads Folder") { model.open(file: folder) }
+        }
+    }
+
     private func folderTile(_ folder: DockLayout.Pin) -> some View {
         DockTile(image: model.icon(for: folder), name: folder.name, caption: folder.name,
-                 running: false, palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
+                 running: false, badge: model.downloadsBadge(for: folder.url), palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.showStack(folder) }, drop: { model.drop($0, into: folder) }) {
             Button("Open \(folder.name)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
@@ -982,6 +1105,8 @@ private struct DockTile<Menu: View>: View {
     var badge: String? = nil
     /// A missing permission, marked by a small warning sign in the icon's bottom corner.
     var warning: String? = nil
+    /// Bounces while the app is opening.
+    var launching = false
     var captionStyle = CaptionStyle(nil)
     let palette: DesktopFeaturesPalette
     let iconSize: CGFloat
@@ -1012,6 +1137,7 @@ private struct DockTile<Menu: View>: View {
                     .overlay(alignment: .topTrailing) { badge.map(badgeView) }
                     .overlay(alignment: .bottomLeading) { if warning != nil { warningView } }
                     .scaleEffect(state.hovering || state.targeted ? 1.1 : 1, anchor: .bottom)
+                    .modifier(LaunchBounce(active: launching, height: iconSize * 0.16))
                     .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
                 Circle()
                     .fill(running ? palette.focus : .clear)

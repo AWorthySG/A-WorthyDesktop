@@ -230,3 +230,37 @@ import Testing
     #expect(PopupSearch.matches("cafe", "Café notes"))
     #expect(!PopupSearch.matches("maths essay", "Year 9 Maths homework"))
 }
+
+@Test func webPinsAcceptTypedAddresses() {
+    #expect(WebPin.address("canvas.school.edu/courses")?.absoluteString == "https://canvas.school.edu/courses")
+    #expect(WebPin.address(" https://docs.google.com/d/1 ")?.host() == "docs.google.com")
+    #expect(WebPin.address("http://localhost:3000")?.port == 3000)
+    #expect(WebPin.address("not a url") == nil)
+    #expect(WebPin.address("hello") == nil)
+    #expect(WebPin.address("ftp://files.test") == nil)
+    #expect(WebPin.caption(for: URL(string: "https://www.khanacademy.org")!) == "Khanacademy")
+    #expect(WebPin.caption(for: URL(string: "https://docs.google.com/x")!) == "Docs")
+    #expect(WebPin.iconAddresses(for: URL(string: "https://a.test:8443/p/q")!).first?.absoluteString
+        == "https://a.test:8443/apple-touch-icon.png")
+    #expect(BrowserWindows.currentPageScript("com.apple.Safari")?.contains("current tab of front window") == true)
+}
+
+@Test func webPinIconsAreFoundInPageHTML() {
+    let page = URL(string: "https://lms.test/home/")!
+    let html = #"<head><link rel="stylesheet" href="a.css"><link rel='icon' href='/i.png'><LINK REL="apple-touch-icon" HREF="touch.png"></head>"#
+    #expect(WebPin.iconLink(inHTML: html, page: page)?.absoluteString == "https://lms.test/home/touch.png")
+    #expect(WebPin.iconLink(inHTML: #"<link href="/f.ico" rel="shortcut icon">"#, page: page)?.absoluteString == "https://lms.test/f.ico")
+    #expect(WebPin.iconLink(inHTML: "<p>none</p>", page: page) == nil)
+}
+
+@Test func downloadsBadgeCountsFinishedNewArrivals() {
+    let seen = Date(timeIntervalSince1970: 100)
+    func item(_ name: String, _ seconds: Double?, hidden: Bool = false) -> FolderStack.Item {
+        .init(url: URL(fileURLWithPath: "/d/\(name)"), date: seconds.map { Date(timeIntervalSince1970: $0) }, isHidden: hidden)
+    }
+    let items = [item("old.pdf", 50), item("new.pdf", 150), item("half.pdf.crdownload", 160), item(".DS_Store", 170),
+                 item("secret", 180, hidden: true), item("nodate", nil), item("also new.zip", 200)]
+    #expect(DownloadsBadge.newCount(items, since: seen) == 2)
+    #expect(DownloadsBadge.newCount(items, since: nil) == 0)
+    #expect(DownloadsBadge.text(0) == nil && DownloadsBadge.text(7) == "7" && DownloadsBadge.text(140) == "99+")
+}
