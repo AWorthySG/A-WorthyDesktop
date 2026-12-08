@@ -475,9 +475,16 @@ final class DockModel: ObservableObject {
     }
 
     /// Brings a running app forward, otherwise opens it, as clicking the macOS Dock does.
+    private var askedForAccess = false
+
     /// Clicking a tile: Finder, Safari and Chrome list their open windows, like a stack; others open.
     func click(_ entry: DockLayout.Entry) {
         guard let id = bundleID(for: entry), FinderStack.windowListingApps.contains(id) else { return open(entry) }
+        // Listing windows needs Accessibility; ask macOS once, which adds this app to the list in Settings.
+        if !DockBadgeReader.isAllowed, !askedForAccess {
+            askedForAccess = true
+            DockBadgeReader.requestAccess()
+        }
         if id == FinderStack.bundleID {
             FolderStackPopup.showFinder()
         } else if AppWindows.current(id).isEmpty {
