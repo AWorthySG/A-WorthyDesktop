@@ -83,6 +83,8 @@ if [[ "$identity" != "-" ]]; then
     # The hardened runtime blocks EventKit unless the host declares calendar access.
     plutil -create xml1 "$host_entitlements"
     /usr/libexec/PlistBuddy -c 'Add :com.apple.security.personal-information.calendars bool true' "$host_entitlements"
+    # ...and Apple Events, which list Safari's and Chrome's windows on every desktop.
+    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.automation.apple-events bool true' "$host_entitlements"
     host_options=(--entitlements "$host_entitlements")
 fi
 if [[ -n "$group" ]]; then

@@ -198,3 +198,13 @@ import Testing
     #expect(FinderStack.places(home: home).map(\.path) ==
             ["/Users/test/Desktop", "/Users/test/Documents", "/Users/test/Downloads", "/Users/test", "/Applications"])
 }
+
+@Test func browserWindowsAreScriptedOnEveryDesktop() {
+    #expect(BrowserWindows.listScript("com.apple.Safari")?.contains("miniaturized of w") == true)
+    #expect(BrowserWindows.listScript("com.google.Chrome")?.contains("minimized of w") == true)
+    #expect(BrowserWindows.listScript("com.apple.finder") == nil)
+    #expect(BrowserWindows.raiseScript("com.google.Chrome", windowID: 42)?.contains("window id 42") == true)
+    let windows = BrowserWindows.parse("12\tNews\n7\t \nbad line\n31\tMail\twith tab\n")
+    #expect(windows.map(\.id) == [12, 31])
+    #expect(windows.map(\.title) == ["News", "Mail\twith tab"])
+}

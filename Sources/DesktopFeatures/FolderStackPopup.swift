@@ -36,8 +36,8 @@ enum FolderStackPopup {
 
     /// A browser's pop-up: its open windows, each named by its current tab, then a new window.
     static func showWindows(of bundleID: String, at app: URL) {
-        let windows = AppWindows.current(bundleID)
-        show([], windows: windows.map(\.title), raise: { AppWindows.raise(windows[$0].element, of: bundleID) },
+        let windows = AppWindows.everyDesktop(bundleID)
+        show([], windows: windows.map(\.title), raise: { windows[$0].raise() },
              footer: ("New Window", app), footerAction: { AppWindows.newWindow(bundleID, at: app) },
              empty: "No open windows")
     }
@@ -225,9 +225,36 @@ private struct FinderWindowRow: View {
 }
 
 /// An app's open windows, read through Accessibility, which the dock already uses for unread counts.
-/// Without that permission the list is empty. Only windows on the current desktop are listed.
+/// Without that permission the list is empty. Accessibility only sees the current desktop, so Safari
+/// and Chrome are asked through their own scripting instead, which reaches every desktop.
 @MainActor
 enum AppWindows {
+    struct Listed {
+        let title: String
+        let raise: () -> Void
+    }
+
+    /// Safari's or Chrome's windows on every desktop. If macOS has not let A-Worthy script the browser,
+    /// this falls back to the windows Accessibility sees on the current desktop.
+    static func everyDesktop(_ bundleID: String) -> [Listed] {
+        guard running(bundleID) != nil else { return [] }   // scripting a closed browser would launch it
+        if let source = BrowserWindows.listScript(bundleID), let output = run(source) {
+            return BrowserWindows.parse(output).map { window in
+                Listed(title: window.title) {
+                    if let raise = BrowserWindows.raiseScript(bundleID, windowID: window.id) { _ = run(raise) }
+                }
+            }
+        }
+        return current(bundleID).map { window in Listed(title: window.title) { raise(window.element, of: bundleID) } }
+    }
+
+    /// Runs an AppleScript, returning its text result, or nil if it failed or macOS refused it.
+    private static func run(_ source: String) -> String? {
+        var error: NSDictionary?
+        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        return error == nil ? (result?.stringValue ?? "") : nil
+    }
+
     private static func running(_ bundleID: String) -> NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
     }
