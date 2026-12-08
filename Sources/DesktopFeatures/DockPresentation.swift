@@ -18,6 +18,8 @@ final class DockModel: ObservableObject {
     @Published private(set) var recent: [String: [URL]] = [:]
     @Published private(set) var teaching = false
     @Published private(set) var badgesAllowed = DockBadgeReader.isAllowed
+    /// A missing permission's warning by app bundle identifier, for the apps whose click lists windows.
+    @Published private(set) var warnings: [String: String] = [:]
     /// When the current lesson started, while teaching.
     @Published private(set) var lessonStart: Date?
     /// The set lesson length in minutes; with none the timer counts up.
@@ -122,9 +124,13 @@ final class DockModel: ObservableObject {
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 let dockRestarted = name == NSWorkspace.didLaunchApplicationNotification
                     && app?.bundleIdentifier == "com.apple.dock"
+                let quitBrowser = name == NSWorkspace.didTerminateApplicationNotification
+                    ? app?.bundleIdentifier.flatMap { AppWindows.browsers.contains($0) ? $0 : nil } : nil
                 MainActor.assumeIsolated {
                     // The macOS Dock restarts after its pinned items change; read them again then.
                     if dockRestarted { self?.refreshPins() } else { self?.refreshRunning() }
+                    // A browser that quit leaves its windows to be offered when it is next opened.
+                    if let quitBrowser { BrowserSessions.promote(quitBrowser) }
                 }
             })
         }
@@ -136,8 +142,13 @@ final class DockModel: ObservableObject {
             MainActor.assumeIsolated { self?.refreshBadges() }
         }
         recentTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.recentIndex.refresh() }
+            MainActor.assumeIsolated {
+                self?.recentIndex.refresh()
+                BrowserSessions.snapshot()
+            }
         }
+        // After a restart, the browsers' windows from before are the ones to offer.
+        for id in AppWindows.browsers where AppWindows.running(id) == nil { BrowserSessions.promote(id) }
         cueTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshLessonCues() }
         }
@@ -195,6 +206,11 @@ final class DockModel: ObservableObject {
         if allowed != badgesAllowed { badgesAllowed = allowed }
         let now = DockBadgeReader.badges()
         if now != badges { badges = now }
+        var found: [String: String] = [:]
+        for id in FinderStack.windowListingApps where AppWindows.running(id) != nil {
+            found[id] = Permissions.tileWarning(for: id)
+        }
+        if found != warnings { warnings = found }
     }
 
     func refreshPins() {
@@ -318,6 +334,21 @@ final class DockModel: ObservableObject {
 
     func badge(for entry: DockLayout.Entry) -> String? {
         bundleID(for: entry).flatMap { badges[$0] }
+    }
+
+    func warning(for entry: DockLayout.Entry) -> String? {
+        bundleID(for: entry).flatMap { warnings[$0] }
+    }
+
+    /// A browser's windows from before it last quit, when they can be reopened.
+    func savedWindows(for entry: DockLayout.Entry) -> String? {
+        guard let id = bundleID(for: entry), AppWindows.browsers.contains(id) else { return nil }
+        let saved = BrowserSessions.last(id)
+        return saved.isEmpty ? nil : BrowserSessions.reopenTitle(saved)
+    }
+
+    func reopenSavedWindows(for entry: DockLayout.Entry) {
+        bundleID(for: entry).map(BrowserSessions.reopen)
     }
 
     func recentFiles(for entry: DockLayout.Entry) -> [URL] {
@@ -477,21 +508,28 @@ final class DockModel: ObservableObject {
     /// Brings a running app forward, otherwise opens it, as clicking the macOS Dock does.
     private var askedForAccess = false
 
-    /// Clicking a tile: Finder, Safari and Chrome list their open windows, like a stack; others open.
+    /// Clicking a tile: Finder, Safari and Chrome list their open windows, like a stack, and so does any
+    /// other app with two or more windows open on this desktop. Anything else opens.
     func click(_ entry: DockLayout.Entry) {
-        guard let id = bundleID(for: entry), FinderStack.windowListingApps.contains(id) else { return open(entry) }
+        guard let id = bundleID(for: entry), let app = applicationURL(for: entry) else { return open(entry) }
+        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) ?? app
+        let listing = FinderStack.windowListingApps.contains(id)
         // Listing windows needs Accessibility; ask macOS once, which adds this app to the list in Settings.
-        if !DockBadgeReader.isAllowed, !askedForAccess {
+        if listing, !DockBadgeReader.isAllowed, !askedForAccess {
             askedForAccess = true
             DockBadgeReader.requestAccess()
         }
-        if id == FinderStack.bundleID {
-            FolderStackPopup.showFinder()
-        } else if AppWindows.everyDesktop(id).isEmpty {
-            open(entry)   // nothing to choose from, so open it as usual
-        } else if let app = applicationURL(for: entry) {
-            FolderStackPopup.showWindows(of: id, at: NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) ?? app)
+        if id == FinderStack.bundleID { return FolderStackPopup.showFinder() }
+        if AppWindows.browsers.contains(id) {
+            let windows = AppWindows.listed(id)
+            // A browser with nothing open, nothing to reopen and nothing to fix just opens.
+            let worthListing = !windows.isEmpty || !BrowserSessions.last(id).isEmpty
+                || (AppWindows.running(id) != nil && warnings[id] != nil)
+            return worthListing ? FolderStackPopup.showWindows(of: id, at: appURL, windows: windows) : open(entry)
         }
+        guard runningApp(for: entry) != nil, DockBadgeReader.isAllowed else { return open(entry) }
+        let windows = AppWindows.listed(id)
+        windows.count >= 2 ? FolderStackPopup.showWindows(of: id, at: appURL, windows: windows) : open(entry)
     }
 
     func open(_ entry: DockLayout.Entry) {
@@ -700,7 +738,8 @@ struct DockBar: View {
 
     private func tile(_ entry: DockLayout.Entry) -> some View {
         DockTile(image: model.icon(for: entry), name: model.name(for: entry), caption: model.caption(for: entry),
-                 running: model.isRunning(entry), badge: model.badge(for: entry), palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
+                 running: model.isRunning(entry), badge: model.badge(for: entry), warning: model.warning(for: entry),
+                 palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.click(entry) }, drop: { model.drop($0, on: entry) }) {
             let recent = model.recentFiles(for: entry)
             if !recent.isEmpty {
@@ -712,6 +751,9 @@ struct DockBar: View {
                 Divider()
             }
             Button("Open") { model.open(entry) }
+            if let saved = model.savedWindows(for: entry) {
+                Button(saved) { model.reopenSavedWindows(for: entry) }
+            }
             if !model.isBin(entry) {
                 Button("Show in Finder") { model.showInFinder(entry) }
             }
@@ -938,6 +980,8 @@ private struct DockTile<Menu: View>: View {
     let caption: String
     let running: Bool
     var badge: String? = nil
+    /// A missing permission, marked by a small warning sign in the icon's bottom corner.
+    var warning: String? = nil
     var captionStyle = CaptionStyle(nil)
     let palette: DesktopFeaturesPalette
     let iconSize: CGFloat
@@ -966,6 +1010,7 @@ private struct DockTile<Menu: View>: View {
                     .overlay(alignment: .bottom) { if captionShown { captionBar(caption).transition(.opacity) } }
                     .animation(.easeOut(duration: 0.15), value: captionShown)
                     .overlay(alignment: .topTrailing) { badge.map(badgeView) }
+                    .overlay(alignment: .bottomLeading) { if warning != nil { warningView } }
                     .scaleEffect(state.hovering || state.targeted ? 1.1 : 1, anchor: .bottom)
                     .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
                 Circle()
@@ -993,12 +1038,24 @@ private struct DockTile<Menu: View>: View {
             }
             return true
         }
-        .help(name)
-        .accessibilityLabel([name, running ? "running" : nil, badge.map { "\($0) unread" }].compactMap { $0 }.joined(separator: ", "))
+        .help(warning.map { name + "\n" + $0 + " Click to fix." } ?? name)
+        .accessibilityLabel([name, running ? "running" : nil, badge.map { "\($0) unread" }, warning]
+            .compactMap { $0 }.joined(separator: ", "))
     }
 }
 
 extension DockTile {
+    /// The yellow warning sign for a missing permission.
+    var warningView: some View {
+        Image(systemName: "exclamationmark.triangle.fill")
+            .font(.system(size: iconSize * 0.2, weight: .bold))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.black, .yellow)
+            .shadow(color: .black.opacity(0.35), radius: 1)
+            .offset(x: iconSize * 0.02, y: captionShown ? -iconSize * 0.3 : 0)
+            .accessibilityHidden(true)
+    }
+
     /// The red unread count in the icon's top corner.
     func badgeView(_ text: String) -> some View {
         Text(text)
