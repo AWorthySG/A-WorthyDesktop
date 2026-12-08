@@ -487,7 +487,7 @@ final class DockModel: ObservableObject {
         }
         if id == FinderStack.bundleID {
             FolderStackPopup.showFinder()
-        } else if AppWindows.current(id).isEmpty {
+        } else if AppWindows.everyDesktop(id).isEmpty {
             open(entry)   // nothing to choose from, so open it as usual
         } else if let app = applicationURL(for: entry) {
             FolderStackPopup.showWindows(of: id, at: NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) ?? app)

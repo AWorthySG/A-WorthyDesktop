@@ -75,6 +75,60 @@ public enum FinderStack {
     }
 }
 
+/// Safari's and Chrome's windows on every desktop, read through each browser's own scripting, since
+/// Accessibility only sees the current desktop. macOS asks once before A-Worthy may script each browser.
+public enum BrowserWindows {
+    /// The window property that is true while the window sits minimised in the Dock.
+    static func minimisedProperty(_ bundleID: String) -> String? {
+        switch bundleID {
+        case "com.apple.Safari": "miniaturized"
+        case "com.google.Chrome": "minimized"
+        default: nil
+        }
+    }
+
+    /// Lists each shown or minimised window as `id<TAB>title` lines, front to back.
+    public static func listScript(_ bundleID: String) -> String? {
+        guard let minimised = minimisedProperty(bundleID) else { return nil }
+        return """
+        tell application id "\(bundleID)"
+            set out to ""
+            repeat with w in windows
+                try
+                    if (visible of w) or (\(minimised) of w) then set out to out & (id of w) & tab & (name of w) & linefeed
+                end try
+            end repeat
+            return out
+        end tell
+        """
+    }
+
+    /// Brings one window forward; macOS then switches to the desktop it is on.
+    public static func raiseScript(_ bundleID: String, windowID: Int) -> String? {
+        guard let minimised = minimisedProperty(bundleID) else { return nil }
+        return """
+        tell application id "\(bundleID)"
+            set w to window id \(windowID)
+            try
+                set \(minimised) of w to false
+            end try
+            set index of w to 1
+            activate
+        end tell
+        """
+    }
+
+    /// The windows named in `listScript`'s output; untitled ones are left out.
+    public static func parse(_ output: String) -> [(id: Int, title: String)] {
+        output.split(whereSeparator: \.isNewline).compactMap { line in
+            let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, let id = Int(parts[0]) else { return nil }
+            let title = parts[1].trimmingCharacters(in: .whitespaces)
+            return title.isEmpty ? nil : (id, title)
+        }
+    }
+}
+
 /// The newest items in a dock folder, shown as a list when the folder is clicked.
 public enum FolderStack {
     public struct Item: Equatable, Sendable {
