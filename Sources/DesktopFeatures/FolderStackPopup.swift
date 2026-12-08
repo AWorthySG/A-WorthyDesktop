@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import DesktopCore
+import QuickLookThumbnailing
 import ScreenCaptureKit
 import SwiftUI
 
@@ -90,6 +91,7 @@ enum FolderStackPopup {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         dragging = false
+        FilePreview.reset()
         WindowPreview.hide()
         panel?.orderOut(nil)
         panel = nil
@@ -101,6 +103,9 @@ enum FolderStackPopup {
         guard let window, let key = window.preview, let frame = panel?.frame else { return WindowPreview.hide() }
         WindowPreview.show(key, beside: frame)
     }
+
+    /// Where the pop-up is on screen, for placing pictures beside it.
+    static var frame: NSRect? { panel?.frame }
 
     /// Closes on a click anywhere else, on Escape, and once a drag out of the list has been dropped.
     private static func watch() {
@@ -716,8 +721,8 @@ enum WindowPreview {
         panel?.orderOut(nil)
     }
 
-    private static func present(_ image: NSImage, beside frame: NSRect) {
-        let fit = min(360 / max(image.size.width, 1), 240 / max(image.size.height, 1), 1)
+    static func present(_ image: NSImage, beside frame: NSRect, within box: NSSize = NSSize(width: 360, height: 240)) {
+        let fit = min(box.width / max(image.size.width, 1), box.height / max(image.size.height, 1), 1)
         let size = NSSize(width: (image.size.width * fit).rounded(), height: (image.size.height * fit).rounded())
         let screen = NSScreen.screens.first { $0.frame.intersects(frame) }?.visibleFrame ?? .zero
         let pad: CGFloat = 8
@@ -769,6 +774,59 @@ enum WindowPreview {
     }
 }
 
+/// A Quick Look picture of a file, shown beside the pop-up after the pointer rests on its row.
+/// Pictures are made one at a time, off the main thread, and forgotten when the pop-up closes.
+@MainActor
+enum FilePreview {
+    private static var cache: [URL: NSImage] = [:]
+    private static var pending: Task<Void, Never>?
+    private static var showing: URL?
+
+    static func hover(_ url: URL, inside: Bool) {
+        pending?.cancel()
+        pending = nil
+        guard inside else {
+            if showing == url { showing = nil; WindowPreview.hide() }
+            return
+        }
+        let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        guard FilePreviewRule.shouldPreview(url, isFolder: isFolder) else { return }
+        showing = url
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        pending = Task { @MainActor in
+            try? await Task.sleep(for: FilePreviewRule.hoverDelay)
+            guard !Task.isCancelled, showing == url else { return }
+            let image: NSImage
+            if let hit = cache[url] {
+                image = hit
+            } else {
+                guard let picture = await thumbnail(url, scale: scale), !Task.isCancelled, showing == url else { return }
+                image = NSImage(cgImage: picture, size: NSSize(width: CGFloat(picture.width) / scale,
+                                                               height: CGFloat(picture.height) / scale))
+                cache[url] = image
+            }
+            guard let frame = FolderStackPopup.frame else { return }
+            let side = FilePreviewRule.side
+            WindowPreview.present(image, beside: frame, within: NSSize(width: side, height: side))
+        }
+    }
+
+    static func reset() {
+        pending?.cancel()
+        pending = nil
+        showing = nil
+        cache = [:]
+    }
+
+    /// Asks Quick Look for a real picture of the file; returns nil when it only has an icon.
+    nonisolated private static func thumbnail(_ url: URL, scale: CGFloat) async -> CGImage? {
+        let side = FilePreviewRule.side
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side),
+                                                   scale: scale, representationTypes: .thumbnail)
+        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
+    }
+}
+
 @MainActor
 private final class FolderStackRowState: ObservableObject {
     @Published var hovering = false
@@ -796,7 +854,10 @@ private struct FolderStackRow: View {
         .frame(height: 40)
         .background(state.hovering ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
-        .onHover { state.hovering = $0 }
+        .onHover { inside in
+            state.hovering = inside
+            FilePreview.hover(url, inside: inside)
+        }
         .onTapGesture(perform: open)
         .onDrag {
             dragStarted()
