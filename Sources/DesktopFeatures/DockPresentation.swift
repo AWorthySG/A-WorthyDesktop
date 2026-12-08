@@ -475,6 +475,11 @@ final class DockModel: ObservableObject {
     }
 
     /// Brings a running app forward, otherwise opens it, as clicking the macOS Dock does.
+    /// Clicking a tile: Finder lists its open windows and the usual places, like a stack; others open.
+    func click(_ entry: DockLayout.Entry) {
+        if bundleID(for: entry) == FinderStack.bundleID { FolderStackPopup.showFinder() } else { open(entry) }
+    }
+
     func open(_ entry: DockLayout.Entry) {
         if let app = runningApp(for: entry) {
             app.unhide()
@@ -682,7 +687,7 @@ struct DockBar: View {
     private func tile(_ entry: DockLayout.Entry) -> some View {
         DockTile(image: model.icon(for: entry), name: model.name(for: entry), caption: model.caption(for: entry),
                  running: model.isRunning(entry), badge: model.badge(for: entry), palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
-                 open: { model.open(entry) }, drop: { model.drop($0, on: entry) }) {
+                 open: { model.click(entry) }, drop: { model.drop($0, on: entry) }) {
             let recent = model.recentFiles(for: entry)
             if !recent.isEmpty {
                 Section("Recent") {

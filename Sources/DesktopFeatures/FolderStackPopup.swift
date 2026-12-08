@@ -25,13 +25,24 @@ enum FolderStackPopup {
         show(FolderStack.newest(items), footer: ("Open in Finder", folder))
     }
 
-    static func show(_ urls: [URL], footer: (title: String, url: URL), empty: String = "Nothing here yet") {
+    /// Finder's pop-up: its open windows, each brought forward when clicked, then the usual places.
+    static func showFinder() {
+        let windows = FinderWindows.current()
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        show(FinderStack.places(home: home), windows: windows.map(\.title),
+             raise: { FinderWindows.raise(windows[$0].element) },
+             footer: ("New Finder Window", home), empty: "No places")
+    }
+
+    static func show(_ urls: [URL], windows: [String] = [], raise: @escaping (Int) -> Void = { _ in },
+                     footer: (title: String, url: URL), empty: String = "Nothing here yet") {
         if let last = justClosed, last.url == footer.url, Date().timeIntervalSince(last.at) < 0.6 {
             justClosed = nil
             return
         }
         close()
-        let list = FolderStackList(urls: urls, footerTitle: footer.title, empty: empty,
+        let list = FolderStackList(urls: urls, windows: windows, footerTitle: footer.title, empty: empty,
+                                   raise: { index in close(); raise(index) },
                                    open: { url in close(); NSWorkspace.shared.open(url) },
                                    openFooter: { close(); NSWorkspace.shared.open(footer.url) },
                                    dragStarted: { dragging = true })
@@ -123,15 +134,17 @@ enum FolderStackPopup {
 @MainActor
 private struct FolderStackList: View {
     let urls: [URL]
+    let windows: [String]
     let footerTitle: String
     let empty: String
+    let raise: (Int) -> Void
     let open: (URL) -> Void
     let openFooter: () -> Void
     let dragStarted: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if urls.isEmpty {
+            if urls.isEmpty && windows.isEmpty {
                 Text(empty)
                     .font(TopBarTypography.font(14, weight: 700))
                     .foregroundStyle(.secondary)
@@ -140,12 +153,19 @@ private struct FolderStackList: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
+                        if !windows.isEmpty {
+                            heading("Open Windows")
+                            ForEach(Array(windows.enumerated()), id: \.offset) { index, title in
+                                FinderWindowRow(title: title, raise: { raise(index) })
+                            }
+                            heading("Places")
+                        }
                         ForEach(urls, id: \.self) { url in
                             FolderStackRow(url: url, open: { open(url) }, dragStarted: dragStarted)
                         }
                     }
                 }
-                .frame(height: min(CGFloat(urls.count) * 42, 420))
+                .frame(height: min(CGFloat(urls.count + windows.count) * 42 + (windows.isEmpty ? 0 : 56), 420))
             }
             Divider().padding(.vertical, 4)
             FolderStackFooter(title: footerTitle, open: openFooter)
@@ -154,6 +174,73 @@ private struct FolderStackList: View {
         .frame(width: 340)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.12)))
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(TopBarTypography.font(12, weight: 800))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 26, alignment: .bottom)
+    }
+}
+
+/// One of Finder's open windows; clicking brings it forward.
+@MainActor
+private struct FinderWindowRow: View {
+    let title: String
+    let raise: () -> Void
+    @StateObject private var state = FolderStackRowState()
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(for: .folder))
+                .resizable()
+                .frame(width: 30, height: 30)
+            Text(title)
+                .font(TopBarTypography.font(14, weight: 700))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 40)
+        .background(state.hovering ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onHover { state.hovering = $0 }
+        .onTapGesture(perform: raise)
+        .help(title)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Finder's open windows, read through Accessibility, which the dock already uses for unread counts.
+/// Without that permission the list is empty and the pop-up shows only places.
+@MainActor
+enum FinderWindows {
+    static func current() -> [(element: AXUIElement, title: String)] {
+        guard AXIsProcessTrusted(),
+              let finder = NSRunningApplication.runningApplications(withBundleIdentifier: FinderStack.bundleID).first
+        else { return [] }
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(finder.processIdentifier),
+                                      kAXWindowsAttribute as CFString, &value)
+        let windows = (value as? [AnyObject] ?? []).map { $0 as! AXUIElement }
+        let titles = windows.map { window -> String? in
+            var title: AnyObject?
+            AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title)
+            return title as? String
+        }
+        return FinderStack.listedWindows(titles).map { (windows[$0.index], $0.title) }
+    }
+
+    /// Brings the window forward, out of the minimised row if need be.
+    static func raise(_ window: AXUIElement) {
+        AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        NSRunningApplication.runningApplications(withBundleIdentifier: FinderStack.bundleID).first?.activate()
     }
 }
 

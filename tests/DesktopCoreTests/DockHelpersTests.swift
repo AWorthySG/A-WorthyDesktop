@@ -184,3 +184,12 @@ import Testing
     #expect(TopBarLayout.placement(screen: second, leftOfNotch: secondLeft, rightOfNotch: secondRight, menuBarHides: true)
             == .split(strip: CGRect(x: 1470, y: 882, width: 1470, height: 40), gap: 633.5...836.5))
 }
+
+@Test func finderStackListsTitledWindowsAndSidebarPlaces() {
+    let windows = FinderStack.listedWindows(["Downloads", nil, "  ", "Documents"])
+    #expect(windows.map(\.index) == [0, 3])
+    #expect(windows.map(\.title) == ["Downloads", "Documents"])
+    let home = URL(filePath: "/Users/test")
+    #expect(FinderStack.places(home: home).map(\.path) ==
+            ["/Users/test/Desktop", "/Users/test/Documents", "/Users/test/Downloads", "/Users/test", "/Applications"])
+}

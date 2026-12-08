@@ -52,6 +52,26 @@ public enum RecentDocuments {
     }
 }
 
+/// What clicking Finder in the dock lists: its open windows, then the usual places.
+public enum FinderStack {
+    public static let bundleID = "com.apple.finder"
+
+    /// Finder's titled windows, by their position in Finder's window list. The desktop is an untitled
+    /// window, so it is left out.
+    public static func listedWindows(_ titles: [String?]) -> [(index: Int, title: String)] {
+        titles.enumerated().compactMap { index, title in
+            guard let title, !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            return (index, title)
+        }
+    }
+
+    /// The places listed under the windows, as Finder's sidebar starts.
+    public static func places(home: URL) -> [URL] {
+        [home.appending(path: "Desktop"), home.appending(path: "Documents"), home.appending(path: "Downloads"),
+         home, URL(filePath: "/Applications")]
+    }
+}
+
 /// The newest items in a dock folder, shown as a list when the folder is clicked.
 public enum FolderStack {
     public struct Item: Equatable, Sendable {
