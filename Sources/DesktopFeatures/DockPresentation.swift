@@ -475,9 +475,16 @@ final class DockModel: ObservableObject {
     }
 
     /// Brings a running app forward, otherwise opens it, as clicking the macOS Dock does.
-    /// Clicking a tile: Finder lists its open windows and the usual places, like a stack; others open.
+    /// Clicking a tile: Finder, Safari and Chrome list their open windows, like a stack; others open.
     func click(_ entry: DockLayout.Entry) {
-        if bundleID(for: entry) == FinderStack.bundleID { FolderStackPopup.showFinder() } else { open(entry) }
+        guard let id = bundleID(for: entry), FinderStack.windowListingApps.contains(id) else { return open(entry) }
+        if id == FinderStack.bundleID {
+            FolderStackPopup.showFinder()
+        } else if AppWindows.current(id).isEmpty {
+            open(entry)   // nothing to choose from, so open it as usual
+        } else if let app = applicationURL(for: entry) {
+            FolderStackPopup.showWindows(of: id, at: NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) ?? app)
+        }
     }
 
     func open(_ entry: DockLayout.Entry) {

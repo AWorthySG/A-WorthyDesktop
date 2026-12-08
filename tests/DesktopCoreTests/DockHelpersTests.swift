@@ -185,6 +185,11 @@ import Testing
             == .split(strip: CGRect(x: 1470, y: 882, width: 1470, height: 40), gap: 633.5...836.5))
 }
 
+@Test func finderSafariAndChromeListTheirWindowsWhenClicked() {
+    #expect(FinderStack.windowListingApps == ["com.apple.finder", "com.apple.Safari", "com.google.Chrome"])
+    #expect(!FinderStack.windowListingApps.contains("com.apple.mail"))
+}
+
 @Test func finderStackListsTitledWindowsAndSidebarPlaces() {
     let windows = FinderStack.listedWindows(["Downloads", nil, "  ", "Documents"])
     #expect(windows.map(\.index) == [0, 3])

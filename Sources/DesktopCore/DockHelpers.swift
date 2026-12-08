@@ -56,6 +56,9 @@ public enum RecentDocuments {
 public enum FinderStack {
     public static let bundleID = "com.apple.finder"
 
+    /// The apps whose dock tile lists their open windows when clicked, instead of just opening.
+    public static let windowListingApps: Set<String> = [bundleID, "com.apple.Safari", "com.google.Chrome"]
+
     /// Finder's titled windows, by their position in Finder's window list. The desktop is an untitled
     /// window, so it is left out.
     public static func listedWindows(_ titles: [String?]) -> [(index: Int, title: String)] {

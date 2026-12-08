@@ -27,15 +27,24 @@ enum FolderStackPopup {
 
     /// Finder's pop-up: its open windows, each brought forward when clicked, then the usual places.
     static func showFinder() {
-        let windows = FinderWindows.current()
+        let windows = AppWindows.current(FinderStack.bundleID)
         let home = FileManager.default.homeDirectoryForCurrentUser
         show(FinderStack.places(home: home), windows: windows.map(\.title),
-             raise: { FinderWindows.raise(windows[$0].element) },
+             raise: { AppWindows.raise(windows[$0].element, of: FinderStack.bundleID) },
              footer: ("New Finder Window", home), empty: "No places")
     }
 
+    /// A browser's pop-up: its open windows, each named by its current tab, then a new window.
+    static func showWindows(of bundleID: String, at app: URL) {
+        let windows = AppWindows.current(bundleID)
+        show([], windows: windows.map(\.title), raise: { AppWindows.raise(windows[$0].element, of: bundleID) },
+             footer: ("New Window", app), footerAction: { AppWindows.newWindow(bundleID, at: app) },
+             empty: "No open windows")
+    }
+
     static func show(_ urls: [URL], windows: [String] = [], raise: @escaping (Int) -> Void = { _ in },
-                     footer: (title: String, url: URL), empty: String = "Nothing here yet") {
+                     footer: (title: String, url: URL), footerAction: (() -> Void)? = nil,
+                     empty: String = "Nothing here yet") {
         if let last = justClosed, last.url == footer.url, Date().timeIntervalSince(last.at) < 0.6 {
             justClosed = nil
             return
@@ -44,7 +53,7 @@ enum FolderStackPopup {
         let list = FolderStackList(urls: urls, windows: windows, footerTitle: footer.title, empty: empty,
                                    raise: { index in close(); raise(index) },
                                    open: { url in close(); NSWorkspace.shared.open(url) },
-                                   openFooter: { close(); NSWorkspace.shared.open(footer.url) },
+                                   openFooter: { close(); if let footerAction { footerAction() } else { NSWorkspace.shared.open(footer.url) } },
                                    dragStarted: { dragging = true })
         let host = FirstClickHostingView(rootView: list)
         let size = host.fittingSize
@@ -158,7 +167,7 @@ private struct FolderStackList: View {
                             ForEach(Array(windows.enumerated()), id: \.offset) { index, title in
                                 FinderWindowRow(title: title, raise: { raise(index) })
                             }
-                            heading("Places")
+                            if !urls.isEmpty { heading("Places") }
                         }
                         ForEach(urls, id: \.self) { url in
                             FolderStackRow(url: url, open: { open(url) }, dragStarted: dragStarted)
@@ -215,16 +224,24 @@ private struct FinderWindowRow: View {
     }
 }
 
-/// Finder's open windows, read through Accessibility, which the dock already uses for unread counts.
-/// Without that permission the list is empty and the pop-up shows only places.
+/// An app's open windows, read through Accessibility, which the dock already uses for unread counts.
+/// Without that permission the list is empty. Only windows on the current desktop are listed.
 @MainActor
-enum FinderWindows {
-    static func current() -> [(element: AXUIElement, title: String)] {
-        guard AXIsProcessTrusted(),
-              let finder = NSRunningApplication.runningApplications(withBundleIdentifier: FinderStack.bundleID).first
-        else { return [] }
+enum AppWindows {
+    private static func running(_ bundleID: String) -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+    }
+
+    private static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
         var value: AnyObject?
-        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(finder.processIdentifier),
+        AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        return value
+    }
+
+    static func current(_ bundleID: String) -> [(element: AXUIElement, title: String)] {
+        guard AXIsProcessTrusted(), let app = running(bundleID) else { return [] }
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier),
                                       kAXWindowsAttribute as CFString, &value)
         let windows = (value as? [AnyObject] ?? []).map { $0 as! AXUIElement }
         let titles = windows.map { window -> String? in
@@ -236,11 +253,42 @@ enum FinderWindows {
     }
 
     /// Brings the window forward, out of the minimised row if need be.
-    static func raise(_ window: AXUIElement) {
+    static func raise(_ window: AXUIElement, of bundleID: String) {
         AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-        NSRunningApplication.runningApplications(withBundleIdentifier: FinderStack.bundleID).first?.activate()
+        running(bundleID)?.activate()
+    }
+
+    /// Opens a new window: by the app's own File ▸ New Window when it is running, otherwise by opening it.
+    static func newWindow(_ bundleID: String, at url: URL) {
+        guard let app = running(bundleID) else {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+            return
+        }
+        app.unhide()
+        app.activate()
+        if AXIsProcessTrusted(),
+           let item = menuItem(titled: "New Window", in: AXUIElementCreateApplication(app.processIdentifier)) {
+            AXUIElementPerformAction(item, kAXPressAction as CFString)
+        } else {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        }
+    }
+
+    /// The menu bar's item with this title, searched through the top-level menus (File comes first).
+    private static func menuItem(titled title: String, in app: AXUIElement) -> AXUIElement? {
+        guard let bar = attribute(app, kAXMenuBarAttribute) else { return nil }
+        let menus = (attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AnyObject] ?? []).map { $0 as! AXUIElement }
+        for menu in menus {
+            for list in (attribute(menu, kAXChildrenAttribute) as? [AnyObject] ?? []).map({ $0 as! AXUIElement }) {
+                for item in (attribute(list, kAXChildrenAttribute) as? [AnyObject] ?? []).map({ $0 as! AXUIElement })
+                where attribute(item, kAXTitleAttribute) as? String == title {
+                    return item
+                }
+            }
+        }
+        return nil
     }
 }
 
