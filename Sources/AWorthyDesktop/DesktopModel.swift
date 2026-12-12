@@ -78,6 +78,11 @@ enum DesktopPage: String, CaseIterable, Identifiable {
 
 @MainActor
 final class DesktopModel: ObservableObject {
+    private var desktopOnly = CommandLine.arguments.contains("--desktop-only")
+    func consumeDesktopOnlyLaunch() -> Bool {
+        defer { desktopOnly = false }
+        return desktopOnly
+    }
     @Published var page: DesktopPage = .themes
     @Published var appearance: AppearanceChoice = .system
     @Published private(set) var pack = BuiltInTheme.pack

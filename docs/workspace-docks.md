@@ -1,0 +1,39 @@
+# Workspace Docks and A-Worthy Inbox
+
+In **Companion → Menu bar**, turn on **Use the A-Worthy dock**. Under **Dock layout**, select **Follow desktops**. The top bar's green menu beside Launcher also changes the layout. The number is the ordinary desktop's position on the main display in Mission Control.
+
+| Desktop | Layout | Seven shortcuts in default order |
+| --- | --- | --- |
+| 1 | Teaching | Whiteboard, PDFgear, Chrome, Class, Shots, Calculator, Teach |
+| 2 | Development | Codex, ChatGPT, Claude, Chrome, Terminal, GitHub, Finder |
+| 3 | Administration | WhatsApp, Telegram, Mail, Calendar, Drive, Reminders, Finder |
+| Other | Classic | Your existing pins, running apps, stacks and folders |
+
+The custom Dock follows the active Space. Moving between desktops leaves existing windows, timers, wallpaper, calendar preferences and launcher favourites alone. **Teach** still starts or ends a timed session and can hide unrelated windows. Selecting the Teaching layout alone does neither. GitHub and Drive open on the web. ChatGPT opens on the web when only the combined Codex app is installed.
+
+### Make the Dock comfortable
+
+- The workspace layouts always show bold Nunito labels. Choose Standard (16 pt), Large (18 pt, default) or Extra large (20 pt). Hover magnification can be turned off or set to 10% or 20%.
+- **More** holds additional pinned apps, running apps, websites, folders and any shortcuts that would not fit. **New group** lets you name an app group, choose a mascot and select apps. Use the group's menu to edit or delete it.
+- To swap two tools, enable **Allow drag to rearrange** in the layout menu, drag one shortcut onto the other, then turn it off to lock the result. The order is saved separately for each layout. Inbox, More and the Bin stay at the end. **Reset this layout’s order** restores the seven defaults.
+- Pick a specific layout to keep it on all desktops. Choose **Follow desktops** to resume switching. **Classic** brings back the previous A-Worthy layout without restoring or rewriting macOS settings.
+
+### File a worksheet
+
+1. Click **Inbox** in the Dock or choose **Open A-Worthy Inbox** from the layout menu. With A-Worthy Desktop active, press **⇧⌘I**. Use **⌘R** to refresh.
+2. Search by file name or choose Downloads, Telegram, Screenshots, PDFs or Documents. Select a file for Quick Look. **Finder** reveals the original.
+3. Choose **Copy to folder** and check the destination shown. The active student folder is offered when available. Materials uses the selected teaching folder or the class folder from your earlier lesson setup. Right-click **Class** or **Inbox** to choose a teaching folder. You can also pick another folder for just this copy.
+4. **Rename** keeps the extension. **Undo** can reverse the latest successful copy or rename during this app session. Undoing a copy moves the unchanged duplicate to the Bin after confirmation. A modified or replaced file is protected. Existing files are never overwritten.
+5. **Copy & Open Whiteboard** puts the file on the clipboard. Paste with **⌘V** in Whiteboard if it accepts that file type.
+
+The Inbox reads the newest 100 files per source on demand. Telegram covers local files in Downloads/Telegram Desktop. Screenshots include the configured capture folder, its three newest monthly folders and Desktop captures. Recent documents come from a local Spotlight search of your home folder for supported formats edited in the last 30 days. Results depend on indexing and folder access. An unavailable source can be skipped. No organiser action uploads files or automatically moves them.
+
+### How switching works
+
+The app listens to Space, wake and display notifications. It compares visible window numbers with macOS Space membership, including unique desktop backgrounds. It does not capture screen images for this or use private frameworks. Full-screen apps are excluded from the numbering. During ambiguous transitions the last recognised layout remains. A cold launch with no match starts in Classic. The saved membership format is macOS-specific and may change. The manual selector works independently of detection.
+
+### Release checks
+
+Run `./scripts/test.sh` and use the packaged app's `--smoke-test` with a temporary storage directory. For a visual check, run the packaged executable with `--render-preview /path/to/temporary-storage /path/to/docks.png light Docks` or use `dark`. This renders the three default layouts using the local artwork and pins without starting a lesson or changing desktop settings.
+
+Verify that login launch with `--desktop-only` keeps the manager closed, switching Spaces changes profiles, and a full-screen app does not consume a desktop number. Test Inbox actions with disposable files, including a name collision and edits before Undo.

@@ -1,0 +1,173 @@
+import Darwin
+import DesktopCore
+import Foundation
+
+/// A view of the originals. No staged copies, background folder watchers or persistent file index.
+struct InboxFile: Identifiable, Hashable, Sendable {
+    enum Filter: String, CaseIterable {
+        case all = "All", downloads = "Downloads", telegram = "Telegram"
+        case screenshots = "Screenshots", pdf = "PDFs", documents = "Documents"
+    }
+
+    let url: URL
+    let date: Date
+    let source: Filter
+    var id: URL { url }
+    var name: String { url.lastPathComponent }
+    static let documentTypes = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages",
+                                "numbers", "key", "rtf", "txt", "odt", "csv", "md"]
+    private static let partials = ["crdownload", "part", "download", "tmp", "partial"]
+
+    func matches(_ filter: Filter, search: String) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        let include = filter == .all || filter == source
+            || (filter == .pdf && ext == "pdf")
+            || (filter == .documents && Self.documentTypes.contains(ext))
+        return include && search.split(whereSeparator: \.isWhitespace).allSatisfy {
+            name.localizedStandardContains(String($0))
+        }
+    }
+
+    /// Direct sources take precedence over a second result from Spotlight.
+    static func merge(local: [Self], indexed: [Self]) -> [Self] {
+        var seen = Set<String>()
+        return (local + indexed).filter { seen.insert($0.url.standardizedFileURL.path).inserted }
+            .sorted { $0.date == $1.date ? $0.url.path < $1.url.path : $0.date > $1.date }
+    }
+
+    struct Scan: Sendable {
+        var files: [InboxFile] = []
+        var unavailable: [String] = []
+    }
+
+    static func scan(downloads: URL, screenshots: URL, desktop: URL, limit: Int = 100) -> Scan {
+        let manager = FileManager.default
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
+                                         .addedToDirectoryDateKey, .isDirectoryKey, .creationDateKey]
+        var result = Scan()
+        func contents(_ root: URL) -> [URL] {
+            do {
+                return try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys),
+                                                       options: .skipsHiddenFiles)
+            } catch {
+                result.unavailable.append(root.lastPathComponent)
+                return []
+            }
+        }
+        func append(_ files: [URL], source: Filter) {
+            let items = files.compactMap { url -> InboxFile? in
+                guard !Task.isCancelled, !partials.contains(url.pathExtension.lowercased()),
+                      let values = try? url.resourceValues(forKeys: keys),
+                      values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+                if source == .screenshots {
+                    let marked = getxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) >= 0
+                    guard ScreenCaptures.isCapture(name: url.lastPathComponent, flagged: marked) else { return nil }
+                }
+                let date = values.addedToDirectoryDate ?? values.creationDate ?? values.contentModificationDate
+                return Self(url: url, date: date ?? .distantPast, source: source)
+            }
+            result.files += items.sorted { $0.date > $1.date }.prefix(limit)
+        }
+
+        let captures = contents(screenshots)
+        let months = captures.filter {
+            $0.lastPathComponent.range(of: #"^\d{4}-\d{2}$"#, options: .regularExpression) != nil
+                && (try? $0.resourceValues(forKeys: keys))?.isDirectory == true
+                && (try? $0.resourceValues(forKeys: keys))?.isSymbolicLink != true
+        }.sorted { $0.lastPathComponent > $1.lastPathComponent }.prefix(3)
+        let extra = screenshots.standardizedFileURL.path == desktop.standardizedFileURL.path ? [] : contents(desktop)
+        append(captures + months.flatMap(contents) + extra, source: .screenshots)
+        let telegram = downloads.appending(path: "Telegram Desktop", directoryHint: .isDirectory)
+        if manager.fileExists(atPath: telegram.path) { append(contents(telegram), source: .telegram) }
+        append(contents(downloads), source: .downloads)
+        return result
+    }
+}
+
+/// Changes are explicit, restricted to regular files and never replace an existing destination.
+/// Undo is conservatively refused if a file was edited or replaced after the operation.
+struct InboxChange: Sendable {
+    enum Kind: String, Sendable { case rename = "Rename", copy = "Copy" }
+    enum Failure: LocalizedError {
+        case invalidName, notRegular, changed, collision, sameFolder
+        var errorDescription: String? {
+            switch self {
+            case .invalidName: "Enter a name without a leading dot, slash, colon or line break."
+            case .notRegular: "Select an available file. Folders and aliases cannot be organised here."
+            case .changed: "A file changed since this action. Check both locations in Finder."
+            case .collision: "That name is already taken. Choose another name or folder."
+            case .sameFolder: "The file is already in this folder."
+            }
+        }
+    }
+
+    private struct Stamp: Equatable, Sendable {
+        let volume: UInt64
+        let inode: UInt64
+        let date: Date
+        let size: UInt64
+        init(_ url: URL) throws {
+            guard url.isFileURL else { throw Failure.notRegular }
+            let info = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard info[.type] as? FileAttributeType == .typeRegular,
+                  let volume = info[.systemNumber] as? NSNumber,
+                  let inode = info[.systemFileNumber] as? NSNumber,
+                  let date = info[.modificationDate] as? Date,
+                  let size = info[.size] as? NSNumber else { throw Failure.notRegular }
+            self.volume = volume.uint64Value
+            self.inode = inode.uint64Value
+            self.date = date
+            self.size = size.uint64Value
+        }
+    }
+
+    let kind: Kind
+    let source: URL
+    let destination: URL
+    private let original: Stamp
+    private let result: Stamp
+
+    private static func renameExclusive(_ source: URL, to destination: URL) throws {
+        guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+            let code = errno
+            if code == EEXIST { throw Failure.collision }
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+    }
+
+    static func rename(_ file: URL, stem: String) throws -> Self {
+        let name = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains(":"),
+              name.rangeOfCharacter(from: .controlCharacters) == nil else { throw Failure.invalidName }
+        let ext = file.pathExtension
+        let newName = ext.isEmpty ? name : name + "." + ext
+        let target = file.deletingLastPathComponent().appendingPathComponent(newName, isDirectory: false)
+        let stamp = try Stamp(file)
+        try renameExclusive(file, to: target)
+        return Self(kind: .rename, source: file, destination: target, original: stamp, result: stamp)
+    }
+
+    static func copy(_ file: URL, to folder: URL) throws -> Self {
+        let original = try Stamp(file)
+        guard folder.isFileURL, try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+        else { throw Failure.notRegular }
+        let destination = folder.appendingPathComponent(file.lastPathComponent, isDirectory: false)
+        guard file.standardizedFileURL.path != destination.standardizedFileURL.path else { throw Failure.sameFolder }
+        guard !FileManager.default.fileExists(atPath: destination.path) else { throw Failure.collision }
+        try FileManager.default.copyItem(at: file, to: destination)
+        return try Self(kind: .copy, source: file, destination: destination, original: original, result: Stamp(destination))
+    }
+
+    func undo() throws {
+        guard try Stamp(destination) == result else { throw Failure.changed }
+        switch kind {
+        case .rename:
+            try Self.renameExclusive(destination, to: source)
+        case .copy:
+            guard try Stamp(source) == original,
+                  FileManager.default.contentsEqual(atPath: source.path, andPath: destination.path),
+                  try Stamp(destination) == result, try Stamp(source) == original else { throw Failure.changed }
+            try FileManager.default.trashItem(at: destination, resultingItemURL: nil)
+        }
+    }
+}

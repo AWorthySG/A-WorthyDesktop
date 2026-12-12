@@ -1,0 +1,211 @@
+import AppKit
+import Combine
+import DesktopCore
+import SwiftUI
+
+/// Preferences are local to this app. The original pins and launcher work modes are independent.
+@MainActor
+final class WorkspacePreferences: ObservableObject {
+    private let defaults: UserDefaults
+    private let spaces = DesktopSpaceObserver()
+    private static let manualKey = "WorkspaceDockOverride"
+    private static let sizeKey = "WorkspaceReadingSize"
+    @Published private(set) var desktop: Int?
+    @Published var manual: DockWorkspace? {
+        didSet { defaults.set(manual?.rawValue, forKey: Self.manualKey) }
+    }
+    @Published var size: DockReadingSize {
+        didSet { defaults.set(size.rawValue, forKey: Self.sizeKey) }
+    }
+
+    @Published var unlocked: Bool {
+        didSet { defaults.set(unlocked, forKey: "WorkspaceOrderUnlocked") }
+    }
+    @Published var magnification: Int {
+        didSet { defaults.set(magnification, forKey: "WorkspaceMagnification") }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        unlocked = defaults.bool(forKey: "WorkspaceOrderUnlocked")
+        let zoom = defaults.object(forKey: "WorkspaceMagnification") as? Int
+        magnification = zoom.flatMap { [0, 10, 20].contains($0) ? $0 : nil } ?? 10
+        manual = defaults.string(forKey: Self.manualKey).flatMap(DockWorkspace.init(rawValue:))
+        size = defaults.string(forKey: Self.sizeKey).flatMap(DockReadingSize.init(rawValue:)) ?? .large
+    }
+
+    var layout: DockWorkspace { manual ?? .automatic(desktop: desktop) }
+    var title: String {
+        if manual != nil { return layout.rawValue }
+        guard let desktop else { return "Choose layout" }
+        return "\(desktop) · \(layout.rawValue)"
+    }
+
+    private var orderKey: String { "DockOrder." + layout.rawValue }
+    var orderedTools: [WorkspaceTool] {
+        let saved = (defaults.stringArray(forKey: orderKey) ?? []).compactMap(WorkspaceTool.init(rawValue:))
+        let original = layout.tools
+        return saved.count == original.count && Set(saved) == Set(original) ? saved : original
+    }
+
+    func resetOrder() {
+        objectWillChange.send()
+        defaults.removeObject(forKey: orderKey)
+    }
+
+    /// A drop exchanges just the two tools. No other slot changes and the utility buttons stay put.
+    func swap(_ source: String, with destination: WorkspaceTool) -> Bool {
+        guard unlocked, let other = WorkspaceTool(rawValue: source), other != destination else { return false }
+        var order = orderedTools
+        guard let from = order.firstIndex(of: other), let to = order.firstIndex(of: destination) else { return false }
+        order.swapAt(from, to)
+        objectWillChange.send()
+        defaults.set(order.map(\.rawValue), forKey: orderKey)
+        return true
+    }
+
+    func start() {
+        spaces.start { [weak self] number in
+            // During a swipe, keep the last known layout instead of flashing the classic Dock.
+            if let number { self?.desktop = number }
+        }
+    }
+
+    func stop() { spaces.stop(); desktop = nil }
+}
+
+struct WorkspaceChoices: View {
+    @ObservedObject var settings: WorkspacePreferences
+
+    var body: some View {
+        Picker("Dock layout", selection: $settings.manual) {
+            Text("Follow desktops").tag(DockWorkspace?.none)
+            ForEach(DockWorkspace.allCases, id: \.self) { layout in
+                Text(layout.rawValue).tag(Optional(layout))
+            }
+        }
+        .pickerStyle(.inline)
+        Divider()
+        if settings.layout != .classic {
+            Toggle("Allow drag to rearrange", isOn: $settings.unlocked)
+            Button("Reset this layout’s order", action: settings.resetOrder)
+                .disabled(settings.orderedTools == settings.layout.tools)
+            Picker("Hover magnification", selection: $settings.magnification) {
+                Text("Off").tag(0)
+                Text("10%").tag(10)
+                Text("20%").tag(20)
+            }
+        }
+        Picker("Icon and caption size", selection: $settings.size) {
+            ForEach(DockReadingSize.allCases, id: \.self) { size in
+                Text("\(size.rawValue) · \(Int(size.font)) pt").tag(size)
+            }
+        }
+    }
+}
+
+struct WorkspaceSwitcher: View {
+    @ObservedObject var settings: WorkspacePreferences
+    let compact: Bool
+    let inbox: () -> Void
+
+    var body: some View {
+        Menu {
+            WorkspaceChoices(settings: settings)
+            Divider()
+            Button("Open A-Worthy Inbox", action: inbox)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "rectangle.3.group.fill")
+                if !compact {
+                    Text(settings.title)
+                } else if let desktop = settings.desktop, settings.manual == nil {
+                    Text("\(desktop)")
+                } else {
+                    Text(String(settings.layout.rawValue.prefix(3)))
+                }
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .heavy))
+            }
+            .font(TopBarTypography.font(13, weight: 900))
+            .fixedSize()
+            .padding(.horizontal, 7).padding(.vertical, 4)
+            .background(StickerPalette.mint.opacity(0.26), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Dock layout · " + settings.title)
+        .accessibilityLabel("Dock layout, " + settings.title)
+    }
+}
+
+public struct DockWorkspaceControls: View {
+    @ObservedObject private var settings: WorkspacePreferences
+    private let inbox: () -> Void
+
+    public init(controller: DesktopFeaturesController) {
+        settings = controller.workspacePreferences
+        inbox = { [weak controller] in controller?.showInbox() }
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("Dock layout").font(TopBarTypography.font(16, weight: 900))
+                Spacer()
+                Button("Open Inbox", systemImage: "tray.full", action: inbox)
+            }
+            Picker("Dock layout", selection: $settings.manual) {
+                Text("Follow desktops").tag(DockWorkspace?.none)
+                ForEach(DockWorkspace.allCases, id: \.self) { layout in
+                    Text(layout.rawValue).tag(Optional(layout))
+                }
+            }.labelsHidden()
+            Text("Desktop 1 · Teaching     2 · Development     3 · Administration")
+                .font(TopBarTypography.font(14, weight: 800))
+            Text(settings.manual == nil
+                 ? "Other desktops keep the Classic Dock. Switching layouts leaves your windows and lesson timer alone."
+                 : "This layout stays on all desktops until you choose Follow desktops.")
+                .font(TopBarTypography.font(13, weight: 600)).foregroundStyle(.secondary)
+            Picker("Workspace icons and captions", selection: $settings.size) {
+                ForEach(DockReadingSize.allCases, id: \.self) { size in
+                    Text("\(size.rawValue) · \(Int(size.font)) pt").tag(size)
+                }
+            }.pickerStyle(.segmented)
+        }.padding(.vertical, 8)
+    }
+}
+
+/// Off-screen proof using the same live tiles, without starting observers or changing preferences.
+public struct DockWorkspacePreview: View {
+    private let model: DockModel
+    private let palette: DesktopFeaturesPalette
+
+    public init(dark: Bool) {
+        model = DockModel()
+        model.refreshPins()
+        palette = .standard(dark: dark)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            ForEach(1...3, id: \.self) { number in
+                let layout = DockWorkspace.automatic(desktop: number)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 14) {
+                        Text("Desktop \(number)")
+                            .font(TopBarTypography.font(18, weight: 900))
+                            .padding(.horizontal, 15).padding(.vertical, 6)
+                            .foregroundStyle(StickerPalette.ink)
+                            .background([StickerPalette.mint, StickerPalette.lens, StickerPalette.gold][number - 1], in: Capsule())
+                        Text(layout.rawValue).font(TopBarTypography.font(27, weight: 950))
+                            .foregroundStyle(Color(nsColor: palette.foreground))
+                    }
+                    DockBar(model: model, palette: palette, screenWidth: 1470, previewLayout: layout)
+                }
+            }
+        }
+        .padding(36)
+        .background(palette.dark ? Color(red: 0.1, green: 0.11, blue: 0.16) : StickerPalette.cream)
+    }
+}

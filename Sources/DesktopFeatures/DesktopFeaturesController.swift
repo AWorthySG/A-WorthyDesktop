@@ -170,6 +170,12 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private let mascot: MascotPresentation
     private let topBar = TopBarPresentation()
     private let dock = DockPresentation()
+    var workspacePreferences: WorkspacePreferences { dock.workspaceModel.workspaces }
+
+    public func showInbox() {
+        guard !demoMode else { return }
+        dock.workspaceModel.showInbox(palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
+    }
     private let watermark = WatermarkPresentation()
     private let notifier = LessonNotifier()
     private var notifierPrepared = false
@@ -1167,6 +1173,8 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             agenda: agendaVisible ? agenda : nil,
             brandMark: brandMark,
             lessons: lessonActions,
+            workspace: dockVisible ? workspacePreferences : nil,
+            inbox: { [weak self] in self?.showInbox() },
             openManager: { [weak self] in self?.onOpenManager?() },
             openLauncher: { [weak self] in self?.showLauncher() }
         )

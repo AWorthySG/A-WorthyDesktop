@@ -8,6 +8,15 @@ import UniformTypeIdentifiers
 /// pinned items and NSWorkspace launch and quit notifications.
 @MainActor
 final class DockModel: ObservableObject {
+    let workspaces = WorkspacePreferences()
+    let inbox = InboxPresentation()
+    lazy var savedMaterials = Self.savedClassFolder(at: URL.applicationSupportDirectory.appending(path: "A-Worthy Desktop/lesson.json"))
+    var workspaceApps: [WorkspaceTool: DockLayout.PinnedApp] = [:]
+    var workspaceArtwork: [URL: NSImage] = [:]
+    var runningIDs = Set<String>()
+    @Published var moreOpen = false
+    private var layoutChanges: AnyCancellable?
+
     @Published private(set) var pinned: [DockLayout.Entry] = []
     @Published private(set) var extras: [DockLayout.Entry] = []
     @Published private(set) var folders: [DockLayout.Pin] = []
@@ -124,6 +133,13 @@ final class DockModel: ObservableObject {
 
     func start() {
         guard observers.isEmpty else { return }
+        layoutChanges = workspaces.objectWillChange.sink { [weak self] _ in
+            guard let self else { return }
+            if moreOpen { moreOpen = false }
+            if openStack != nil { openStack = nil }
+            objectWillChange.send()
+        }
+        workspaces.start()
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
                      NSWorkspace.didActivateApplicationNotification] {
@@ -195,6 +211,10 @@ final class DockModel: ObservableObject {
     }
 
     func stop() {
+        layoutChanges = nil
+        workspaces.stop()
+        moreOpen = false
+        inbox.hide()
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers = []
         timer?.invalidate()
@@ -233,6 +253,7 @@ final class DockModel: ObservableObject {
             let target = info["AWorthyTargetBundleIdentifier"] as? String ?? Bundle(url: pin.url)?.bundleIdentifier
             return DockLayout.PinnedApp(pin: pin, targetBundleID: target, action: info["AWorthyShortcutAction"] as? String)
         }
+        refreshWorkspaceApps(pinnedApps)
         folders = DockLayout.pins(fromDockTiles: SystemDock.tiles("persistent-others"), kind: .folder)
         refreshRunning()
     }
@@ -243,6 +264,7 @@ final class DockModel: ObservableObject {
             .compactMap { app in
                 app.bundleIdentifier.map { DockLayout.Running(bundleID: $0, name: app.localizedName ?? $0, url: app.bundleURL) }
             }
+        runningIDs = Set(running.map(\.bundleID))
         let layout = DockLayout.entries(pinned: pinnedApps, running: running, hidden: [ownBundleID])
         // While teaching, the dock shows only the lesson apps and the Bin.
         let shown = { (entry: DockLayout.Entry) in
@@ -346,7 +368,7 @@ final class DockModel: ObservableObject {
     }
 
     func badge(for entry: DockLayout.Entry) -> String? {
-        bundleID(for: entry).flatMap { badges[$0] }
+        teaching ? nil : bundleID(for: entry).flatMap { badges[$0] }
     }
 
     func warning(for entry: DockLayout.Entry) -> String? {
@@ -402,7 +424,7 @@ final class DockModel: ObservableObject {
             lessonStudentFolder = lessonFolderProvider?()
             openLessonApps()
             scheduleChime()
-            if let folder = teachingFolder, FileManager.default.fileExists(atPath: folder.path) {
+            if let folder = lessonStudentFolder ?? materialsFolder, FileManager.default.fileExists(atPath: folder.path) {
                 NSWorkspace.shared.open(folder)
             }
         }
@@ -490,12 +512,13 @@ final class DockModel: ObservableObject {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.directoryURL = teachingFolder ?? URL.documentsDirectory
+        panel.directoryURL = materialsFolder ?? URL.documentsDirectory
         panel.prompt = "Use for Teaching"
         panel.message = "Choose the folder to open when teaching mode starts."
-        panel.begin { response in
+        panel.begin { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             UserDefaults.standard.set(url.path, forKey: Self.teachingFolderKey)
+            self?.objectWillChange.send()
         }
     }
 
@@ -735,9 +758,12 @@ struct DockBar: View {
     var screenWidth: CGFloat = 1470
     /// The height the macOS Dock holds at the bottom of the screen; the casing covers all of it.
     var reservedHeight: CGFloat = 0
+    var previewLayout: DockWorkspace?
+    private var activeLayout: DockWorkspace { previewLayout ?? model.workspaces.layout }
 
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
+        if activeLayout != .classic { return model.workspaces.size.width }
         let count = CGFloat(model.pinnedGroups.count + model.extras.count + model.folders.count + 2
                             + (model.lessonStudentFolder == nil ? 0 : 1) + model.webPins.count
                             + (model.showsDownloadsTile ? 1 : 0))
@@ -747,6 +773,17 @@ struct DockBar: View {
     }
 
     var body: some View {
+        if activeLayout == .classic {
+            originalDock
+        } else {
+            workspaceDock
+                .environment(\.dockProof, previewLayout != nil)
+                .environment(\.workspaceSize, model.workspaces.size)
+                .environment(\.workspaceZoom, 1 + CGFloat(model.workspaces.magnification) / 100)
+        }
+    }
+
+    private var originalDock: some View {
         HStack(alignment: .bottom, spacing: 8) {
             ForEach(model.pinnedGroups) { group in
                 switch group {
@@ -781,6 +818,8 @@ struct DockBar: View {
             casing.strokeBorder(palette.outline, lineWidth: 2)
         }
         .contextMenu {
+            Menu("Workspace") { WorkspaceChoices(settings: model.workspaces) }
+            Button("Open A-Worthy Inbox") { model.showInbox(palette: palette) }
             Button("Add App to Dock…") { model.chooseApps() }
             Button("Add Web Page to Dock…") { model.addWebPin() }
             Toggle("Always Show Names", isOn: Binding(get: { model.alwaysShowNames },
@@ -829,12 +868,13 @@ struct DockBar: View {
         }
     }
 
-    private func tile(_ entry: DockLayout.Entry) -> some View {
-        DockTile(image: model.icon(for: entry), name: model.name(for: entry), caption: model.caption(for: entry),
+    private func tile(_ entry: DockLayout.Entry, workspaceTool: WorkspaceTool? = nil) -> some View {
+        DockTile(image: workspaceTool.map { model.workspaceImage($0, dark: palette.dark) } ?? model.icon(for: entry),
+                 name: workspaceTool?.rawValue ?? model.name(for: entry), caption: workspaceTool?.rawValue ?? model.caption(for: entry),
                  running: model.isRunning(entry), badge: model.badge(for: entry), warning: model.warning(for: entry),
                  launching: model.isLaunching(entry),
                  palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
-                 open: { model.click(entry) }, drop: { model.drop($0, on: entry) }) {
+                 open: { model.moreOpen = false; model.click(entry) }, drop: { model.drop($0, on: entry) }) {
             let recent = model.recentFiles(for: entry)
             if !recent.isEmpty {
                 Section("Recent") {
@@ -855,10 +895,14 @@ struct DockBar: View {
                 Button("Show in Finder") { model.showInFinder(entry) }
             }
             Divider()
-            if model.isPinned(entry) {
-                Button("Remove from Dock") { model.remove(entry) }
+            if workspaceTool == nil {
+                if model.isPinned(entry) {
+                    Button("Remove from Dock") { model.remove(entry) }
+                } else {
+                    Button("Keep in Dock") { model.keep(entry) }
+                }
             } else {
-                Button("Keep in Dock") { model.keep(entry) }
+                Menu("Workspace") { WorkspaceChoices(settings: model.workspaces) }
             }
             Button("Add App to Dock…") { model.chooseApps() }
             if model.isRunning(entry) && !model.isBin(entry) {
@@ -930,7 +974,7 @@ struct DockBar: View {
             if model.hasLessonLog { Button("Open Lesson Log") { model.openLessonLog() } }
             Divider()
             Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
-            if let folder = model.teachingFolder {
+            if let folder = model.lessonStudentFolder ?? model.materialsFolder {
                 Text("Opens \(folder.lastPathComponent)")
             }
         }
@@ -1117,36 +1161,47 @@ private struct DockTile<Menu: View>: View {
     @ViewBuilder let menu: () -> Menu
     @StateObject private var state = DockTileState()
 
+    @Environment(\.workspaceSize) private var readingSize
+    @Environment(\.workspaceZoom) private var hoverZoom
     private var captionShown: Bool {
-        showNames || state.hovering || state.targeted
+        readingSize != nil || showNames || state.hovering || state.targeted
     }
 
+    @Environment(\.dockProof) private var proof
+
     var body: some View {
-        Button(action: open) {
-            VStack(spacing: 3) {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    // With its caption the artwork fills the top of the tile and the Nunito caption bar
-                    // sits below it; without, the artwork grows to fill the tile.
-                    .frame(width: iconSize * (captionShown ? 0.78 : 0.9), height: iconSize * (captionShown ? 0.78 : 0.9))
-                    .frame(width: iconSize, height: iconSize, alignment: captionShown ? .top : .center)
-                    .overlay(alignment: .bottom) { if captionShown { captionBar(caption).transition(.opacity) } }
-                    .animation(.easeOut(duration: 0.15), value: captionShown)
-                    .overlay(alignment: .topTrailing) { badge.map(badgeView) }
-                    .overlay(alignment: .bottomLeading) { if warning != nil { warningView } }
-                    .scaleEffect(state.hovering || state.targeted ? 1.1 : 1, anchor: .bottom)
-                    .modifier(LaunchBounce(active: launching, height: iconSize * 0.16))
-                    .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
-                Circle()
-                    .fill(running ? palette.focus : .clear)
-                    .frame(width: 6, height: 6)
-            }
-            .contentShape(Rectangle())
+        if proof { artwork } else { interactiveTile }
+    }
+
+    private var artwork: some View {
+        VStack(spacing: 3) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                // With its caption the artwork fills the top of the tile and the Nunito caption bar
+                // sits below it; without, the artwork grows to fill the tile.
+                .frame(width: iconSize * (readingSize != nil ? 0.73 : captionShown ? 0.78 : 0.9), height: iconSize * (readingSize != nil ? 0.73 : captionShown ? 0.78 : 0.9))
+                .frame(width: iconSize, height: iconSize, alignment: captionShown ? .top : .center)
+                .overlay(alignment: .bottom) { if captionShown { captionBar(caption).transition(.opacity) } }
+                .animation(.easeOut(duration: 0.15), value: captionShown)
+                .overlay(alignment: .topTrailing) { badge.map(badgeView) }
+                .overlay(alignment: .bottomLeading) { if warning != nil { warningView } }
+                .scaleEffect(state.hovering || state.targeted ? hoverZoom : 1, anchor: .bottom)
+                .modifier(LaunchBounce(active: launching, height: iconSize * 0.16))
+                .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.hovering || state.targeted)
+            Circle()
+                .fill(running ? palette.focus : .clear)
+                .frame(width: 6, height: 6)
         }
+        .contentShape(Rectangle())
+    }
+
+    private var interactiveTile: some View {
+        Button(action: open) { artwork }
         .buttonStyle(.plain)
         .onHover { state.hovering = $0 }
+        .zIndex(state.hovering || state.targeted ? 1 : 0)
         .contextMenu(menuItems: menu)
         .onDrop(of: [.fileURL], isTargeted: drop == nil ? nil : $state.targeted) { providers in
             guard let drop else { return false }
@@ -1199,16 +1254,16 @@ extension DockTile {
     /// The navy caption bar with white heavy lettering, sized like the ones drawn into the A-Worthy icons.
     func captionBar(_ text: String) -> some View {
         Text(text)
-            .font(TopBarTypography.font(iconSize * 0.24, weight: 950))
+            .font(TopBarTypography.font(readingSize?.font ?? iconSize * 0.24, weight: 950))
             .foregroundStyle(captionStyle.text)
             .monospacedDigit()
             .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .padding(.horizontal, iconSize * 0.06)
-            .frame(width: iconSize * 1.02, height: iconSize * 0.33)
+            .minimumScaleFactor(readingSize == nil ? 0.5 : 1)
+            .padding(.horizontal, readingSize == nil ? iconSize * 0.06 : 3)
+            .frame(width: iconSize, height: iconSize * (readingSize == nil ? 0.33 : 0.25))
             .background(captionStyle.bar, in: RoundedRectangle(cornerRadius: iconSize * 0.08))
             .overlay { RoundedRectangle(cornerRadius: iconSize * 0.08).strokeBorder(.white.opacity(0.9), lineWidth: 1.2) }
-            .offset(y: -iconSize * 0.07)
+            .offset(y: readingSize == nil ? -iconSize * 0.07 : 0)
             .accessibilityHidden(true)
     }
 }
@@ -1248,6 +1303,7 @@ final class DockPresentation: NSObject {
     private var panel: NSPanel?
     private var host: NSHostingView<DockBar>?
     private let model = DockModel()
+    var workspaceModel: DockModel { model }
     /// The student folder for the lesson under way, from the calendar.
     var lessonFolder: (() -> URL?)? {
         get { model.lessonFolderProvider }
@@ -1330,7 +1386,7 @@ final class DockPresentation: NSObject {
         if revealed {
             // Stay up while the pointer is over the dock or just above it,
             // and while a stack's apps are popped up above it.
-            show = model.openStack != nil || panel.frame.insetBy(dx: -12, dy: -24).contains(point)
+            show = model.moreOpen || model.openStack != nil || panel.frame.insetBy(dx: -12, dy: -24).contains(point)
         } else {
             show = point.y <= screen.frame.minY + 2 && screen.frame.minX...screen.frame.maxX ~= point.x
         }
@@ -1362,7 +1418,7 @@ final class DockPresentation: NSObject {
     private func reposition(animated: Bool = false) {
         guard let panel, let host, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         // The space the macOS Dock holds changes as apps start and quit; keep covering all of it.
-        if let palette, host.rootView.reservedHeight != Self.reservedHeight {
+        if let palette, host.rootView.reservedHeight != Self.reservedHeight || host.rootView.screenWidth != Self.screenWidth {
             host.rootView = DockBar(model: model, palette: palette, screenWidth: Self.screenWidth,
                                     reservedHeight: Self.reservedHeight)
         }
@@ -1468,3 +1524,191 @@ enum SystemDock {
     }
 }
 
+
+// MARK: Workspace Docks
+
+private extension DockBar {
+    var tools: [WorkspaceTool] { previewLayout?.tools ?? model.workspaces.orderedTools }
+    var bin: DockLayout.Entry? { model.pinned.first(where: model.isBin) }
+    var capacity: Int { model.workspaces.size.capacity(screenWidth: screenWidth, hasBin: bin != nil) }
+
+    @ViewBuilder var workspaceDock: some View {
+        if previewLayout != nil { workspaceStrip }
+        else { liveWorkspace }
+    }
+
+    var workspaceStrip: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            ForEach(Array(tools.prefix(capacity)), id: \.self) { tool in
+                moveableTile(tool)
+            }
+            separator
+            inboxTile
+            moreTile
+            if let bin { tile(bin) }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .frame(minHeight: max(0, reservedHeight - 8))
+        .background {
+            let casing = RoundedRectangle(cornerRadius: 26)
+            casing.fill(palette.shadow).offset(x: 2, y: 3)
+            casing.fill(Color(nsColor: palette.surface))
+            casing.strokeBorder(palette.outline, lineWidth: 2)
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 4)
+        .fixedSize()
+        .colorScheme(palette.dark ? .dark : .light)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(activeLayout.rawValue + " Dock")
+    }
+
+    var liveWorkspace: some View {
+        workspaceStrip
+        .contextMenu {
+            WorkspaceChoices(settings: model.workspaces)
+            Divider()
+            Button("Open A-Worthy Inbox") { model.showInbox(palette: palette) }
+            Button("Add App to More…") { model.chooseApps() }
+            Button("Add Web Page to More…") { model.addWebPin() }
+        }
+    }
+
+    @ViewBuilder func moveableTile(_ tool: WorkspaceTool) -> some View {
+        if model.workspaces.unlocked && previewLayout == nil {
+            workspaceTile(tool)
+                .draggable("aworthy-layout/" + tool.rawValue)
+                .dropDestination(for: String.self) { values, _ in
+                    guard values.count == 1, let value = values.first, value.hasPrefix("aworthy-layout/") else { return false }
+                    return model.workspaces.swap(String(value.dropFirst("aworthy-layout/".count)), with: tool)
+                }
+        } else {
+            workspaceTile(tool)
+        }
+    }
+
+    @ViewBuilder func workspaceTile(_ tool: WorkspaceTool) -> some View {
+        switch tool {
+        case .teach: teachingTile
+        case .screenshots: screenshotsTile
+        case .classFolder: classTile
+        default:
+            if let app = model.workspaceEntry(tool) {
+                tile(app, workspaceTool: tool)
+            } else if let url = tool.website {
+                DockTile(image: model.workspaceImage(tool, dark: palette.dark), name: tool.rawValue + " website",
+                         caption: tool.rawValue, running: false, palette: palette, iconSize: iconSize,
+                         open: { model.moreOpen = false; NSWorkspace.shared.open(url) }, drop: nil) {
+                    Button("Open " + tool.rawValue) { NSWorkspace.shared.open(url) }
+                    Button("Copy Address") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                    }
+                }
+            } else {
+                DockTile(image: AWorthyIcon.image(.search, dark: palette.dark), name: tool.rawValue + " unavailable",
+                         caption: tool.rawValue, running: false, warning: "App not installed",
+                         palette: palette, iconSize: iconSize, open: {
+                    let alert = NSAlert()
+                    alert.messageText = "Couldn’t find " + tool.rawValue
+                    alert.informativeText = "Check that the app is installed. The Dock checks again every 30 seconds."
+                    alert.runModal()
+                }, drop: nil) { Text("App unavailable") }
+            }
+        }
+    }
+
+    var classTile: some View {
+        let folder = model.lessonStudentFolder ?? model.materialsFolder
+        return DockTile(image: model.workspaceImage(.classFolder, dark: palette.dark),
+                        name: folder.map { "Class folder · " + $0.lastPathComponent } ?? "Choose a class folder",
+                        caption: "Class", running: false, palette: palette, iconSize: iconSize,
+                        open: {
+            model.moreOpen = false
+            if let folder { model.open(file: folder) } else { model.chooseTeachingFolder() }
+        }, drop: nil) {
+            if let folder {
+                Button("Open " + folder.lastPathComponent) { model.open(file: folder) }
+                Button("Show Newest Materials") { model.showStack(at: folder) }
+            }
+            Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
+        }
+    }
+
+    var inboxTile: some View {
+        DockTile(image: AWorthyIcon.image(.inbox, dark: palette.dark), name: "A-Worthy Inbox",
+                 caption: "Inbox", running: false, palette: palette, iconSize: iconSize,
+                 open: { model.showInbox(palette: palette) }, drop: nil) {
+            Button("Open A-Worthy Inbox") { model.showInbox(palette: palette) }
+            Button("Open Downloads") { model.open(file: .downloadsDirectory) }
+            Button("Open Screenshots Folder") { model.openScreenshotsFolder() }
+            Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
+        }
+    }
+
+    @ViewBuilder var moreTile: some View {
+        if previewLayout != nil {
+            moreButton
+        } else {
+            moreButton.popover(isPresented: $model.moreOpen, arrowEdge: .top) {
+                moreContents
+                    .environment(\.workspaceSize, model.workspaces.size)
+                    .environment(\.workspaceZoom, 1 + CGFloat(model.workspaces.magnification) / 100)
+            }
+        }
+    }
+
+    var moreButton: some View {
+        DockTile(image: AWorthyIcon.image(.more, dark: palette.dark), name: "More apps and folders",
+                 caption: "More", running: false, palette: palette, iconSize: iconSize,
+                 open: { model.moreOpen.toggle() }, drop: nil) {
+            WorkspaceChoices(settings: model.workspaces)
+            Divider()
+            Button("Add App…") { model.chooseApps() }
+            Button("Add Web Page…") { model.addWebPin() }
+            if !model.badgesAllowed { Button("Show Unread Counts…") { model.showUnreadCounts() } }
+        }
+    }
+
+    var moreContents: some View {
+        let displayed = Set(tools.flatMap(\.bundleIDs))
+        let remaining = (model.pinned + model.extras).filter { entry in
+            !model.isBin(entry) && !displayed.contains(model.bundleID(for: entry) ?? "")
+        }
+        let columns = min(4, max(1, Int((screenWidth - 72) / (iconSize + 16))))
+        let height = min(490, max(180, (NSScreen.main?.visibleFrame.height ?? 800) - iconSize - 240))
+        return VStack(spacing: 14) {
+            HStack {
+                Text("More").font(TopBarTypography.font(22, weight: 950))
+                Spacer()
+                Menu("Add", systemImage: "plus") {
+                    Button("App…") { model.moreOpen = false; model.chooseApps() }
+                    Button("Web Page…") { model.moreOpen = false; model.addWebPin() }
+                }.fixedSize()
+                WorkspaceSwitcher(settings: model.workspaces, compact: false,
+                                  inbox: { model.showInbox(palette: palette) })
+            }
+            WorkspaceGroups(model: model, palette: palette)
+            Divider()
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(iconSize), spacing: 16), count: columns), spacing: 16) {
+                    ForEach(Array(tools.dropFirst(capacity)), id: \.self) { tool in moveableTile(tool) }
+                    if !tools.contains(.teach) { teachingTile }
+                    if !tools.contains(.screenshots) { screenshotsTile }
+                    if model.showsDownloadsTile { downloadsTile }
+                    if let student = model.lessonStudentFolder, !tools.contains(.classFolder) { studentTile(student) }
+                    ForEach(model.folders, id: \.url) { folder in folderTile(folder) }
+                    ForEach(model.webPins) { pin in webTile(pin) }
+                    ForEach(remaining) { app in tile(app) }
+                }.padding(.vertical, 14)
+            }.frame(height: height)
+        }
+        .padding(18)
+        .frame(width: CGFloat(columns) * (iconSize + 16) + 42)
+        .background(Color(nsColor: palette.surface))
+        .foregroundStyle(Color(nsColor: palette.foreground))
+        .colorScheme(palette.dark ? .dark : .light)
+    }
+}

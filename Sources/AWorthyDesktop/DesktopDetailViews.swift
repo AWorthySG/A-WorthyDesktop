@@ -132,6 +132,7 @@ struct CompanionPage: View {
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
                     if controller.dockVisible {
+                        DockWorkspaceControls(controller: controller)
                         Toggle("Automatically hide the dock", isOn: Binding(get: { controller.dockAutoHide },
                                                                            set: controller.setDockAutoHide))
                             .padding(.leading, 20)

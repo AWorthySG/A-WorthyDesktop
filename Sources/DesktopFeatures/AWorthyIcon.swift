@@ -12,7 +12,7 @@ struct AWorthyIcon: View {
         case battery(level: Double, charging: Bool)
         /// Teaching mode: a whiteboard on an easel, with a live light while teaching.
         case teach(live: Bool)
-        case screenshots
+        case screenshots, inbox, more, code, branch, whiteboard
     }
 
     let kind: Kind
@@ -93,6 +93,14 @@ private struct Pen {
         case .battery(let level, let charging): battery(level: level, charging: charging)
         case .teach(let live): teach(live: live)
         case .screenshots: screenshots()
+        case .inbox: inbox()
+        case .code, .branch, .whiteboard: workspace(kind)
+        case .more:
+            sticker([box(2.0, 4.6, 20, 15, 5)], fill: Icon.lavender)
+            for x in [6.8, 12.0, 17.2] as [CGFloat] {
+                context.fill(circle(x, 12, 1.6), with: .color(Icon.ink))
+            }
+            sparkle(20.3, 3.4, 2.4)
         }
     }
 
@@ -226,6 +234,61 @@ private struct Pen {
             sparkle(2.4, 20.2, 1.6)
         }
         sparkle(22.2, 1.8, 1.8)
+    }
+
+    func face() {
+        sticker([box(5.9, 2.2, 12.2, 16, 6.1)], fill: Icon.cream)
+        var face = Path()
+        face.move(to: p(12, 4.1)); face.addLine(to: p(12, 6.5))
+        face.move(to: p(10.8, 5.3)); face.addLine(to: p(13.2, 5.3))
+        for x in [9.2, 14.8] as [CGFloat] {
+            face.move(to: p(x - 0.95, 9.4))
+            face.addQuadCurve(to: p(x + 0.95, 9.4), control: p(x, 7.5))
+            context.fill(circle(x - (x < 12 ? 0.65 : -0.65), 10.8, 0.88), with: .color(Icon.coral))
+        }
+        face.move(to: p(10.9, 10.6))
+        face.addQuadCurve(to: p(13.1, 10.6), control: p(12, 12.4))
+        stroke(face, Icon.ink, line * 0.72)
+    }
+
+    func workspace(_ kind: AWorthyIcon.Kind) {
+        face()
+        sticker([box(2, 12.9, 20, 9, 2.2)], fill: kind == .code ? Icon.navy : kind == .branch ? Icon.lavender : Icon.cream)
+        var mark = Path()
+        if kind == .whiteboard {
+            mark.move(to: p(5.1, 19.2))
+            mark.addCurve(to: p(14.2, 16.1), control1: p(10, 10.7), control2: p(10.7, 23.8))
+            stroke(mark, Icon.coral, line)
+            var marker = Path()
+            marker.move(to: p(16.2, 18.2)); marker.addLine(to: p(21.5, 11.2))
+            band(marker, Icon.lens, width: unit * 1.8)
+        } else if kind == .code {
+            for x in [8.7, 15.3] as [CGFloat] {
+                mark.move(to: p(x, 15.3)); mark.addLine(to: p(x < 12 ? 6 : 18, 17.4)); mark.addLine(to: p(x, 19.5))
+            }
+            mark.move(to: p(12.9, 15)); mark.addLine(to: p(11.1, 19.8))
+            stroke(mark, Icon.mint, line)
+        } else {
+            mark.move(to: p(8.5, 15.6)); mark.addLine(to: p(8.5, 19.4))
+            mark.addQuadCurve(to: p(15.5, 15.6), control: p(15.5, 19.4))
+            stroke(mark, Icon.ink, line)
+            for (x, y) in [(8.5, 15.4), (8.5, 19.5), (15.5, 15.4)] as [(CGFloat, CGFloat)] {
+                context.fill(circle(x, y, 1.65), with: .color(Icon.ink))
+                context.fill(circle(x, y, 0.7), with: .color(Icon.cream))
+            }
+        }
+        sticker([circle(3, 14.4, 1.35), circle(21, 14.4, 1.35)], fill: Icon.cream)
+        sparkle(20.9, 5.2, 2.5)
+        sparkle(2.5, 9.5, 1.6)
+    }
+
+    func inbox() {
+        face()
+        sticker([box(2, 14.5, 20, 6.8, 2)], fill: Icon.mint)
+        sticker([circle(6.4, 14.1, 1.65), circle(17.6, 14.1, 1.65)], fill: Icon.cream)
+        context.fill(box(8.7, 17.5, 6.6, 1.3, 0.65), with: .color(Icon.ink))
+        sparkle(20.9, 5.2, 2.5)
+        sparkle(2.5, 9.5, 1.6)
     }
 
     func screenshots() {
