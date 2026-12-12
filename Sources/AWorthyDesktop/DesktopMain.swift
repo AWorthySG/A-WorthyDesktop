@@ -1,5 +1,6 @@
 import AppKit
 import DesktopCore
+import DesktopFeatures
 import DesktopPresentation
 import SwiftUI
 
@@ -30,7 +31,7 @@ private struct ManagerWindowHooks: ViewModifier {
     func body(content: Content) -> some View {
         content.onAppear {
             model.openManagerWindow = { openWindow(id: "main") }
-            if DesktopAppDelegate.launchedAtLogin {
+            if model.consumeDesktopOnlyLaunch() || DesktopAppDelegate.launchedAtLogin {
                 DesktopAppDelegate.launchedAtLogin = false
                 dismissWindow(id: "main")
             }
@@ -61,6 +62,8 @@ private struct AWorthyDesktopApplication: App {
         .defaultSize(width: 1070, height: 708)
         .commands {
             CommandGroup(after: .newItem) {
+                Button("Open A-Worthy Shitbox", action: model.features.showInbox)
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("Open Launcher", action: model.features.showLauncher)
                     .keyboardShortcut("l", modifiers: [.command, .shift])
             }
@@ -119,9 +122,13 @@ enum DesktopMain {
         model.appearance = choice
         if arguments.count == 4, let page = DesktopPage(rawValue: arguments[3]) { model.page = page }
         let scheme: ColorScheme = choice == .dark ? .dark : .light
-        let scene = DesktopWindow(model: model, snapshot: true)
-            .frame(width: 1070, height: 708)
-            .environment(\.colorScheme, scheme)
+        let scene = Group {
+            if arguments.count == 4 && arguments[3] == "Docks" {
+                DockWorkspacePreview(dark: choice == .dark)
+            } else {
+                DesktopWindow(model: model, snapshot: true).frame(width: 1070, height: 708)
+            }
+        }.environment(\.colorScheme, scheme)
         let renderer = ImageRenderer(content: scene)
         renderer.scale = 2
         guard let image = renderer.cgImage,

@@ -154,10 +154,29 @@ enum ScreenshotStack {
     }
 }
 
-/// Files dropped on a dock folder: moved there on the same disk, copied from another, as Finder does.
+/// Resolve the source before asynchronous file loading. A later drag may replace the pasteboard.
+@MainActor
+enum DockFileDrop {
+    case app(isBin: Bool, perform: ([URL]) -> Void)
+    case folder(URL, inboxOnly: Bool = false)
+
+    func handler(for providers: [NSItemProvider], pasteboard: NSPasteboard = NSPasteboard(name: .drag)) -> (([URL]) -> Void)? {
+        let inbox = providers.contains { $0.registeredTypeIdentifiers.contains(InboxDrag.marker.rawValue) }
+            || pasteboard.types?.contains(InboxDrag.marker) == true
+        switch self {
+        case .app(let isBin, let perform):
+            return inbox && isBin ? nil : perform
+        case .folder(let folder, let inboxOnly):
+            guard inbox || !inboxOnly else { return nil }
+            return { FolderDropper.drop($0, into: folder, copyOnly: inbox) }
+        }
+    }
+}
+
+/// Shitbox drags always copy. Other sources keep the existing same-disk move behaviour.
 @MainActor
 enum FolderDropper {
-    static func drop(_ urls: [URL], into folder: URL) {
+    static func drop(_ urls: [URL], into folder: URL, copyOnly: Bool) {
         let manager = FileManager.default
         let folderVolume = try? folder.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject
         var taken = Set((try? manager.contentsOfDirectory(atPath: folder.path)) ?? [])
@@ -170,7 +189,11 @@ enum FolderDropper {
             let name = DesktopTidy.uniqueName(url.lastPathComponent, taken: taken)
             let target = folder.appending(path: name)
             do {
-                if action == .move { try manager.moveItem(at: url, to: target) } else { try manager.copyItem(at: url, to: target) }
+                if action == .move && !copyOnly {
+                    try manager.moveItem(at: url, to: target)
+                } else {
+                    try manager.copyItem(at: url, to: target)
+                }
                 taken.insert(name)
             } catch {
                 failed = true

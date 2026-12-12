@@ -62,14 +62,15 @@ final class TopBarPresentation: NSObject {
     }
 
     func show(palette: DesktopFeaturesPalette, agenda: AgendaProvider?, brandMark: NSImage? = nil,
-              lessons: LessonActions? = nil,
+              lessons: LessonActions? = nil, workspace: WorkspacePreferences? = nil,
+              inbox: @escaping () -> Void = {},
               openManager: @escaping () -> Void, openLauncher: @escaping () -> Void) {
         if panel == nil {
             guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
             displayID = Self.id(of: screen)
             let status = TopBarStatus()
             let host = TopBarHostingView(rootView: LiveTopBar(
-                palette: palette, status: status, agenda: agenda, brandMark: brandMark, lessons: lessons,
+                palette: palette, status: status, agenda: agenda, brandMark: brandMark, lessons: lessons, workspace: workspace, inbox: inbox,
                 openManager: openManager, openLauncher: openLauncher
             ))
             let panel = TopBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -101,7 +102,7 @@ final class TopBarPresentation: NSObject {
         } else if let status {
             // Keep the observers and panel while theme colors change.
             host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
-                                        lessons: lessons, openManager: openManager, openLauncher: openLauncher)
+                                        lessons: lessons, workspace: workspace, inbox: inbox, openManager: openManager, openLauncher: openLauncher)
         }
     }
 
@@ -273,6 +274,8 @@ private struct LiveTopBar: View {
     let agenda: AgendaProvider?
     let brandMark: NSImage?
     let lessons: LessonActions?
+    let workspace: WorkspacePreferences?
+    let inbox: () -> Void
     let openManager: () -> Void
     let openLauncher: () -> Void
 
@@ -289,7 +292,7 @@ private struct LiveTopBar: View {
             TopBarContent(palette: palette, connectedViaWiFi: status.connectedViaWiFi,
                           batteryPercent: status.batteryPercent, charging: status.charging,
                           date: entry.date, openManager: openManager, openLauncher: openLauncher,
-                          agenda: snapshot, brandMark: brandMark, lessons: lessons, split: status.split)
+                          agenda: snapshot, brandMark: brandMark, lessons: lessons, split: status.split, workspace: workspace, inbox: inbox)
         }
     }
 }
@@ -318,6 +321,8 @@ private struct TopBarContent: View {
     var lessons: LessonActions? = nil
     /// Split either side of the camera, just below the menu bar strip, slimmer to fit.
     var split: ClosedRange<CGFloat>? = nil
+    var workspace: WorkspacePreferences? = nil
+    var inbox: () -> Void = {}
 
     /// Sizes shrink to fit the split strip, a little taller than the menu bar.
     private var s: CGFloat { split == nil ? 1 : 0.88 }
@@ -349,7 +354,7 @@ private struct TopBarContent: View {
 
     private var fullBody: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < 760
+            let compact = proxy.size.width < 760 || workspace != nil
             HStack(spacing: compact ? 7 : 12) {
                 leftItems(compact: compact)
                 Spacer(minLength: 4)
@@ -408,6 +413,9 @@ private struct TopBarContent: View {
         brand(compact: compact)
         if !compact { rule }
         action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
+        if let workspace {
+            WorkspaceSwitcher(settings: workspace, compact: compact, inbox: inbox)
+        }
         ForEach(Array(QuickApps.installed.enumerated()), id: \.element.id) { index, app in
             quickAppButton(app, shortcut: QuickAppShortcut.label(at: index))
         }
@@ -586,10 +594,15 @@ enum TopBarTypography {
     }()
 
     static func font(_ size: CGFloat, weight: Int) -> Font {
-        guard let base else { return .system(size: size, weight: .bold, design: .rounded) }
+        guard base != nil else { return .system(size: size, weight: .bold, design: .rounded) }
+        return Font(native(size, weight: weight))
+    }
+
+    static func native(_ size: CGFloat, weight: Int) -> NSFont {
+        guard let base else { return .boldSystemFont(ofSize: size) }
         let variation = [NSNumber(value: 0x77676874): NSNumber(value: weight)]
         let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontVariationAttribute: variation] as CFDictionary)
-        return Font(CTFontCreateCopyWithAttributes(base, size, nil, descriptor))
+        return CTFontCreateCopyWithAttributes(base, size, nil, descriptor) as NSFont
     }
 }
 
