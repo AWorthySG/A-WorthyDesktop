@@ -122,6 +122,7 @@ final class DockModel: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
     private var badgeTimer: Timer?
+    private var downloadScan: Task<Void, Never>?
     private var recentTimer: Timer?
     private var chimeTimer: Timer?
     private lazy var recentIndex = RecentDocumentsIndex { [weak self] in self?.recent = $0 }
@@ -221,6 +222,8 @@ final class DockModel: ObservableObject {
         timer = nil
         badgeTimer?.invalidate()
         badgeTimer = nil
+        downloadScan?.cancel()
+        downloadScan = nil
         recentTimer?.invalidate()
         recentTimer = nil
         recentIndex.stop()
@@ -242,8 +245,15 @@ final class DockModel: ObservableObject {
             found[id] = Permissions.tileWarning(for: id)
         }
         if found != warnings { warnings = found }
-        let downloads = DownloadsWatch.newCount()
-        if downloads != newDownloads { newDownloads = downloads }
+        // Directory enumeration can wait on macOS file access. Keep menu clicks
+        // responsive and let a slow scan finish before starting another one.
+        guard downloadScan == nil else { return }
+        downloadScan = Task { [weak self] in
+            let count = await Task.detached(priority: .utility) { DownloadsWatch.newCount() }.value
+            guard let self, !Task.isCancelled else { return }
+            downloadScan = nil
+            if count != newDownloads { newDownloads = count }
+        }
     }
 
     func refreshPins() {
@@ -288,7 +298,16 @@ final class DockModel: ObservableObject {
         }
     }
 
+    // Asking Icon Services for the Downloads folder can block More while macOS
+    // waits for file access. The theme already contains the same sticker.
+    private(set) lazy var downloadsArtwork: NSImage = {
+        guard let url = Bundle.main.resourceURL?.appending(path: "Theme/assets/preview-icon-downloads.png"),
+              let image = NSImage(contentsOf: url) else { return NSWorkspace.shared.icon(for: UTType.folder) }
+        return Self.withoutCaption(image, key: url.path)
+    }()
+
     func icon(for folder: DockLayout.Pin) -> NSImage {
+        if DownloadsWatch.isDownloads(folder.url) { return downloadsArtwork }
         let image = icon(at: folder.url)
         return hasCustomIcon(folder) ? Self.withoutCaption(image, key: folder.url.path) : image
     }
@@ -309,8 +328,7 @@ final class DockModel: ObservableObject {
         return result
     }
 
-    /// Whether a folder shows custom artwork rather than a standard macOS folder icon. Only the icons are
-    /// compared, never the folder's contents, so protected folders such as Downloads raise no prompt.
+    /// Compare other folder icons with the standard artwork before cropping their captions.
     private func hasCustomIcon(_ folder: DockLayout.Pin) -> Bool {
         let standard = [NSWorkspace.shared.icon(for: UTType.folder),
                         NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app/Contents/Resources")]
@@ -660,6 +678,8 @@ final class DockModel: ObservableObject {
     func showScreenshots() { ScreenshotStack.show() }
     func showStack(at folder: URL) {
         if DownloadsWatch.isDownloads(folder) {
+            downloadScan?.cancel()
+            downloadScan = nil
             DownloadsWatch.markSeen()
             newDownloads = 0
         }
@@ -1020,7 +1040,7 @@ struct DockBar: View {
 
     private var downloadsTile: some View {
         let folder = DownloadsWatch.folder
-        return DockTile(image: model.icon(at: folder), name: "Downloads", caption: "Downloads", running: false,
+        return DockTile(image: model.downloadsArtwork, name: "Downloads", caption: "Downloads", running: false,
                         badge: model.downloadsBadge(for: folder), palette: palette, iconSize: iconSize,
                         showNames: model.alwaysShowNames, open: { model.showStack(at: folder) },
                         drop: .folder(folder)) {
@@ -1151,6 +1171,7 @@ private struct DockTile<Menu: View>: View {
     let iconSize: CGFloat
     /// Off: the caption appears only while the pointer is over the tile or a file is dragged onto it.
     var showNames = true
+    var expandable = false
     let open: () -> Void
     let drop: DockFileDrop?
     @ViewBuilder let menu: () -> Menu
@@ -1177,6 +1198,18 @@ private struct DockTile<Menu: View>: View {
                 // With its caption the artwork fills the top of the tile and the Nunito caption bar
                 // sits below it; without, the artwork grows to fill the tile.
                 .frame(width: iconSize * (readingSize != nil ? 0.73 : captionShown ? 0.78 : 0.9), height: iconSize * (readingSize != nil ? 0.73 : captionShown ? 0.78 : 0.9))
+                .overlay(alignment: .bottomTrailing) {
+                    if expandable {
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: iconSize * 0.11, weight: .black))
+                            .foregroundStyle(.white)
+                            .frame(width: iconSize * 0.23, height: iconSize * 0.23)
+                            .background(Color(red: 0.12, green: 0.19, blue: 0.31), in: Circle())
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                            .offset(x: iconSize * 0.08)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .frame(width: iconSize, height: iconSize, alignment: captionShown ? .top : .center)
                 .overlay(alignment: .bottom) { if captionShown { captionBar(caption).transition(.opacity) } }
                 .animation(.easeOut(duration: 0.15), value: captionShown)
@@ -1589,6 +1622,7 @@ private extension DockBar {
         case .teach: teachingTile
         case .screenshots: screenshotsTile
         case .classFolder: classTile
+        case .chatGPT, .claude: assistantTile(tool)
         default:
             if let app = model.workspaceEntry(tool) {
                 tile(app, workspaceTool: tool)
@@ -1613,6 +1647,56 @@ private extension DockBar {
                 }, drop: nil) { Text("App unavailable") }
             }
         }
+    }
+
+    func assistantTile(_ tool: WorkspaceTool) -> some View {
+        let members = tool.menuMembers
+        let entries = members.compactMap { model.workspaceEntry($0) }
+        let title = members.map(\.rawValue).joined(separator: " & ")
+        let key = "workspace." + tool.rawValue
+        return DockTile(image: model.workspaceImage(tool, dark: palette.dark), name: "Choose " + title,
+                        caption: tool.rawValue, running: entries.contains(where: model.isRunning),
+                        badge: model.stackBadge(entries), launching: entries.contains(where: model.isLaunching),
+                        palette: palette, iconSize: iconSize, expandable: true,
+                        open: { model.openStack = model.openStack == key ? nil : key }, drop: nil) {
+            ForEach(members, id: \.self) { member in
+                Button("Open " + member.rawValue) { openAssistant(member) }
+                    .disabled(model.workspaceEntry(member) == nil && member.website == nil)
+            }
+        }
+        .popover(isPresented: Binding(get: { model.openStack == key },
+                                      set: { if !$0, model.openStack == key { model.openStack = nil } }),
+                 arrowEdge: .top) {
+            VStack(spacing: 10) {
+                Text(title)
+                    .font(TopBarTypography.font(20, weight: 900))
+                    .foregroundStyle(Color(nsColor: palette.foreground))
+                HStack(spacing: 12) {
+                    ForEach(Array(members.enumerated()), id: \.element) { index, member in
+                        let entry = model.workspaceEntry(member)
+                        let available = entry != nil || member.website != nil
+                        StackGridButton(image: model.workspaceImage(member, dark: palette.dark),
+                                        name: member.rawValue, running: entry.map(model.isRunning) ?? false,
+                                        badge: entry.flatMap(model.badge(for:)), number: index + 1,
+                                        palette: palette) { openAssistant(member) }
+                            .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [])
+                            .disabled(!available)
+                            .opacity(available ? 1 : 0.45)
+                            .help(available ? "Open " + member.rawValue : member.rawValue + " is not installed")
+                    }
+                }
+            }
+            .padding(20)
+            .background(Color(nsColor: palette.surface))
+            .colorScheme(palette.dark ? .dark : .light)
+        }
+    }
+
+    func openAssistant(_ tool: WorkspaceTool) {
+        model.openStack = nil
+        model.moreOpen = false
+        if let entry = model.workspaceEntry(tool) { model.open(entry) }
+        else if let url = tool.website { NSWorkspace.shared.open(url) }
     }
 
     var classTile: some View {
@@ -1668,7 +1752,8 @@ private extension DockBar {
     }
 
     var moreContents: some View {
-        let displayed = Set(tools.flatMap(\.bundleIDs))
+        let assistants: [WorkspaceTool] = model.teaching ? [] : [.chatGPT, .claude].filter { !tools.contains($0) }
+        let displayed = Set((tools + assistants).flatMap(\.menuMembers).flatMap(\.bundleIDs))
         let remaining = (model.pinned + model.extras).filter { entry in
             !model.isBin(entry) && !displayed.contains(model.bundleID(for: entry) ?? "")
         }
@@ -1690,6 +1775,7 @@ private extension DockBar {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(iconSize), spacing: 16), count: columns), spacing: 16) {
                     ForEach(Array(tools.dropFirst(capacity)), id: \.self) { tool in moveableTile(tool) }
+                    ForEach(assistants, id: \.self) { assistantTile($0) }
                     if !tools.contains(.teach) { teachingTile }
                     if !tools.contains(.screenshots) { screenshotsTile }
                     if model.showsDownloadsTile { downloadsTile }
