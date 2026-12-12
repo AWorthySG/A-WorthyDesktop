@@ -28,6 +28,13 @@ The custom Dock follows the active Space. Moving between desktops leaves existin
 
 The Inbox reads the newest 100 files per source on demand. Telegram covers local files in Downloads/Telegram Desktop. Screenshots include the configured capture folder, its three newest monthly folders and Desktop captures. Recent documents come from a local Spotlight search of your home folder for supported formats edited in the last 30 days. Results depend on indexing and folder access. An unavailable source can be skipped. No organiser action uploads files or automatically moves them.
 
+### Drag files out of Inbox
+
+- Drag a row by its icon or name, or select it and drag the **Drag file** strip below the preview. You can still scroll and select text inside Quick Look.
+- To send several files together, hold **⌘** while clicking individual rows, or **Shift** to select a range. Drag the selected rows or the **Drag N files** strip. Filtering removes hidden files from the selection.
+- Drop onto a Finder folder or a window that accepts the file type. For example, drop a worksheet onto an email draft. The receiving app decides which formats it accepts.
+- Inbox offers a copy and keeps the original. The A-Worthy Dock’s **Class** folder accepts copies when configured. A-Worthy folder tiles preserve existing files by giving copies distinct names. The A-Worthy **Bin** refuses Inbox drops. Undo a drop at its destination. Inbox’s **Undo** only covers its own **Copy to folder** and **Rename** actions.
+
 ### How switching works
 
 The app listens to Space, wake and display notifications. It compares visible window numbers with macOS Space membership, including unique desktop backgrounds. It does not capture screen images for this or use private frameworks. Full-screen apps are excluded from the numbering. During ambiguous transitions the last recognised layout remains. A cold launch with no match starts in Classic. The saved membership format is macOS-specific and may change. The manual selector works independently of detection.
@@ -36,4 +43,4 @@ The app listens to Space, wake and display notifications. It compares visible wi
 
 Run `./scripts/test.sh` and use the packaged app's `--smoke-test` with a temporary storage directory. For a visual check, run the packaged executable with `--render-preview /path/to/temporary-storage /path/to/docks.png light Docks` or use `dark`. This renders the three default layouts using the local artwork and pins without starting a lesson or changing desktop settings.
 
-Verify that login launch with `--desktop-only` keeps the manager closed, switching Spaces changes profiles, and a full-screen app does not consume a desktop number. Test Inbox actions with disposable files, including a name collision and edits before Undo.
+Verify that login launch with `--desktop-only` keeps the manager closed, switching Spaces changes profiles, and a full-screen app does not consume a desktop number. Test Inbox actions with disposable files, including a name collision and edits before Undo. Drag a single row and a multiple selection from the preview strip to a file receiver. Verify each copy against its original and confirm that cancelling the drag leaves both folders unchanged.

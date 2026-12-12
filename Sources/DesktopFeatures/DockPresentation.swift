@@ -665,14 +665,8 @@ final class DockModel: ObservableObject {
         }
         FolderStackPopup.show(folder)
     }
-    func drop(_ urls: [URL], intoFolderAt folder: URL) { FolderDropper.drop(urls, into: folder) }
     func openScreenshotsFolder() { NSWorkspace.shared.open(ScreenshotStack.folder) }
     func takeScreenshot() { ScreenshotStack.takeScreenshot() }
-
-    /// Files dropped on a folder move into it, or are copied there from another disk.
-    func drop(_ urls: [URL], into folder: DockLayout.Pin) {
-        FolderDropper.drop(urls, into: folder.url)
-    }
 
     func open(file: URL) {
         NSWorkspace.shared.open(file)
@@ -874,7 +868,8 @@ struct DockBar: View {
                  running: model.isRunning(entry), badge: model.badge(for: entry), warning: model.warning(for: entry),
                  launching: model.isLaunching(entry),
                  palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
-                 open: { model.moreOpen = false; model.click(entry) }, drop: { model.drop($0, on: entry) }) {
+                 open: { model.moreOpen = false; model.click(entry) },
+                 drop: .app(isBin: model.isBin(entry)) { model.drop($0, on: entry) }) {
             let recent = model.recentFiles(for: entry)
             if !recent.isEmpty {
                 Section("Recent") {
@@ -991,7 +986,7 @@ struct DockBar: View {
     private func studentTile(_ folder: URL) -> some View {
         DockTile(image: model.icon(at: folder), name: "Student folder: " + folder.lastPathComponent,
                  caption: folder.lastPathComponent, running: true, palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
-                 open: { model.showStack(at: folder) }, drop: { model.drop($0, intoFolderAt: folder) }) {
+                 open: { model.showStack(at: folder) }, drop: .folder(folder)) {
             Button("Open \(folder.lastPathComponent)") { model.open(file: folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
         }
@@ -1028,7 +1023,7 @@ struct DockBar: View {
         return DockTile(image: model.icon(at: folder), name: "Downloads", caption: "Downloads", running: false,
                         badge: model.downloadsBadge(for: folder), palette: palette, iconSize: iconSize,
                         showNames: model.alwaysShowNames, open: { model.showStack(at: folder) },
-                        drop: { model.drop($0, intoFolderAt: folder) }) {
+                        drop: .folder(folder)) {
             Button("Show Newest Downloads") { model.showStack(at: folder) }
             Button("Open Downloads Folder") { model.open(file: folder) }
         }
@@ -1037,7 +1032,7 @@ struct DockBar: View {
     private func folderTile(_ folder: DockLayout.Pin) -> some View {
         DockTile(image: model.icon(for: folder), name: folder.name, caption: folder.name,
                  running: false, badge: model.downloadsBadge(for: folder.url), palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
-                 open: { model.showStack(folder) }, drop: { model.drop($0, into: folder) }) {
+                 open: { model.showStack(folder) }, drop: .folder(folder.url)) {
             Button("Open \(folder.name)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
             Divider()
@@ -1157,7 +1152,7 @@ private struct DockTile<Menu: View>: View {
     /// Off: the caption appears only while the pointer is over the tile or a file is dragged onto it.
     var showNames = true
     let open: () -> Void
-    let drop: (([URL]) -> Void)?
+    let drop: DockFileDrop?
     @ViewBuilder let menu: () -> Menu
     @StateObject private var state = DockTileState()
 
@@ -1204,7 +1199,7 @@ private struct DockTile<Menu: View>: View {
         .zIndex(state.hovering || state.targeted ? 1 : 0)
         .contextMenu(menuItems: menu)
         .onDrop(of: [.fileURL], isTargeted: drop == nil ? nil : $state.targeted) { providers in
-            guard let drop else { return false }
+            guard let drop = drop?.handler(for: providers) else { return false }
             Task { @MainActor in
                 var urls: [URL] = []
                 for provider in providers {
@@ -1628,7 +1623,7 @@ private extension DockBar {
                         open: {
             model.moreOpen = false
             if let folder { model.open(file: folder) } else { model.chooseTeachingFolder() }
-        }, drop: nil) {
+        }, drop: folder.map { .folder($0, inboxOnly: true) }) {
             if let folder {
                 Button("Open " + folder.lastPathComponent) { model.open(file: folder) }
                 Button("Show Newest Materials") { model.showStack(at: folder) }

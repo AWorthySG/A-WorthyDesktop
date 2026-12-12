@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 @MainActor
 final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
@@ -79,6 +78,10 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
             self.documents = hits
             self.files = InboxFile.merge(local: self.local, indexed: hits)
         }
+    }
+
+    func dragUnavailable() {
+        notice = "A file is no longer available. Refresh Inbox and try again."
     }
 
     func open(_ file: InboxFile) {
@@ -166,7 +169,7 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
 private final class InboxViewState: ObservableObject {
     @Published var query = ""
     @Published var filter = InboxFile.Filter.all
-    @Published var selection: URL?
+    @Published var selection: Set<URL> = []
 }
 
 private struct InboxView: View {
@@ -177,6 +180,7 @@ private struct InboxView: View {
 
     var body: some View {
         let matches = model.files.filter { $0.matches(state.filter, search: state.query) }
+        let selected = matches.filter { state.selection.contains($0.url) }
         VStack(spacing: 0) {
             header
             Divider()
@@ -184,7 +188,7 @@ private struct InboxView: View {
                 results(matches)
                     .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                detail(matches.first(where: { $0.id == state.selection }))
+                detail(selected)
                     .frame(minWidth: 395, maxWidth: .infinity, maxHeight: .infinity)
                     .background(palette.focus.opacity(0.035))
             }
@@ -196,6 +200,9 @@ private struct InboxView: View {
         .tint(palette.focus)
         .colorScheme(palette.dark ? .dark : .light)
         .onAppear { searching = true }
+        .onChange(of: matches.map(\.url)) { _, visible in
+            state.selection.formIntersection(visible)
+        }
         .onExitCommand { model.hide() }
     }
 
@@ -236,45 +243,43 @@ private struct InboxView: View {
                     description: Text(state.query.isEmpty ? "Try another category or refresh." : "Try a shorter file name."))
             }
         } else {
-            List(matches, selection: $state.selection) { item in
-                HStack(spacing: 12) {
-                    Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: item.url.pathExtension) ?? .data))
-                        .resizable().frame(width: 33, height: 33)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(item.name).lineLimit(1).truncationMode(.middle)
-                        HStack(spacing: 6) {
-                            Text(item.source.rawValue)
-                            Text("·")
-                            Text(item.date, format: .dateTime.day().month().hour().minute())
-                        }
-                        .font(TopBarTypography.font(12, weight: 700)).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle()).tag(item.id).help(item.url.path)
-                .onDrag { NSItemProvider(object: item.url as NSURL) }
-            }
-            .listStyle(.inset).scrollContentBackground(.hidden)
-            .contextMenu(forSelectionType: URL.self) { ids in
-                if let item = matches.first(where: { ids.contains($0.id) }) {
-                    Button("Open") { model.open(item) }
-                    Button("Copy") { model.copy(item) }
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-                }
-            } primaryAction: { ids in
-                if let item = matches.first(where: { ids.contains($0.id) }) { model.open(item) }
-            }
+            InboxFileList(files: matches, selection: $state.selection, model: model)
         }
     }
 
+    private func dragHandle(_ files: [InboxFile]) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "hand.draw.fill")
+            Text(files.count == 1 ? "Drag file" : "Drag \(files.count) files")
+                .font(TopBarTypography.font(15, weight: 900)).fixedSize()
+            if let item = files.first, files.count == 1 {
+                Text(item.name).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .foregroundStyle(palette.focus)
+        .padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity)
+        .background(palette.focus.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        .overlay { InboxDragHandle(files: files, unavailable: model.dragUnavailable) }
+        .help("Drag to a Finder folder or an app that accepts files.")
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder
-    private func detail(_ item: InboxFile?) -> some View {
-        if let item {
+    private func detail(_ selected: [InboxFile]) -> some View {
+        if selected.count > 1 {
+            VStack(spacing: 16) {
+                Image(systemName: "doc.on.doc").font(.system(size: 42)).foregroundStyle(palette.focus)
+                Text("\(selected.count) files selected").font(TopBarTypography.font(20, weight: 900))
+                Text("Drag the selection to a folder or app.").foregroundStyle(.secondary)
+                dragHandle(selected)
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(selected.map(\.url)) }
+            }
+            .padding(20).disabled(model.working)
+        } else if let item = selected.first {
             VStack(spacing: 12) {
                 QuickLookPreview(url: item.url).frame(minHeight: 100, maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                Text(item.name).font(TopBarTypography.font(17, weight: 900))
-                    .lineLimit(1).truncationMode(.middle).help(item.url.path)
+                dragHandle(selected)
                 HStack {
                     Button("Open") { model.open(item) }.buttonStyle(.borderedProminent)
                     Button("Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
@@ -300,7 +305,7 @@ private struct InboxView: View {
             .disabled(model.working).padding(16)
         } else {
             ContentUnavailableView("Choose a file", systemImage: "doc.text.magnifyingglass",
-                description: Text("Preview, rename or copy it to a lesson folder. The original stays in place when copied."))
+                description: Text("Drag a file to a folder or app. Use ⌘-click or Shift-click to select several files."))
         }
     }
 

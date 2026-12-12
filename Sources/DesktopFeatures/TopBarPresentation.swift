@@ -594,10 +594,15 @@ enum TopBarTypography {
     }()
 
     static func font(_ size: CGFloat, weight: Int) -> Font {
-        guard let base else { return .system(size: size, weight: .bold, design: .rounded) }
+        guard base != nil else { return .system(size: size, weight: .bold, design: .rounded) }
+        return Font(native(size, weight: weight))
+    }
+
+    static func native(_ size: CGFloat, weight: Int) -> NSFont {
+        guard let base else { return .boldSystemFont(ofSize: size) }
         let variation = [NSNumber(value: 0x77676874): NSNumber(value: weight)]
         let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontVariationAttribute: variation] as CFDictionary)
-        return Font(CTFontCreateCopyWithAttributes(base, size, nil, descriptor))
+        return CTFontCreateCopyWithAttributes(base, size, nil, descriptor) as NSFont
     }
 }
 

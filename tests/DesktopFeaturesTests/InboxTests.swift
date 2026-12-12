@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import DesktopFeatures
@@ -64,4 +65,33 @@ private struct Fixture {
     try Data("edited after copy".utf8).write(to: copy.destination)
     #expect(throws: InboxChange.Failure.self) { try copy.undo() }
     #expect(try Data(contentsOf: copy.destination) == Data("edited after copy".utf8))
+}
+
+@MainActor @Test func inboxExportsIndividualFileURLsWithoutMovingOrReadingContents() throws {
+    let f = try Fixture()
+    defer { try? f.clean() }
+    let second = f.root.appendingPathComponent("第 2 课 #1 — 50%.txt")
+    try Data("notes".utf8).write(to: second)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let urls = [f.file, second]
+    let items = try urls.map { url in try #require(InboxDrag.writer(for: url)) }
+    #expect(board.writeObjects(items))
+    let read = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+    #expect(read == urls)
+    #expect(board.pasteboardItems?.count == 2)
+    #expect(board.pasteboardItems?.allSatisfy { $0.types.contains(InboxDrag.marker) } == true)
+    #expect(try Data(contentsOf: f.file) == Data("exercise".utf8))
+    #expect(try Data(contentsOf: second) == Data("notes".utf8))
+}
+
+@MainActor @Test func inboxWonTExportUnavailableFilesDirectoriesOrLinks() throws {
+    let f = try Fixture()
+    defer { try? f.clean() }
+    let link = f.root.appendingPathComponent("Link")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: f.file)
+    #expect(InboxDrag.writer(for: link) == nil)
+    #expect(InboxDrag.writer(for: f.student) == nil)
+    try FileManager.default.removeItem(at: f.file)
+    #expect(InboxDrag.writer(for: f.file) == nil)
 }
