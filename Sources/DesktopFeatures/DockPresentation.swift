@@ -813,7 +813,7 @@ struct DockBar: View {
         }
         .contextMenu {
             Menu("Workspace") { WorkspaceChoices(settings: model.workspaces) }
-            Button("Open A-Worthy Inbox") { model.showInbox(palette: palette) }
+            Button("Open A-Worthy Shitbox") { model.showInbox(palette: palette) }
             Button("Add App to Dock…") { model.chooseApps() }
             Button("Add Web Page to Dock…") { model.addWebPin() }
             Toggle("Always Show Names", isOn: Binding(get: { model.alwaysShowNames },
@@ -1565,7 +1565,7 @@ private extension DockBar {
         .contextMenu {
             WorkspaceChoices(settings: model.workspaces)
             Divider()
-            Button("Open A-Worthy Inbox") { model.showInbox(palette: palette) }
+            Button("Open A-Worthy Shitbox") { model.showInbox(palette: palette) }
             Button("Add App to More…") { model.chooseApps() }
             Button("Add Web Page to More…") { model.addWebPin() }
         }
@@ -1633,10 +1633,10 @@ private extension DockBar {
     }
 
     var inboxTile: some View {
-        DockTile(image: AWorthyIcon.image(.inbox, dark: palette.dark), name: "A-Worthy Inbox",
-                 caption: "Inbox", running: false, palette: palette, iconSize: iconSize,
+        DockTile(image: AWorthyIcon.image(.inbox, dark: palette.dark), name: "A-Worthy Shitbox",
+                 caption: "Shitbox", running: false, palette: palette, iconSize: iconSize,
                  open: { model.showInbox(palette: palette) }, drop: nil) {
-            Button("Open A-Worthy Inbox") { model.showInbox(palette: palette) }
+            Button("Open A-Worthy Shitbox") { model.showInbox(palette: palette) }
             Button("Open Downloads") { model.open(file: .downloadsDirectory) }
             Button("Open Screenshots Folder") { model.openScreenshotsFolder() }
             Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }

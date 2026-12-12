@@ -173,7 +173,7 @@ enum DockFileDrop {
     }
 }
 
-/// Inbox drags always copy. Other sources keep the existing same-disk move behaviour.
+/// Shitbox drags always copy. Other sources keep the existing same-disk move behaviour.
 @MainActor
 enum FolderDropper {
     static func drop(_ urls: [URL], into folder: URL, copyOnly: Bool) {

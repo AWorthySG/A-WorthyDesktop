@@ -26,7 +26,7 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         let panel = window ?? NSWindow(contentRect: .init(x: 0, y: 0, width: 960, height: 620),
                                        styleMask: [.titled, .closable, .resizable, .miniaturizable],
                                        backing: .buffered, defer: true)
-        panel.title = "A-Worthy Inbox"
+        panel.title = "A-Worthy Shitbox"
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.delegate = self
@@ -61,7 +61,8 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         unavailable = ""
         let captures = ScreenshotStack.folder
         let task = Task.detached(priority: .userInitiated) {
-            InboxFile.scan(downloads: .downloadsDirectory, screenshots: captures, desktop: .desktopDirectory)
+            InboxFile.scan(downloads: .downloadsDirectory, screenshots: captures, desktop: .desktopDirectory,
+                           pictures: .picturesDirectory)
         }
         scan = task
         Task { [weak self] in
@@ -81,7 +82,7 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func dragUnavailable() {
-        notice = "A file is no longer available. Refresh Inbox and try again."
+        notice = "A file is no longer available. Refresh Shitbox and try again."
     }
 
     func open(_ file: InboxFile) {
@@ -210,7 +211,7 @@ private struct InboxView: View {
         VStack(spacing: 14) {
             HStack(spacing: 10) {
                 AWorthyIcon(kind: .inbox, dark: palette.dark).frame(width: 43, height: 43)
-                Text("A-Worthy Inbox").font(TopBarTypography.font(24, weight: 950))
+                Text("A-Worthy Shitbox").font(TopBarTypography.font(24, weight: 950))
                 Spacer()
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(palette.focus)
@@ -238,12 +239,15 @@ private struct InboxView: View {
     private func results(_ matches: [InboxFile]) -> some View {
         if matches.isEmpty {
             if model.scanning { ProgressView("Collecting files…") }
-            else {
+            else if state.filter == .photos && state.query.isEmpty {
+                ContentUnavailableView("No photos yet", systemImage: "photo.on.rectangle",
+                    description: Text("Save an image in Pictures or Downloads, then refresh with ⌘R."))
+            } else {
                 ContentUnavailableView("No matching files", systemImage: "tray",
                     description: Text(state.query.isEmpty ? "Try another category or refresh." : "Try a shorter file name."))
             }
         } else {
-            InboxFileList(files: matches, selection: $state.selection, model: model)
+            InboxFileList(files: matches, selection: $state.selection, model: model, photos: state.filter == .photos)
         }
     }
 
@@ -304,8 +308,9 @@ private struct InboxView: View {
             }
             .disabled(model.working).padding(16)
         } else {
-            ContentUnavailableView("Choose a file", systemImage: "doc.text.magnifyingglass",
-                description: Text("Drag a file to a folder or app. Use ⌘-click or Shift-click to select several files."))
+            ContentUnavailableView(state.filter == .photos ? "Choose a photo" : "Choose a file",
+                systemImage: state.filter == .photos ? "photo.on.rectangle" : "doc.text.magnifyingglass",
+                description: Text("Drag to a folder or app. Use ⌘-click or Shift-click to select several files."))
         }
     }
 
@@ -313,9 +318,15 @@ private struct InboxView: View {
         HStack(spacing: 12) {
             if model.working || model.scanning { ProgressView().controlSize(.small) }
             if model.notice.isEmpty {
-                Text("\(count) files").foregroundStyle(palette.focus)
-                Text("Latest 100 per source · Documents edited in the last 30 days")
-                    .foregroundStyle(.secondary)
+                if state.filter == .photos {
+                    Text(count == 1 ? "1 photo" : "\(count) photos").foregroundStyle(palette.focus)
+                    Text("Local images · Pictures, Desktop, Downloads, Telegram and screenshots")
+                        .foregroundStyle(.secondary).lineLimit(2)
+                } else {
+                    Text(count == 1 ? "1 file" : "\(count) files").foregroundStyle(palette.focus)
+                    Text("Latest 100 per source · Documents edited in the last 30 days")
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 Text(model.notice).lineLimit(2).help(model.notice)
             }

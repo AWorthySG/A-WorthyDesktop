@@ -113,7 +113,7 @@ struct WorkspaceSwitcher: View {
         Menu {
             WorkspaceChoices(settings: settings)
             Divider()
-            Button("Open A-Worthy Inbox", action: inbox)
+            Button("Open A-Worthy Shitbox", action: inbox)
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "rectangle.3.group.fill")
@@ -153,7 +153,7 @@ public struct DockWorkspaceControls: View {
             HStack {
                 Text("Dock layout").font(TopBarTypography.font(16, weight: 900))
                 Spacer()
-                Button("Open Inbox", systemImage: "tray.full", action: inbox)
+                Button("Open Shitbox", systemImage: "tray.full", action: inbox)
             }
             Picker("Dock layout", selection: $settings.manual) {
                 Text("Follow desktops").tag(DockWorkspace?.none)

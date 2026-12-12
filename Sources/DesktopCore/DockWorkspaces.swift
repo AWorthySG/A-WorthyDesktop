@@ -75,7 +75,7 @@ public enum DockReadingSize: String, CaseIterable, Sendable {
         switch self { case .standard: 16; case .large: 18; case .extraLarge: 20 }
     }
 
-    /// Two shared controls (Inbox and More), plus the original Bin if installed.
+    /// Two shared controls (Shitbox and More), plus the original Bin if installed.
     /// On narrow screens keep the controls and put overflow in More. Never shrink individual captions.
     public func capacity(screenWidth: CGFloat, hasBin: Bool) -> Int {
         let slots = Int(max(0, screenWidth - 48) / (width + 8))

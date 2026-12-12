@@ -1,4 +1,5 @@
 import AppKit
+import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,6 +9,7 @@ struct InboxFileList: NSViewRepresentable {
     let files: [InboxFile]
     @Binding var selection: Set<URL>
     let model: InboxPresentation
+    let photos: Bool
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -30,7 +32,7 @@ struct InboxFileList: NSViewRepresentable {
         table.delegate = table
         table.target = table
         table.doubleAction = #selector(FileTable.openFile)
-        table.setAccessibilityLabel("Inbox files")
+        table.setAccessibilityLabel("Shitbox files")
         scroll.documentView = table
         return scroll
     }
@@ -39,7 +41,7 @@ struct InboxFileList: NSViewRepresentable {
         guard let table = scroll.documentView as? FileTable else { return }
         table.model = model
         table.selectionChanged = { selection = $0 }
-        table.update(files, selection: selection)
+        table.update(files, selection: selection, photos: photos)
     }
 
     final class FileTable: NSTableView, NSTableViewDataSource, NSTableViewDelegate {
@@ -47,11 +49,14 @@ struct InboxFileList: NSViewRepresentable {
         fileprivate var selectionChanged: ((Set<URL>) -> Void)?
         private var files: [InboxFile] = []
         private var updating = false
+        private var photos = false
 
-        func update(_ items: [InboxFile], selection: Set<URL>) {
+        func update(_ items: [InboxFile], selection: Set<URL>, photos: Bool) {
             updating = true
             defer { updating = false }
-            if files != items {
+            if files != items || self.photos != photos {
+                self.photos = photos
+                rowHeight = photos ? 78 : 56
                 files = items
                 reloadData()
             }
@@ -62,10 +67,10 @@ struct InboxFileList: NSViewRepresentable {
         func numberOfRows(in tableView: NSTableView) -> Int { files.count }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-            let id = NSUserInterfaceItemIdentifier("InboxFile")
+            let id = NSUserInterfaceItemIdentifier(photos ? "PhotoFile" : "InboxFile")
             let cell = makeView(withIdentifier: id, owner: self) as? FileCell ?? FileCell()
             cell.identifier = id
-            cell.configure(files[row])
+            cell.configure(files[row], photos: photos)
             return cell
         }
 
@@ -116,9 +121,19 @@ struct InboxFileList: NSViewRepresentable {
 private final class FileCell: NSTableCellView {
     private let detail = NSTextField(labelWithString: "")
 
-    func configure(_ file: InboxFile) {
+    private var thumbnail: Task<Void, Never>?
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        thumbnail?.cancel()
+        imageView?.image = nil
+    }
+
+    func configure(_ file: InboxFile, photos: Bool) {
+        thumbnail?.cancel()
         if textField == nil {
             let icon = NSImageView()
+            icon.imageScaling = .scaleProportionallyUpOrDown
             let name = NSTextField(labelWithString: "")
             name.font = TopBarTypography.native(15, weight: 800)
             detail.font = TopBarTypography.native(12, weight: 700)
@@ -136,7 +151,7 @@ private final class FileCell: NSTableCellView {
                 addSubview(subview)
             }
             NSLayoutConstraint.activate([
-                icon.widthAnchor.constraint(equalToConstant: 33), icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
+                icon.widthAnchor.constraint(equalToConstant: photos ? 62 : 33), icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
                 icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
                 icon.centerYAnchor.constraint(equalTo: centerYAnchor),
                 labels.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
@@ -150,5 +165,15 @@ private final class FileCell: NSTableCellView {
         textField?.stringValue = file.name
         detail.stringValue = file.source.rawValue + "  ·  " + file.date.formatted(.dateTime.day().month().hour().minute())
         toolTip = file.url.path
+        guard photos else { return }
+        // Only visible photo rows request a small thumbnail. Keep the file icon on failure.
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        thumbnail = Task { [weak self] in
+            let request = QLThumbnailGenerator.Request(fileAt: file.url, size: CGSize(width: 62, height: 62),
+                                                       scale: scale, representationTypes: .thumbnail)
+            guard let preview = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request),
+                  !Task.isCancelled else { return }
+            self?.imageView?.image = preview.nsImage
+        }
     }
 }

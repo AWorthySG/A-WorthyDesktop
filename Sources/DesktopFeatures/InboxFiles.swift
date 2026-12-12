@@ -1,12 +1,13 @@
 import Darwin
 import DesktopCore
 import Foundation
+import UniformTypeIdentifiers
 
 /// A view of the originals. No staged copies, background folder watchers or persistent file index.
 struct InboxFile: Identifiable, Hashable, Sendable {
     enum Filter: String, CaseIterable {
         case all = "All", downloads = "Downloads", telegram = "Telegram"
-        case screenshots = "Screenshots", pdf = "PDFs", documents = "Documents"
+        case screenshots = "Screenshots", photos = "Photos", pdf = "PDFs", documents = "Documents"
     }
 
     let url: URL
@@ -17,10 +18,21 @@ struct InboxFile: Identifiable, Hashable, Sendable {
     static let documentTypes = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages",
                                 "numbers", "key", "rtf", "txt", "odt", "csv", "md"]
     private static let partials = ["crdownload", "part", "download", "tmp", "partial"]
+    private static let photoExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "tif", "tiff", "avif",
+        "raw", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"
+    ]
+
+    var isPhoto: Bool {
+        let ext = url.pathExtension.lowercased()
+        guard !ext.isEmpty else { return false }
+        return Self.photoExtensions.contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true
+    }
 
     func matches(_ filter: Filter, search: String) -> Bool {
         let ext = url.pathExtension.lowercased()
         let include = filter == .all || filter == source
+            || (filter == .photos && isPhoto)
             || (filter == .pdf && ext == "pdf")
             || (filter == .documents && Self.documentTypes.contains(ext))
         return include && search.split(whereSeparator: \.isWhitespace).allSatisfy {
@@ -40,13 +52,17 @@ struct InboxFile: Identifiable, Hashable, Sendable {
         var unavailable: [String] = []
     }
 
-    static func scan(downloads: URL, screenshots: URL, desktop: URL, limit: Int = 100) -> Scan {
+    static func scan(downloads: URL, screenshots: URL, desktop: URL, pictures: URL? = nil, limit: Int = 100) -> Scan {
         let manager = FileManager.default
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
                                          .addedToDirectoryDateKey, .isDirectoryKey, .creationDateKey]
         var result = Scan()
         func contents(_ root: URL) -> [URL] {
+            guard !Task.isCancelled,
+                  !root.pathComponents.contains(where: { $0.lowercased().hasSuffix(".photoslibrary") }) else { return [] }
             do {
+                let directory = try root.resourceValues(forKeys: [.isSymbolicLinkKey, .isPackageKey])
+                guard directory.isSymbolicLink != true, directory.isPackage != true else { return [] }
                 return try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys),
                                                        options: .skipsHiddenFiles)
             } catch {
@@ -64,9 +80,10 @@ struct InboxFile: Identifiable, Hashable, Sendable {
                     guard ScreenCaptures.isCapture(name: url.lastPathComponent, flagged: marked) else { return nil }
                 }
                 let date = values.addedToDirectoryDate ?? values.creationDate ?? values.contentModificationDate
-                return Self(url: url, date: date ?? .distantPast, source: source)
+                let item = Self(url: url, date: date ?? .distantPast, source: source)
+                return source == .photos && !item.isPhoto ? nil : item
             }
-            result.files += items.sorted { $0.date > $1.date }.prefix(limit)
+            result.files += items.sorted { $0.date > $1.date }.prefix(max(0, limit))
         }
 
         let captures = contents(screenshots)
@@ -75,11 +92,19 @@ struct InboxFile: Identifiable, Hashable, Sendable {
                 && (try? $0.resourceValues(forKeys: keys))?.isDirectory == true
                 && (try? $0.resourceValues(forKeys: keys))?.isSymbolicLink != true
         }.sorted { $0.lastPathComponent > $1.lastPathComponent }.prefix(3)
-        let extra = screenshots.standardizedFileURL.path == desktop.standardizedFileURL.path ? [] : contents(desktop)
+        let capturesOnDesktop = screenshots.standardizedFileURL.path == desktop.standardizedFileURL.path
+        let extra = capturesOnDesktop ? [] : contents(desktop)
         append(captures + months.flatMap(contents) + extra, source: .screenshots)
         let telegram = downloads.appending(path: "Telegram Desktop", directoryHint: .isDirectory)
         if manager.fileExists(atPath: telegram.path) { append(contents(telegram), source: .telegram) }
         append(contents(downloads), source: .downloads)
+
+        // Photos also matches images already in other categories. Keep those source
+        // labels and reserve this batch for additional files, never a library's contents.
+        let desktopImages = capturesOnDesktop ? captures : extra
+        var seen = Set(result.files.map { $0.url.standardizedFileURL.path })
+        let candidates = desktopImages + (pictures.map(contents) ?? [])
+        append(candidates.filter { seen.insert($0.standardizedFileURL.path).inserted }, source: .photos)
         return result
     }
 }

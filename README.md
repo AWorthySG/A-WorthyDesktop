@@ -2,7 +2,7 @@
 
 A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 or later. It brings the A-Worthy Education design system to a themed launcher, menu bar panel, widgets and an animated desktop companion. Version 0.2.0 adds a keyboard shortcut for the launcher, folder, document and website shortcuts, work modes, a Today agenda from Calendar and Reminders, and an option to open at login. **Restore original appearance** returns A-Worthy changes to their saved state and shows any manual restore steps.
 
-See [Workspace Docks and Inbox](docs/workspace-docks.md) for the three layouts, reading sizes, app groups and lesson filing.
+See [Workspace Docks and A-Worthy Shitbox](docs/workspace-docks.md) for the three layouts, reading sizes, app groups, photo previews and lesson filing.
 
 ## What you can do with it
 

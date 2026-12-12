@@ -62,7 +62,7 @@ private struct AWorthyDesktopApplication: App {
         .defaultSize(width: 1070, height: 708)
         .commands {
             CommandGroup(after: .newItem) {
-                Button("Open A-Worthy Inbox", action: model.features.showInbox)
+                Button("Open A-Worthy Shitbox", action: model.features.showInbox)
                     .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("Open Launcher", action: model.features.showLauncher)
                     .keyboardShortcut("l", modifiers: [.command, .shift])
