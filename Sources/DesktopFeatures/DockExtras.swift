@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import IOKit.ps
+import UniformTypeIdentifiers
 import DesktopCore
 
 /// Reads the unread counts macOS shows on apps in its own Dock, which keeps running behind the A-Worthy
@@ -86,12 +87,17 @@ final class RecentDocumentsIndex {
             guard let item = query.result(at: index) as? NSMetadataItem,
                   let path = item.value(forAttribute: NSMetadataItemPathKey) as? String,
                   let used = item.value(forAttribute: NSMetadataItemLastUsedDateKey) as? Date else { continue }
-            let url = URL(fileURLWithPath: path)
+            let url = URL(fileURLWithPath: path, isDirectory: false)
             guard RecentDocuments.isWorthShowing(url, home: home), !path.contains(".app/") else { continue }
             let type = url.pathExtension.lowercased()
             guard !type.isEmpty else { continue }   // folders and extensionless files
             if apps[type] == nil {
-                apps[type] = NSWorkspace.shared.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
+                // The cache is per extension. Asking for a specific file's handler
+                // can block the Dock on a protected or offline folder during startup.
+                let app = UTType(filenameExtension: type)
+                    .flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+                    .flatMap { Bundle(url: $0)?.bundleIdentifier }
+                apps[type] = .some(app)
             }
             files.append(.init(url: url, lastUsed: used, appBundleID: apps[type] ?? nil))
         }

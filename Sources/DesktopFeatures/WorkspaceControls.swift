@@ -43,8 +43,24 @@ final class WorkspacePreferences: ObservableObject {
 
     private var orderKey: String { "DockOrder." + layout.rawValue }
     var orderedTools: [WorkspaceTool] {
-        let saved = (defaults.stringArray(forKey: orderKey) ?? []).compactMap(WorkspaceTool.init(rawValue:))
         let original = layout.tools
+        guard let names = defaults.stringArray(forKey: orderKey) else { return original }
+        var saved = names.compactMap(WorkspaceTool.init(rawValue:))
+        guard saved.count == names.count, Set(saved).count == saved.count else { return original }
+        // Read pre-menu orders without rewriting the user's preferences. The first
+        // ChatGPT or Codex slot becomes the shared menu, leaving other tools in order.
+        if !saved.contains(.safari), layout != .classic {
+            if layout == .development {
+                guard let codex = saved.firstIndex(of: .codex),
+                      let chat = saved.firstIndex(of: .chatGPT) else { return original }
+                saved.remove(at: max(codex, chat))
+                saved[min(codex, chat)] = .chatGPT
+                guard let chrome = saved.firstIndex(of: .chrome) else { return original }
+                saved.insert(.safari, at: chrome + 1)
+            } else {
+                saved.append(.safari)
+            }
+        }
         return saved.count == original.count && Set(saved) == Set(original) ? saved : original
     }
 

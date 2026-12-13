@@ -130,17 +130,16 @@ enum WebIcons {
 }
 
 /// The Downloads folder and how many files have arrived since its list was last opened.
-@MainActor
 enum DownloadsWatch {
     static let folder = URL.downloadsDirectory
     private static let seenKey = "DockDownloadsSeen"
 
     /// Starts counting from now the first time, so the whole folder is not "new".
-    static func begin() {
+    @MainActor static func begin() {
         if UserDefaults.standard.object(forKey: seenKey) == nil { markSeen() }
     }
 
-    static func markSeen() {
+    @MainActor static func markSeen() {
         UserDefaults.standard.set(Date(), forKey: seenKey)
     }
 
@@ -156,7 +155,8 @@ enum DownloadsWatch {
     }
 
     static func isDownloads(_ url: URL) -> Bool {
-        url.standardizedFileURL.resolvingSymlinksInPath().path == folder.standardizedFileURL.resolvingSymlinksInPath().path
+        if url.standardizedFileURL.path == folder.standardizedFileURL.path { return true }
+        return url.standardizedFileURL.resolvingSymlinksInPath().path == folder.standardizedFileURL.resolvingSymlinksInPath().path
     }
 }
 

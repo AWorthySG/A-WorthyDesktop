@@ -2,20 +2,28 @@
 
 In **Companion → Menu bar**, turn on **Use the A-Worthy dock**. Under **Dock layout**, select **Follow desktops**. The top bar's green menu beside Launcher also changes the layout. The number is the ordinary desktop's position on the main display in Mission Control.
 
-| Desktop | Layout | Seven shortcuts in default order |
+| Desktop | Layout | Default order |
 | --- | --- | --- |
-| 1 | Teaching | Whiteboard, PDFgear, Chrome, Class, Shots, Calculator, Teach |
-| 2 | Development | Codex, ChatGPT, Claude, Chrome, Terminal, GitHub, Finder |
-| 3 | Administration | WhatsApp, Telegram, Mail, Calendar, Drive, Reminders, Finder |
+| 1 | Teaching | Whiteboard, PDFgear, Chrome, Class, Shots, Calculator, Teach, Safari |
+| 2 | Development | ChatGPT ▴, Claude ▴, Chrome, Safari, Terminal, GitHub, Finder |
+| 3 | Administration | WhatsApp, Telegram, Mail, Calendar, Drive, Reminders, Finder, Safari |
 | Other | Classic | Your existing pins, running apps, stacks and folders |
 
-The custom Dock follows the active Space. Moving between desktops leaves existing windows, timers, wallpaper, calendar preferences and launcher favourites alone. **Teach** still starts or ends a timed session and can hide unrelated windows. Selecting the Teaching layout alone does neither. GitHub and Drive open on the web. ChatGPT opens on the web when only the combined Codex app is installed.
+The custom Dock follows the active Space. Moving between desktops leaves existing windows, timers, wallpaper, calendar preferences and launcher favourites alone. **Teach** still starts or ends a timed session and can hide unrelated windows. Selecting the Teaching layout alone does neither. GitHub and Drive open on the web.
+
+### Choose an assistant
+
+On Development, click **ChatGPT ▴** to choose **ChatGPT** or **Codex**. Click **Claude ▴** to choose **Claude** or **Claude Duet**. You can also right-click a tile and choose an app directly. On Teaching and Administration, look under **More** for the same menus outside a timed lesson.
+
+ChatGPT opens in the browser when only the Codex app is installed, even if that app is named ChatGPT. Claude opens on the web if its desktop app is missing. Codex and Claude Duet require their installed apps. A dimmed choice means the Dock couldn’t find that app.
+
+**Safari** has its own tile in all three layouts. When space is tight, look in **More** for the last shortcuts. Existing custom orders keep the earlier of the two ChatGPT and Codex positions for the shared menu.
 
 ### Make the Dock comfortable
 
 - The workspace layouts always show bold Nunito labels. Choose Standard (16 pt), Large (18 pt, default) or Extra large (20 pt). Hover magnification can be turned off or set to 10% or 20%.
 - **More** holds additional pinned apps, running apps, websites, folders and any shortcuts that would not fit. **New group** lets you name an app group, choose a mascot and select apps. Use the group's menu to edit or delete it.
-- To swap two tools, enable **Allow drag to rearrange** in the layout menu, drag one shortcut onto the other, then turn it off to lock the result. The order is saved separately for each layout. Shitbox, More and the Bin stay at the end. **Reset this layout’s order** restores the seven defaults.
+- To swap two tools, enable **Allow drag to rearrange** in the layout menu, drag one shortcut onto the other, then turn it off to lock the result. The order is saved separately for each layout. Shitbox, More and the Bin stay at the end. **Reset this layout’s order** restores the default order.
 - Pick a specific layout to keep it on all desktops. Choose **Follow desktops** to resume switching. **Classic** brings back the previous A-Worthy layout without restoring or rewriting macOS settings.
 
 ### File a worksheet

@@ -16,9 +16,9 @@ public enum DockWorkspace: String, CaseIterable, Sendable {
 
     public var tools: [WorkspaceTool] {
         switch self {
-        case .teaching: [.whiteboard, .pdf, .chrome, .classFolder, .screenshots, .calculator, .teach]
-        case .development: [.codex, .chatGPT, .claude, .chrome, .terminal, .github, .finder]
-        case .administration: [.whatsapp, .telegram, .mail, .calendar, .drive, .reminders, .finder]
+        case .teaching: [.whiteboard, .pdf, .chrome, .classFolder, .screenshots, .calculator, .teach, .safari]
+        case .development: [.chatGPT, .claude, .chrome, .safari, .terminal, .github, .finder]
+        case .administration: [.whatsapp, .telegram, .mail, .calendar, .drive, .reminders, .finder, .safari]
         case .classic: []
         }
     }
@@ -28,14 +28,26 @@ public enum WorkspaceTool: String, CaseIterable, Sendable {
     case whiteboard = "Whiteboard", pdf = "PDFgear", chrome = "Chrome", classFolder = "Class"
     case screenshots = "Shots", calculator = "Calculator", teach = "Teach"
     case codex = "Codex", chatGPT = "ChatGPT", claude = "Claude", terminal = "Terminal"
+    case safari = "Safari", claudeDuet = "Claude Duet"
     case github = "GitHub", finder = "Finder", whatsapp = "WhatsApp", telegram = "Telegram"
     case mail = "Mail", calendar = "Calendar", drive = "Drive", reminders = "Reminders"
+
+    /// A workspace tile has one position even when it offers several launch targets.
+    public var menuMembers: [WorkspaceTool] {
+        switch self {
+        case .chatGPT: [.chatGPT, .codex]
+        case .claude: [.claude, .claudeDuet]
+        default: [self]
+        }
+    }
 
     public var bundleIDs: [String] {
         switch self {
         case .whiteboard: ["com.google.Chrome.app.bjegdhmhbocbmieaadifinpcfmapepil"]
         case .pdf: ["com.pdfeditor.pdfeditormac"]
         case .chrome: ["com.google.Chrome"]
+        case .safari: ["com.apple.Safari"]
+        case .claudeDuet: ["com.anthropic.aibo.macOS"]
         case .calculator: ["com.apple.calculator"]
         case .codex: ["com.openai.codex"]
         case .chatGPT: ["com.openai.chat"]
@@ -79,6 +91,6 @@ public enum DockReadingSize: String, CaseIterable, Sendable {
     /// On narrow screens keep the controls and put overflow in More. Never shrink individual captions.
     public func capacity(screenWidth: CGFloat, hasBin: Bool) -> Int {
         let slots = Int(max(0, screenWidth - 48) / (width + 8))
-        return min(7, max(0, slots - (hasBin ? 3 : 2)))
+        return min(8, max(0, slots - (hasBin ? 3 : 2)))
     }
 }

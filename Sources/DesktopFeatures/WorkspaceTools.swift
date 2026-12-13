@@ -8,6 +8,12 @@ extension DockModel {
     func refreshWorkspaceApps(_ pins: [DockLayout.PinnedApp]) {
         var tools: [WorkspaceTool: DockLayout.PinnedApp] = [:]
         for tool in WorkspaceTool.allCases where !tool.bundleIDs.isEmpty {
+            // Launch Services may return an older copy on a mounted installer.
+            if tool == .claudeDuet, let app = Self.installedDuet() {
+                let pin = DockLayout.Pin(url: app, name: tool.rawValue, kind: .application)
+                tools[tool] = .init(pin: pin, targetBundleID: Bundle(url: app)?.bundleIdentifier)
+                continue
+            }
             if let match = pins.first(where: { pin in
                 pin.action == nil && tool.bundleIDs.contains(pin.targetBundleID ?? "")
                     && FileManager.default.fileExists(atPath: pin.pin.url.path)
@@ -22,6 +28,12 @@ extension DockModel {
             }
         }
         workspaceApps = tools
+    }
+
+    private static func installedDuet() -> URL? {
+        let folders = FileManager.default.urls(for: .applicationDirectory, in: [.localDomainMask, .userDomainMask])
+        return folders.map { $0.appending(path: "Claude Duet.app", directoryHint: .isDirectory) }
+            .first { WorkspaceTool.claudeDuet.bundleIDs.contains(Bundle(url: $0)?.bundleIdentifier ?? "") }
     }
 
     func workspaceEntry(_ tool: WorkspaceTool) -> DockLayout.Entry? {
