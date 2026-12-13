@@ -314,11 +314,12 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         }
     }
 
-    /// The theme's logo: `mark` replaces the spark in the top bar, `watermark` is drawn across the desktop.
+    /// The theme can supply artwork for the launcher, menu bar and desktop watermark.
     public func setBrandArtwork(mark: URL?, watermark: URL?) {
         guard brandArtworkURLs.mark != mark || brandArtworkURLs.watermark != watermark else { return }
         brandArtworkURLs = (mark, watermark)
-        brandMark = mark.flatMap(NSImage.init(contentsOf:))
+        brandMark = mark.flatMap(NSImage.init(contentsOf:)).map { EducationMark.template($0) }
+        statusItem?.button?.image = EducationMark.statusIcon(for: brandMark)
         watermarkImage = watermark.flatMap(NSImage.init(contentsOf:))
         objectWillChange.send()
         synchronizeTopBar()
@@ -1183,9 +1184,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private func installStatusItem() {
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "A-Worthy Desktop")
-        image?.isTemplate = true
-        item.button?.image = image
+        item.button?.image = EducationMark.statusIcon(for: brandMark)
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
         item.button?.toolTip = "A-Worthy Desktop"

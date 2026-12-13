@@ -55,6 +55,7 @@ struct InboxFile: Identifiable, Hashable, Sendable {
     struct Scan: Sendable {
         var files: [InboxFile] = []
         var unavailable: [String] = []
+        var subjects: [ClaudeOutputGroups.Subject] = []
     }
 
     static let claudeOutputsFolder = URL.homeDirectory.appending(
@@ -96,6 +97,8 @@ struct InboxFile: Identifiable, Hashable, Sendable {
             }
         }
         result.files.sort { $0.date == $1.date ? $0.url.path < $1.url.path : $0.date > $1.date }
+        // Group once on the scan worker. Keep the flat recent list for the other tabs.
+        result.subjects = ClaudeOutputGroups.build(result.files)
         return result
     }
 
