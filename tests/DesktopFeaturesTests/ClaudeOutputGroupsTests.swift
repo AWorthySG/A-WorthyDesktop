@@ -94,14 +94,30 @@ private func output(_ folder: String, _ name: String, _ modified: Date = .distan
     #expect(InboxListing(subjects: groups, search: "xyz", expansion: .init()).rows.isEmpty)
 }
 
-private func contrast(_ tint: ClaudeOutputTint) -> Double {
+private func contrast(_ foreground: ClaudeOutputTint.RGB, on background: ClaudeOutputTint.RGB) -> Double {
     func luminance(_ rgb: ClaudeOutputTint.RGB) -> Double {
         func linear(_ c: Double) -> Double {
             c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
         }
         return 0.2126 * linear(rgb.red) + 0.7152 * linear(rgb.green) + 0.0722 * linear(rgb.blue)
     }
-    return (luminance(tint.paper) + 0.05) / (luminance(tint.ink) + 0.05)
+    let a = luminance(foreground)
+    let b = luminance(background)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+}
+
+private func readableGradient(_ tint: ClaudeOutputTint) -> Bool {
+    for dark in [false, true] {
+        let style = tint.rowStyle(dark: dark)
+        guard style.start != style.end else { return false }
+        for step in 0...10 {
+            let paper = style.start.mixed(with: style.end, amount: Double(step) / 10)
+            let badge = paper.mixed(with: .init(dark ? 0x000000 : 0xFFFFFF), amount: dark ? 0.18 : 0.65)
+            guard contrast(style.label, on: paper) >= 4.5,
+                  contrast(style.label, on: badge) >= 4.5 else { return false }
+        }
+    }
+    return true
 }
 
 @Test func claudeSubjectColoursRemainDistinctAndReadable() {
@@ -111,7 +127,7 @@ private func contrast(_ tint: ClaudeOutputTint) -> Double {
                   "Marked Scripts", "IB", "Other", "Unsorted", "Robotics"]
     let tints = titles.map(ClaudeOutputTint.subject)
     #expect(Set(tints.map(\.paper)).count == titles.count)
-    #expect(tints.allSatisfy { contrast($0) >= 4.5 })
+    #expect(tints.allSatisfy(readableGradient))
     #expect(ClaudeOutputTint.subject("H2 Economics").paper == .init(0xFFF0EE))
     #expect(ClaudeOutputTint.subject(" Robotics ") == .subject("robotics"))
 }
@@ -120,7 +136,7 @@ private func contrast(_ tint: ClaudeOutputTint) -> Double {
     let midnight = Date(timeIntervalSince1970: 1_798_819_200)
     let dates = (0..<366).map { midnight.addingTimeInterval(Double($0 * 86_400)) }
     let colours = dates.map(ClaudeOutputTint.day)
-    #expect(colours.allSatisfy { contrast($0) >= 4.5 })
+    #expect(colours.allSatisfy(readableGradient))
     #expect(ClaudeOutputTint.day(nil) != colours[0])
     #expect(ClaudeOutputTint.day(midnight.addingTimeInterval(86_399)) == colours[0])
     #expect(ClaudeOutputTint.day(midnight.addingTimeInterval(-1)) != colours[0])
