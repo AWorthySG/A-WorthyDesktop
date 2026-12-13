@@ -163,9 +163,11 @@ private final class FileCell: NSTableCellView {
         }
         imageView?.image = NSWorkspace.shared.icon(for: UTType(filenameExtension: file.url.pathExtension) ?? .data)
         textField?.stringValue = file.name
-        detail.stringValue = file.source.rawValue + "  ·  " + file.date.formatted(.dateTime.day().month().hour().minute())
+        let folder = file.relativeFolder.isEmpty ? "" : "  ·  " + file.relativeFolder
+        let source = file.cloudOnly ? "iCloud" : file.source.rawValue
+        detail.stringValue = source + folder + "  ·  " + file.date.formatted(.dateTime.day().month().hour().minute())
         toolTip = file.url.path
-        guard photos else { return }
+        guard photos, !file.cloudOnly else { return }
         // Only visible photo rows request a small thumbnail. Keep the file icon on failure.
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         thumbnail = Task { [weak self] in
