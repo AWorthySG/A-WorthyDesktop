@@ -130,9 +130,10 @@ struct WorkspaceSwitcher: View {
     @ObservedObject var settings: WorkspacePreferences
     let compact: Bool
     let inbox: () -> Void
+    var topBar = false
 
     var body: some View {
-        Menu {
+        let menu = Menu {
             WorkspaceChoices(settings: settings)
             Divider()
             Button("Open A-Worthy Shitbox", action: inbox)
@@ -148,16 +149,21 @@ struct WorkspaceSwitcher: View {
                 }
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .heavy))
             }
-            .font(TopBarTypography.font(13, weight: 900))
+            .font(TopBarTypography.font(topBar ? 16 : 13, weight: 900))
             .fixedSize()
             .padding(.horizontal, 7).padding(.vertical, 4)
-            .background(StickerPalette.mint.opacity(0.26), in: RoundedRectangle(cornerRadius: 8))
+            .frame(minHeight: topBar ? TopBarLayout.buttonSide : nil)
+            .background(StickerPalette.mint.opacity(0.26), in: RoundedRectangle(cornerRadius: topBar ? 13 : 8))
         }
-        .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Dock layout · " + settings.title)
         .accessibilityLabel("Dock layout, " + settings.title)
+        if topBar {
+            menu.menuStyle(.button).buttonStyle(.plain).controlSize(.large)
+        } else {
+            menu.menuStyle(.borderlessButton)
+        }
     }
 }
 
