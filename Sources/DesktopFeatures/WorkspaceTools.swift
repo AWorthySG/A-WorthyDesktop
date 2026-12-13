@@ -53,9 +53,10 @@ extension DockModel {
 
     var materialsFolder: URL? { teachingFolder ?? savedMaterials }
 
-    func showInbox(palette: DesktopFeaturesPalette) {
+    func showInbox(palette: DesktopFeaturesPalette, filter: InboxFile.Filter = .all) {
         moreOpen = false
-        inbox.show(student: lessonStudentFolder ?? lessonFolderProvider?(), materials: materialsFolder, palette: palette)
+        inbox.show(student: lessonStudentFolder ?? lessonFolderProvider?(), materials: materialsFolder,
+                   palette: palette, filter: filter)
     }
 
     func workspaceImage(_ tool: WorkspaceTool, dark: Bool) -> NSImage {

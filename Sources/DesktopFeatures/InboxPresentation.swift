@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var files: [InboxFile] = []
+    @Published private(set) var claudeOutputs = InboxFile.Scan()
+    @Published private(set) var scanningClaude = false
     @Published private(set) var scanning = false
     @Published private(set) var working = false
     @Published private(set) var unavailable = ""
@@ -14,11 +16,12 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
     private var window: NSWindow?
     private let index = InboxIndex()
     private var scan: Task<InboxFile.Scan, Never>?
+    private var claudeScan: Task<InboxFile.Scan, Never>?
     private var generation = UUID()
     private var local: [InboxFile] = []
     private var documents: [InboxFile] = []
 
-    func show(student: URL?, materials: URL?, palette: DesktopFeaturesPalette) {
+    func show(student: URL?, materials: URL?, palette: DesktopFeaturesPalette, filter: InboxFile.Filter = .all) {
         if working { window?.makeKeyAndOrderFront(nil); return }
         self.student = student
         self.materials = materials
@@ -31,7 +34,7 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         panel.isRestorable = false
         panel.delegate = self
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: InboxView(model: self, palette: palette))
+        panel.contentView = NSHostingView(rootView: InboxView(model: self, palette: palette, filter: filter))
         panel.contentMinSize = NSSize(width: 810, height: 510)
         if window == nil { panel.center() }
         window = panel
@@ -46,11 +49,22 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         generation = UUID()
         scan?.cancel()
         scan = nil
+        claudeScan?.cancel()
+        claudeScan = nil
+        claudeOutputs = InboxFile.Scan()
+        scanningClaude = false
+        scanning = false
         index.stop()
         window = nil
         local = []
         documents = []
         files = []
+    }
+
+    private func updateFiles() {
+        // Match the existing recent-file limit in the combined view. The dedicated
+        // Claude tab searches the entire tree, including older lesson materials.
+        files = InboxFile.merge(local: local + claudeOutputs.files.prefix(100), indexed: documents)
     }
 
     func refresh() {
@@ -59,6 +73,21 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         generation = token
         scanning = true
         unavailable = ""
+        // A delayed iCloud provider must not hold up Downloads, or vice versa.
+        claudeScan?.cancel()
+        scanningClaude = true
+        let cloud = Task.detached(priority: .utility) {
+            InboxFile.scanClaudeOutputs(at: InboxFile.claudeOutputsFolder)
+        }
+        claudeScan = cloud
+        Task { [weak self] in
+            let result = await cloud.value
+            guard let self, self.generation == token else { return }
+            self.claudeOutputs = result
+            self.updateFiles()
+            self.scanningClaude = false
+            self.claudeScan = nil
+        }
         let captures = ScreenshotStack.folder
         let task = Task.detached(priority: .userInitiated) {
             InboxFile.scan(downloads: .downloadsDirectory, screenshots: captures, desktop: .desktopDirectory,
@@ -69,7 +98,7 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
             let result = await task.value
             guard let self, self.generation == token else { return }
             self.local = result.files
-            self.files = InboxFile.merge(local: result.files, indexed: self.documents)
+            self.updateFiles()
             self.unavailable = result.unavailable.joined(separator: ", ")
             self.scanning = false
             self.scan = nil
@@ -77,7 +106,13 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         index.refresh { [weak self] hits in
             guard let self, self.generation == token else { return }
             self.documents = hits
-            self.files = InboxFile.merge(local: self.local, indexed: hits)
+            self.updateFiles()
+        }
+    }
+
+    func openClaudeOutputs() {
+        if !NSWorkspace.shared.open(InboxFile.claudeOutputsFolder) {
+            notice = "Check that A-Worthy Claude Outputs is available in iCloud Drive, then press ⌘R."
         }
     }
 
@@ -94,7 +129,8 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
             notice = "This file is unavailable. Refresh or check access in Finder."
             return
         }
-        FolderStackPopup.copy(file.url)
+        // Reading a cloud placeholder as an image can block the main thread.
+        FolderStackPopup.copy(file.url, includeImage: !file.cloudOnly)
         notice = "Copied \(file.name)"
         if whiteboard, let app = QuickApps.installed.first(where: { $0.name == "Whiteboard" }) {
             notice = "Copied. Paste into Whiteboard with ⌘V."
@@ -169,18 +205,69 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
 @MainActor
 private final class InboxViewState: ObservableObject {
     @Published var query = ""
-    @Published var filter = InboxFile.Filter.all
+    @Published var filter: InboxFile.Filter
     @Published var selection: Set<URL> = []
+
+    init(filter: InboxFile.Filter) {
+        self.filter = filter
+    }
+}
+
+/// Let each label use its own width so both end tabs remain visible at 810 pt.
+private struct InboxTabs: NSViewRepresentable {
+    @Binding var filter: InboxFile.Filter
+
+    func makeCoordinator() -> Coordinator { Coordinator($filter) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let tabs = NSSegmentedControl(labels: InboxFile.Filter.allCases.map(\.rawValue), trackingMode: .selectOne,
+                                      target: context.coordinator, action: #selector(Coordinator.choose(_:)))
+        tabs.controlSize = .large
+        tabs.segmentDistribution = .fillProportionally
+        tabs.font = TopBarTypography.native(14, weight: 800)
+        tabs.setAccessibilityLabel("Source or type")
+        tabs.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        tabs.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return tabs
+    }
+
+    func updateNSView(_ tabs: NSSegmentedControl, context: Context) {
+        tabs.selectedSegment = InboxFile.Filter.allCases.firstIndex(of: filter) ?? 0
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        let filter: Binding<InboxFile.Filter>
+        init(_ filter: Binding<InboxFile.Filter>) { self.filter = filter }
+
+        @objc func choose(_ tabs: NSSegmentedControl) {
+            let filters = InboxFile.Filter.allCases
+            guard filters.indices.contains(tabs.selectedSegment) else { return }
+            filter.wrappedValue = filters[tabs.selectedSegment]
+        }
+    }
 }
 
 private struct InboxView: View {
     @ObservedObject var model: InboxPresentation
     let palette: DesktopFeaturesPalette
-    @StateObject private var state = InboxViewState()
+    @StateObject private var state: InboxViewState
     @FocusState private var searching: Bool
 
+    init(model: InboxPresentation, palette: DesktopFeaturesPalette, filter: InboxFile.Filter) {
+        self.model = model
+        self.palette = palette
+        _state = StateObject(wrappedValue: InboxViewState(filter: filter))
+    }
+
+    private var isClaude: Bool { state.filter == .claudeOutputs }
+    private var scanning: Bool { isClaude ? model.scanningClaude : model.scanning }
+    private var unavailable: String {
+        isClaude ? model.claudeOutputs.unavailable.joined(separator: ", ") : model.unavailable
+    }
+
     var body: some View {
-        let matches = model.files.filter { $0.matches(state.filter, search: state.query) }
+        let files = isClaude ? model.claudeOutputs.files : model.files
+        let matches = isClaude && state.query.isEmpty ? files : files.filter { $0.matches(state.filter, search: state.query) }
         let selected = matches.filter { state.selection.contains($0.url) }
         VStack(spacing: 0) {
             header
@@ -216,7 +303,7 @@ private struct InboxView: View {
                 Spacer()
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(palette.focus)
-                    TextField("Search file names", text: $state.query).textFieldStyle(.plain).focused($searching)
+                    TextField(isClaude ? "Search files and folders" : "Search file names", text: $state.query).textFieldStyle(.plain).focused($searching)
                     if !state.query.isEmpty {
                         Button { state.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).accessibilityLabel("Clear search")
@@ -226,12 +313,21 @@ private struct InboxView: View {
                 .background(palette.focus.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
                 Button(action: model.refresh) { Image(systemName: "arrow.clockwise") }
                     .help("Refresh files (⌘R)").accessibilityLabel("Refresh files")
-                    .keyboardShortcut("r").disabled(model.scanning || model.working)
+                    .keyboardShortcut("r").disabled(scanning || model.working)
             }
-            Picker("Source or type", selection: $state.filter) {
-                ForEach(InboxFile.Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            InboxTabs(filter: $state.filter).frame(maxWidth: .infinity)
+            if isClaude {
+                HStack(spacing: 8) {
+                    Label("iCloud Drive", systemImage: "icloud").foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    Text(InboxFile.claudeOutputsFolder.lastPathComponent)
+                    Spacer()
+                    Button(action: model.openClaudeOutputs) {
+                        Label("Open in Finder", systemImage: "folder")
+                    }
+                    .disabled(scanning || (model.claudeOutputs.files.isEmpty && !unavailable.isEmpty))
+                }
             }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.large)
         }
         .padding(.horizontal, 20).padding(.vertical, 14)
     }
@@ -239,7 +335,16 @@ private struct InboxView: View {
     @ViewBuilder
     private func results(_ matches: [InboxFile]) -> some View {
         if matches.isEmpty {
-            if model.scanning { ProgressView("Collecting files…") }
+            if scanning { ProgressView("Collecting files…") }
+            else if isClaude && model.claudeOutputs.files.isEmpty {
+                if unavailable.isEmpty {
+                    ContentUnavailableView("No Claude outputs yet", systemImage: "folder",
+                        description: Text("Save a file in this folder or a subfolder, then press ⌘R."))
+                } else {
+                    ContentUnavailableView("Folder unavailable", systemImage: "icloud.slash",
+                        description: Text("Check that A-Worthy Claude Outputs is available in iCloud Drive, then press ⌘R."))
+                }
+            }
             else if state.filter == .photos && state.query.isEmpty {
                 ContentUnavailableView("No photos yet", systemImage: "photo.on.rectangle",
                     description: Text("Save an image in Pictures or Downloads, then refresh with ⌘R."))
@@ -282,8 +387,13 @@ private struct InboxView: View {
             .padding(20).disabled(model.working)
         } else if let item = selected.first {
             VStack(spacing: 12) {
-                QuickLookPreview(url: item.url).frame(minHeight: 100, maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                if item.cloudOnly {
+                    ContentUnavailableView("Stored in iCloud", systemImage: "icloud.and.arrow.down",
+                        description: Text("Open the file to download it, then press ⌘R to preview it here."))
+                } else {
+                    QuickLookPreview(url: item.url).frame(minHeight: 100, maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
                 dragHandle(selected)
                 HStack {
                     Button("Open") { model.open(item) }.buttonStyle(.borderedProminent)
@@ -317,24 +427,24 @@ private struct InboxView: View {
 
     private func footer(count: Int) -> some View {
         HStack(spacing: 12) {
-            if model.working || model.scanning { ProgressView().controlSize(.small) }
+            if model.working || scanning { ProgressView().controlSize(.small) }
             if model.notice.isEmpty {
                 if state.filter == .photos {
                     Text(count == 1 ? "1 photo" : "\(count) photos").foregroundStyle(palette.focus)
-                    Text("Local images · Pictures, Desktop, Downloads, Telegram and screenshots")
+                    Text("Pictures, Desktop, Downloads, Telegram, Claude Outputs and screenshots")
                         .foregroundStyle(.secondary).lineLimit(2)
                 } else {
                     Text(count == 1 ? "1 file" : "\(count) files").foregroundStyle(palette.focus)
-                    Text("Latest 100 per source · Documents edited in the last 30 days")
+                    Text(isClaude ? "Includes subfolders · Recently modified first" : "Latest 100 per source · Documents edited in the last 30 days")
                         .foregroundStyle(.secondary)
                 }
             } else {
                 Text(model.notice).lineLimit(2).help(model.notice)
             }
             Spacer()
-            if !model.unavailable.isEmpty {
+            if !unavailable.isEmpty {
                 Label("Unavailable", systemImage: "exclamationmark.triangle")
-                    .help("Check Files and Folders access for " + model.unavailable)
+                    .help("Check Files and Folders access for " + unavailable)
             }
             if let latest = model.lastChange {
                 Button("Undo " + latest.kind.rawValue, action: model.undo)

@@ -1736,6 +1736,7 @@ private extension DockBar {
                  caption: "Shitbox", running: false, palette: palette, iconSize: iconSize,
                  open: { model.showInbox(palette: palette) }, drop: nil) {
             Button("Open A-Worthy Shitbox") { model.showInbox(palette: palette) }
+            Button("Show Claude Outputs") { model.showInbox(palette: palette, filter: .claudeOutputs) }
             Button("Open Downloads") { model.open(file: .downloadsDirectory) }
             Button("Open Screenshots Folder") { model.openScreenshotsFolder() }
             Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }

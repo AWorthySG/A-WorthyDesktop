@@ -37,16 +37,24 @@ For a background upgrade while an app is full-screen, pass `--desktop-only --res
 ### File a worksheet
 
 1. Click **Shitbox** in the Dock or choose **Open A-Worthy Shitbox** from the layout menu. With A-Worthy Desktop active, press **⇧⌘I**. Use **⌘R** to refresh.
-2. Search by file name or choose Downloads, Telegram, Screenshots, Photos, PDFs or Documents. Select a file for Quick Look. **Finder** reveals the original.
+2. Search by file name or choose Downloads, Telegram, Claude Outputs, Screenshots, Photos, PDFs or Documents. Select a file for Quick Look. **Finder** reveals the original.
 3. Choose **Copy to folder** and check the destination shown. The active student folder is offered when available. Materials uses the selected teaching folder or the class folder from your earlier lesson setup. Right-click **Class** or **Shitbox** to choose a teaching folder. You can also pick another folder for just this copy.
 4. **Rename** keeps the extension. **Undo** can reverse the latest successful copy or rename during this app session. Undoing a copy moves the unchanged duplicate to the Bin after confirmation. A modified or replaced file is protected. Existing files are never overwritten.
 5. **Copy & Open Whiteboard** puts the file on the clipboard. Paste with **⌘V** in Whiteboard if it accepts that file type.
 
-Shitbox reads the newest 100 files per source on demand. Telegram covers local files in Downloads/Telegram Desktop. Screenshots include the configured capture folder, its three newest monthly folders and Desktop captures. Recent documents come from a local Spotlight search of your home folder for supported formats edited in the last 30 days. Results depend on indexing and folder access. An unavailable source can be skipped. No organiser action uploads files or automatically moves them.
+The combined view includes up to 100 recent files per direct source. Telegram covers local files in Downloads/Telegram Desktop. Screenshots include the configured capture folder, its three newest monthly folders and Desktop captures. Recent documents come from a local Spotlight search of your home folder for supported formats edited in the last 30 days. Results depend on indexing and folder access. An unavailable source can be skipped. No organiser action uploads files or automatically moves them.
+
+### Find a Claude output
+
+Click **Shitbox → Claude Outputs** or right-click Shitbox on any workspace Dock and choose **Show Claude Outputs**. The tab lists files in **iCloud Drive → A-Worthy Claude Outputs** and its subfolders, with the most recently edited files first. Search by file name, subject folder or date folder. For example, typing `economics worksheet` can find a worksheet in an Economics folder even when the subject is missing from the file name.
+
+- **Open in Finder** opens the output folder. After selecting a file, **Finder** reveals that specific original. The usual drag, copy and rename actions still apply. Renaming an iCloud original changes its name on synced devices.
+- Shitbox reads metadata when opened or refreshed. The Claude tab searches the whole folder, including files outside the 100 recent results in **All**. It skips hidden files, unfinished downloads, linked folders and packages.
+- A cloud-only file stays in iCloud while you browse. Choose **Open** to download it, then press **⌘R** to refresh its preview. If the folder is unavailable, check its location and access in Finder and refresh. Other tabs load independently.
 
 ### Find a photo
 
-Select **Photos** to see image thumbnails from Downloads, Telegram and screenshots, plus recent pictures saved directly in Pictures and on the Desktop. Select a thumbnail for a larger preview. Search by filename, ⌘-click to select several photos, or drag them into a folder or compatible app.
+Select **Photos** to see image thumbnails from Downloads, Telegram, Claude Outputs and screenshots, plus recent pictures saved directly in Pictures and on the Desktop. Select a thumbnail for a larger preview. Search by filename, ⌘-click to select several photos, or drag them into a folder or compatible app.
 
 This tab works with image files such as HEIC, JPEG, PNG and WebP. It skips the Apple Photos library. To include a photo stored only in Apple Photos, export it to Pictures or Downloads and refresh with **⌘R**.
 

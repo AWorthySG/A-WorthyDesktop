@@ -7,12 +7,15 @@ import UniformTypeIdentifiers
 struct InboxFile: Identifiable, Hashable, Sendable {
     enum Filter: String, CaseIterable {
         case all = "All", downloads = "Downloads", telegram = "Telegram"
+        case claudeOutputs = "Claude Outputs"
         case screenshots = "Screenshots", photos = "Photos", pdf = "PDFs", documents = "Documents"
     }
 
     let url: URL
     let date: Date
     let source: Filter
+    var relativeFolder = ""
+    var cloudOnly = false
     var id: URL { url }
     var name: String { url.lastPathComponent }
     static let documentTypes = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages",
@@ -35,8 +38,10 @@ struct InboxFile: Identifiable, Hashable, Sendable {
             || (filter == .photos && isPhoto)
             || (filter == .pdf && ext == "pdf")
             || (filter == .documents && Self.documentTypes.contains(ext))
-        return include && search.split(whereSeparator: \.isWhitespace).allSatisfy {
+        guard include else { return false }
+        return search.split(whereSeparator: \.isWhitespace).allSatisfy {
             name.localizedStandardContains(String($0))
+                || (filter == .claudeOutputs && relativeFolder.localizedStandardContains(String($0)))
         }
     }
 
@@ -50,6 +55,48 @@ struct InboxFile: Identifiable, Hashable, Sendable {
     struct Scan: Sendable {
         var files: [InboxFile] = []
         var unavailable: [String] = []
+    }
+
+    static let claudeOutputsFolder = URL.homeDirectory.appending(
+        path: "Library/Mobile Documents/com~apple~CloudDocs/A-Worthy Claude Outputs", directoryHint: .isDirectory)
+
+    /// Walk only the selected tree's metadata. Never descend into aliases, linked
+    /// directories, packages or photo libraries, or ask iCloud to download a file.
+    static func scanClaudeOutputs(at root: URL) -> Scan {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey,
+            .isPackageKey, .isAliasFileKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]
+        var result = Scan()
+        var pending = [(root, "")]
+        while let (folder, relative) = pending.popLast() {
+            guard !Task.isCancelled else { return Scan() }
+            do {
+                let directory = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey])
+                guard directory.isDirectory == true, directory.isSymbolicLink != true, directory.isPackage != true,
+                      folder.pathExtension.lowercased() != "photoslibrary" else {
+                    if relative.isEmpty { result.unavailable.append(root.lastPathComponent) }
+                    continue
+                }
+                let children = try FileManager.default.contentsOfDirectory(
+                    at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
+                for url in children {
+                    guard !Task.isCancelled else { return Scan() }
+                    guard !partials.contains(url.pathExtension.lowercased()),
+                          let values = try? url.resourceValues(forKeys: keys),
+                          values.isSymbolicLink != true, values.isAliasFile != true, values.isPackage != true else { continue }
+                    if values.isDirectory == true {
+                        pending.append((url, relative.isEmpty ? url.lastPathComponent : relative + " / " + url.lastPathComponent))
+                    } else if values.isRegularFile == true {
+                        result.files.append(Self(url: url, date: values.contentModificationDate ?? .distantPast,
+                                                 source: .claudeOutputs, relativeFolder: relative,
+                                                 cloudOnly: values.ubiquitousItemDownloadingStatus == .notDownloaded))
+                    }
+                }
+            } catch {
+                result.unavailable.append(folder.lastPathComponent)
+            }
+        }
+        result.files.sort { $0.date == $1.date ? $0.url.path < $1.url.path : $0.date > $1.date }
+        return result
     }
 
     static func scan(downloads: URL, screenshots: URL, desktop: URL, pictures: URL? = nil, limit: Int = 100) -> Scan {

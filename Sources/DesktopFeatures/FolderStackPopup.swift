@@ -140,10 +140,10 @@ enum FolderStackPopup {
     }
 
     /// Puts the file on the clipboard, with the picture itself for images, so browser apps can paste it.
-    static func copy(_ url: URL) {
+    static func copy(_ url: URL, includeImage: Bool = true) {
         let item = NSPasteboardItem()
         item.setString(url.absoluteString, forType: .fileURL)
-        if let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
+        if includeImage, let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
             item.setData(png, forType: .png)
         }
