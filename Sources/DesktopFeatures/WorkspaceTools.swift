@@ -59,6 +59,7 @@ extension DockModel {
     }
 
     func workspaceImage(_ tool: WorkspaceTool, dark: Bool) -> NSImage {
+        if let sticker = DockStickers.shared[tool.rawValue] { return sticker }
         switch tool {
         case .whiteboard: return AWorthyIcon.image(.whiteboard, dark: dark)
         case .codex: return AWorthyIcon.image(.code, dark: dark)

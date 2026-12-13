@@ -58,6 +58,17 @@ done
 
 if [[ -f "$theme/theme.json" ]]; then
     /usr/bin/ditto "$theme" "$app/Contents/Resources/Theme"
+    # Keep full-resolution originals in the private pack. Ship only Retina-sized
+    # copies in the signed app. Optional stickers can be absent in public builds.
+    dock="$app/Contents/Resources/Theme/assets/dock"
+    if [[ -d "$dock" && ! -L "$dock" ]]; then
+        for png in "$dock"/*.png; do
+            [[ -f "$png" && ! -L "$png" ]] || continue
+            if /usr/bin/sips -Z 320 "$png" --out "$staging/dock-tile.png" >/dev/null; then
+                mv "$staging/dock-tile.png" "$png"
+            fi
+        done
+    fi
     if [[ -f "$theme/assets/launcher-icon.png" ]]; then
         cp "$theme/assets/launcher-icon.png" "$ext/Contents/Resources/Mascot.png"
     fi

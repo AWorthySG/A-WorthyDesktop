@@ -467,7 +467,9 @@ private struct TopBarContent: View {
     private func quickAppButton(_ app: QuickApps.App, shortcut: String?) -> some View {
         Button { QuickApps.open(app) } label: {
             chip(square: true) {
-                if app.isWebsite {
+                if let sticker = DockStickers.shared[app.name] {
+                    Image(nsImage: sticker).resizable().interpolation(.high).scaledToFit().frame(width: 28 * s, height: 28 * s)
+                } else if app.isWebsite {
                     AWorthyIcon(kind: .school, dark: palette.dark).frame(width: 24 * s, height: 24 * s)
                 } else {
                     Image(nsImage: app.icon).resizable().scaledToFit().frame(width: 23 * s, height: 23 * s)

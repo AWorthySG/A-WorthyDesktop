@@ -25,8 +25,14 @@ final class WorkspacePreferences: ObservableObject {
         didSet { defaults.set(magnification, forKey: "WorkspaceMagnification") }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, arguments: [String] = CommandLine.arguments) {
         self.defaults = defaults
+        // During a background upgrade a full-screen Space has no ordinary desktop
+        // number. Carry over the previous layout until the first real observation.
+        if let i = arguments.firstIndex(of: "--resume-desktop"), arguments.indices.contains(i + 1),
+           let n = Int(arguments[i + 1]), (1...3).contains(n) {
+            desktop = n
+        }
         unlocked = defaults.bool(forKey: "WorkspaceOrderUnlocked")
         let zoom = defaults.object(forKey: "WorkspaceMagnification") as? Int
         magnification = zoom.flatMap { [0, 10, 20].contains($0) ? $0 : nil } ?? 10

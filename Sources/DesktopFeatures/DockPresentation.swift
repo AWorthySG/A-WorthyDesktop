@@ -289,6 +289,7 @@ final class DockModel: ObservableObject {
     // MARK: Icons and names
 
     func icon(for entry: DockLayout.Entry) -> NSImage {
+        if let sticker = DockStickers.shared[entry.caption] { return sticker }
         switch entry {
         case .pinned(let app, _):
             let image = icon(at: app.pin.url)
@@ -301,6 +302,7 @@ final class DockModel: ObservableObject {
     // Asking Icon Services for the Downloads folder can block More while macOS
     // waits for file access. The theme already contains the same sticker.
     private(set) lazy var downloadsArtwork: NSImage = {
+        if let sticker = DockStickers.shared["Downloads"] { return sticker }
         guard let url = Bundle.main.resourceURL?.appending(path: "Theme/assets/preview-icon-downloads.png"),
               let image = NSImage(contentsOf: url) else { return NSWorkspace.shared.icon(for: UTType.folder) }
         return Self.withoutCaption(image, key: url.path)
@@ -947,9 +949,11 @@ struct DockBar: View {
             ? "Stop teaching, lesson timer \(caption)" + (phase == .over ? " over time" : "")
             : offer ? "\(model.offeredLesson?.title ?? "A lesson") is starting. Start teaching mode" : "Teaching mode"
         if let low = model.lowBattery { name += ", battery low at \(low)%, plug in before the lesson" }
-        return DockTile(image: AWorthyIcon.image(.teach(live: model.teaching), dark: palette.dark),
+        let sticker = DockStickers.shared["Teach"]
+        return DockTile(image: sticker ?? AWorthyIcon.image(.teach(live: model.teaching), dark: palette.dark),
                         name: name, caption: caption, running: model.teaching,
                         badge: model.lowBattery.map { "\($0)%" },
+                        liveLesson: model.teaching && sticker != nil,
                         captionStyle: offer ? .offer : CaptionStyle(phase),
                         palette: palette, iconSize: iconSize,
                         showNames: model.alwaysShowNames || model.teaching || offer, open: { model.toggleTeaching() }, drop: nil) {
@@ -1013,7 +1017,8 @@ struct DockBar: View {
     }
 
     private var screenshotsTile: some View {
-        DockTile(image: AWorthyIcon.image(.screenshots, dark: palette.dark), name: "Screenshots", caption: "Shots",
+        DockTile(image: DockStickers.shared["Shots"] ?? AWorthyIcon.image(.screenshots, dark: palette.dark),
+                 name: "Screenshots", caption: "Shots",
                  running: false, palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames, open: { model.showScreenshots() }, drop: nil) {
             Button("Show Newest Screenshots") { model.showScreenshots() }
             Button("Take Screenshot…") { model.takeScreenshot() }
@@ -1166,6 +1171,7 @@ private struct DockTile<Menu: View>: View {
     var warning: String? = nil
     /// Bounces while the app is opening.
     var launching = false
+    var liveLesson = false
     var captionStyle = CaptionStyle(nil)
     let palette: DesktopFeaturesPalette
     let iconSize: CGFloat
@@ -1198,6 +1204,14 @@ private struct DockTile<Menu: View>: View {
                 // With its caption the artwork fills the top of the tile and the Nunito caption bar
                 // sits below it; without, the artwork grows to fill the tile.
                 .frame(width: iconSize * (readingSize != nil ? 0.73 : captionShown ? 0.78 : 0.9), height: iconSize * (readingSize != nil ? 0.73 : captionShown ? 0.78 : 0.9))
+                .overlay(alignment: .topLeading) {
+                    if liveLesson {
+                        Circle().fill(.red)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                            .frame(width: iconSize * 0.17, height: iconSize * 0.17)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     if expandable {
                         Image(systemName: "chevron.up")
@@ -1717,7 +1731,8 @@ private extension DockBar {
     }
 
     var inboxTile: some View {
-        DockTile(image: AWorthyIcon.image(.inbox, dark: palette.dark), name: "A-Worthy Shitbox",
+        DockTile(image: DockStickers.shared["Shitbox"] ?? AWorthyIcon.image(.inbox, dark: palette.dark),
+                 name: "A-Worthy Shitbox",
                  caption: "Shitbox", running: false, palette: palette, iconSize: iconSize,
                  open: { model.showInbox(palette: palette) }, drop: nil) {
             Button("Open A-Worthy Shitbox") { model.showInbox(palette: palette) }
@@ -1740,7 +1755,8 @@ private extension DockBar {
     }
 
     var moreButton: some View {
-        DockTile(image: AWorthyIcon.image(.more, dark: palette.dark), name: "More apps and folders",
+        DockTile(image: DockStickers.shared["More"] ?? AWorthyIcon.image(.more, dark: palette.dark),
+                 name: "More apps and folders",
                  caption: "More", running: false, palette: palette, iconSize: iconSize,
                  open: { model.moreOpen.toggle() }, drop: nil) {
             WorkspaceChoices(settings: model.workspaces)
