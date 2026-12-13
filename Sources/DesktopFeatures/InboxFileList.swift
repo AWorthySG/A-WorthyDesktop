@@ -240,7 +240,10 @@ private struct ClaudeHeader: View {
     var body: some View {
         let isDay = header.key.day != nil
         let title = header.key.day ?? header.key.subject
-        let tint = header.tint
+        let style = header.tint.rowStyle(dark: dark)
+        let wash = LinearGradient(colors: [style.start.color, style.end.color],
+                                  startPoint: .leading, endPoint: .trailing)
+        let inset = dark ? Color.black.opacity(0.18) : Color.white.opacity(0.65)
         let shape = RoundedRectangle(cornerRadius: isDay ? 8 : 11)
         Button(action: open) {
             HStack(spacing: 9) {
@@ -248,9 +251,9 @@ private struct ClaudeHeader: View {
                     .font(.system(size: 11, weight: .bold)).frame(width: 12)
                 Image(systemName: isDay ? "calendar" : "folder.fill")
                     .font(.system(size: isDay ? 15 : 19, weight: .semibold))
-                    .foregroundStyle(isDay ? tint.ink.color : tint.accent.color)
+                    .foregroundStyle(isDay ? style.label.color : style.folder.color)
                     .frame(width: isDay ? 19 : 34, height: isDay ? 23 : 34)
-                    .background(Color.white.opacity(isDay ? 0 : 0.62), in: RoundedRectangle(cornerRadius: 10))
+                    .background(isDay ? Color.clear : inset, in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(TopBarTypography.font(isDay ? 14 : 16, weight: 900)).lineLimit(1)
                     if let latest = header.latest {
@@ -262,13 +265,13 @@ private struct ClaudeHeader: View {
                 Text(header.count, format: .number)
                     .font(TopBarTypography.font(13, weight: 900))
                     .padding(.horizontal, 9).padding(.vertical, 2)
-                    .background(Color.white.opacity(0.76), in: Capsule())
+                    .background(inset, in: Capsule())
             }
-            .foregroundStyle(tint.ink.color)
+            .foregroundStyle(style.label.color)
             .padding(.leading, 8).padding(.trailing, 9)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(tint.paper.color, in: shape)
-            .overlay(shape.strokeBorder(tint.accent.color.opacity(header.expanded ? 0.85 : 0.32)))
+            .background(wash, in: shape)
+            .overlay(shape.strokeBorder(style.folder.color.opacity(header.expanded ? 0.45 : 0.16)))
             .padding(.leading, isDay ? 20 : 0)
             .padding(.vertical, 2)
             .contentShape(Rectangle())

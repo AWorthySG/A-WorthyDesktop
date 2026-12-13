@@ -1,8 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// A-Worthy SubjectChip colours stay paired in either appearance. Only the
-/// decorative glyph uses the brighter accent. Labels and counts use ink.
+/// A-Worthy SubjectChip tokens anchor the gradients in both appearances.
 struct ClaudeOutputTint: Hashable {
     struct RGB: Hashable {
         let red, green, blue: Double
@@ -11,6 +10,17 @@ struct ClaudeOutputTint: Hashable {
             red = Double(hex >> 16) / 255
             green = Double((hex >> 8) & 255) / 255
             blue = Double(hex & 255) / 255
+        }
+
+        private init(red: Double, green: Double, blue: Double) {
+            self.red = red
+            self.green = green
+            self.blue = blue
+        }
+
+        func mixed(with other: RGB, amount: Double) -> RGB {
+            func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * amount }
+            return RGB(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue))
         }
 
         var color: Color { Color(.sRGB, red: red, green: green, blue: blue) }
@@ -22,6 +32,26 @@ struct ClaudeOutputTint: Hashable {
         self.paper = RGB(paper)
         self.ink = RGB(ink)
         self.accent = RGB(accent)
+    }
+
+    struct RowStyle {
+        let start, end, label, folder: RGB
+    }
+
+    func rowStyle(dark: Bool) -> RowStyle {
+        if dark {
+            // Carry the pastels in the lettering against a softly tinted surface.
+            let base = RGB(0x26252B)
+            return RowStyle(start: base.mixed(with: accent, amount: 0.26),
+                            end: base.mixed(with: accent, amount: 0.055),
+                            label: paper.mixed(with: accent, amount: 0.15),
+                            folder: paper.mixed(with: accent, amount: 0.32))
+        }
+        // Fade towards warm ivory, keeping the strongest colour by the icon.
+        return RowStyle(start: paper.mixed(with: accent, amount: 0.065),
+                        end: paper.mixed(with: RGB(0xFFFCF8), amount: 0.72),
+                        label: ink.mixed(with: RGB(0x24283B), amount: 0.16),
+                        folder: accent.mixed(with: ink, amount: 0.22))
     }
 
     private static let stone = Self(0xF1EDE3, 0x5E594F, 0xC9C1AF)
