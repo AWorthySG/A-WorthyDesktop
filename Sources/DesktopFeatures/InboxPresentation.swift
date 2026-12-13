@@ -210,7 +210,8 @@ private struct InboxView: View {
     private var header: some View {
         VStack(spacing: 14) {
             HStack(spacing: 10) {
-                AWorthyIcon(kind: .inbox, dark: palette.dark).frame(width: 43, height: 43)
+                Image(nsImage: DockStickers.shared["Shitbox"] ?? AWorthyIcon.image(.inbox, dark: palette.dark))
+                    .resizable().scaledToFit().frame(width: 43, height: 43).accessibilityHidden(true)
                 Text("A-Worthy Shitbox").font(TopBarTypography.font(24, weight: 950))
                 Spacer()
                 HStack {

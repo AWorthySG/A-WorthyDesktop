@@ -26,6 +26,14 @@ ChatGPT opens in the browser when only the Codex app is installed, even if that 
 - To swap two tools, enable **Allow drag to rearrange** in the layout menu, drag one shortcut onto the other, then turn it off to lock the result. The order is saved separately for each layout. Shitbox, More and the Bin stay at the end. **Reset this layout’s order** restores the default order.
 - Pick a specific layout to keep it on all desktops. Choose **Follow desktops** to resume switching. **Classic** brings back the previous A-Worthy layout without restoring or rewriting macOS settings.
 
+### Mascot artwork
+
+The three workspace Docks, the assistant menus, the six pinned app shortcuts on the top bar and the Shitbox header share a set of 29 caption-free stickers. Nunito captions, unread counts, menu arrows and the red live lesson light stay separate so they can change while the app runs. The artwork only changes how A-Worthy draws the controls.
+
+For a personal build, place the optional square PNGs in `private-assets/theme/assets/dock/` before packaging. The file name is the lowercase tile caption with spaces replaced by hyphens, such as `github.png`, `shitbox.png` or `claude-duet.png`. Match the original sticker's 7% transparent margin on each edge. Packaging keeps the originals local and creates small copies for the app. Builds without a particular sticker use that tool's existing artwork. To revert, restore the previous app bundle or move this folder out of the theme and rebuild.
+
+For a background upgrade while an app is full-screen, pass `--desktop-only --resume-desktop 2` to retain Development until macOS reports an ordinary desktop. Use 1 or 3 for Teaching or Administration. This launch hint is temporary and preserves the saved layout choice.
+
 ### File a worksheet
 
 1. Click **Shitbox** in the Dock or choose **Open A-Worthy Shitbox** from the layout menu. With A-Worthy Desktop active, press **⇧⌘I**. Use **⌘R** to refresh.

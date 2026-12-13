@@ -91,3 +91,18 @@ import Testing
         #expect(model.orderedTools == DockWorkspace.development.tools)
     }
 }
+
+@MainActor @Test func fullScreenUpgradeHintIsTemporaryAndDoesNotOverrideAManualChoice() throws {
+    let suite = "aworthy.workspace.resume." + UUID().uuidString
+    let prefs = try #require(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let args = ["--desktop-only", "--resume-desktop", "2"]
+    let resumed = WorkspacePreferences(defaults: prefs, arguments: args)
+    #expect(resumed.layout == .development)
+    #expect(resumed.manual == nil)
+    for invalid in [[], ["--resume-desktop"], ["--resume-desktop", "4"], ["--resume-desktop", "x"]] {
+        #expect(WorkspacePreferences(defaults: prefs, arguments: invalid).desktop == nil)
+    }
+    resumed.manual = .teaching
+    #expect(WorkspacePreferences(defaults: prefs, arguments: args).layout == .teaching)
+}
