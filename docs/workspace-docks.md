@@ -46,7 +46,13 @@ The combined view includes up to 100 recent files per direct source. Telegram co
 
 ### Find a Claude output
 
-Click **Shitbox → Claude Outputs** or right-click Shitbox on any workspace Dock and choose **Show Claude Outputs**. The tab lists files in **iCloud Drive → A-Worthy Claude Outputs** and its subfolders, with the most recently edited files first. Search by file name, subject folder or date folder. For example, typing `economics worksheet` can find a worksheet in an Economics folder even when the subject is missing from the file name.
+Click **Shitbox → Claude Outputs** or right-click Shitbox on a workspace Dock and choose **Show Claude Outputs**. The tab reads **iCloud Drive → A-Worthy Claude Outputs** and its subfolders.
+
+1. Select a **subject**. Its row shows the latest output date and total file count. The subject with the most recent output comes first.
+2. Select a **date** to see its files in order of last edit, newest first. For example, a file inside *13 December 2026, Sunday* stays under that date even if you edit it later. When a folder has no date, Shitbox uses the file’s modification day in Singapore. Files without either date appear last under **Undated**.
+3. **Expand all** opens the full list. **Collapse all** returns to the subject overview. Search combines subject, date, folder and filename terms and opens matching groups. Clear search to return to your previous groups.
+
+The subject comes from the first folder below the output root, skipping date folders. Earlier numbered English and Additional Mathematics folders appear alongside their newer equivalents in one group per subject. Broad categories such as A-Level Economics remain separate from H2 Economics. Files at the root appear under **Other**. Grouping only affects this view and preserves all original paths.
 
 - **Open in Finder** opens the output folder. After selecting a file, **Finder** reveals that specific original. The usual drag, copy and rename actions still apply. Renaming an iCloud original changes its name on synced devices.
 - Shitbox reads metadata when opened or refreshed. The Claude tab searches the whole folder, including files outside the 100 recent results in **All**. It skips hidden files, unfinished downloads, linked folders and packages.

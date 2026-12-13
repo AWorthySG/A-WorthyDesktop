@@ -207,6 +207,18 @@ private final class InboxViewState: ObservableObject {
     @Published var query = ""
     @Published var filter: InboxFile.Filter
     @Published var selection: Set<URL> = []
+    @Published private var browseGroups = InboxListing.Expansion()
+    @Published private var searchGroups = InboxListing.Expansion(expandAll: true)
+
+    var expansion: InboxListing.Expansion {
+        get { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? browseGroups : searchGroups }
+        set {
+            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { browseGroups = newValue }
+            else { searchGroups = newValue }
+        }
+    }
+
+    func resetSearchGroups() { searchGroups = .init(expandAll: true) }
 
     init(filter: InboxFile.Filter) {
         self.filter = filter
@@ -266,14 +278,16 @@ private struct InboxView: View {
     }
 
     var body: some View {
-        let files = isClaude ? model.claudeOutputs.files : model.files
-        let matches = isClaude && state.query.isEmpty ? files : files.filter { $0.matches(state.filter, search: state.query) }
-        let selected = matches.filter { state.selection.contains($0.url) }
+        let listing = isClaude
+            ? InboxListing(subjects: model.claudeOutputs.subjects, search: state.query, expansion: state.expansion)
+            : InboxListing(files: model.files.filter { $0.matches(state.filter, search: state.query) })
+        let visible = listing.rows.compactMap(\.file)
+        let selected = visible.filter { state.selection.contains($0.url) }
         VStack(spacing: 0) {
-            header
+            header(listing)
             Divider()
             HStack(spacing: 0) {
-                results(matches)
+                results(listing)
                     .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 detail(selected)
@@ -281,20 +295,21 @@ private struct InboxView: View {
                     .background(palette.focus.opacity(0.035))
             }
             Divider()
-            footer(count: matches.count)
+            footer(count: listing.fileCount, subjects: listing.subjectCount)
         }
         .font(TopBarTypography.font(15, weight: 750))
         .background(Color(nsColor: palette.surface))
         .tint(palette.focus)
         .colorScheme(palette.dark ? .dark : .light)
         .onAppear { searching = true }
-        .onChange(of: matches.map(\.url)) { _, visible in
+        .onChange(of: state.query) { _, _ in state.resetSearchGroups() }
+        .onChange(of: visible.map(\.url)) { _, visible in
             state.selection.formIntersection(visible)
         }
         .onExitCommand { model.hide() }
     }
 
-    private var header: some View {
+    private func header(_ listing: InboxListing) -> some View {
         VStack(spacing: 14) {
             HStack(spacing: 10) {
                 Image(nsImage: DockStickers.shared["Shitbox"] ?? AWorthyIcon.image(.inbox, dark: palette.dark))
@@ -322,6 +337,10 @@ private struct InboxView: View {
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                     Text(InboxFile.claudeOutputsFolder.lastPathComponent)
                     Spacer()
+                    Button(listing.hasOpenSubject ? "Collapse all" : "Expand all") {
+                        state.expansion = .init(expandAll: !listing.hasOpenSubject)
+                    }
+                    .disabled(listing.subjectCount == 0)
                     Button(action: model.openClaudeOutputs) {
                         Label("Open in Finder", systemImage: "folder")
                     }
@@ -333,8 +352,8 @@ private struct InboxView: View {
     }
 
     @ViewBuilder
-    private func results(_ matches: [InboxFile]) -> some View {
-        if matches.isEmpty {
+    private func results(_ listing: InboxListing) -> some View {
+        if listing.rows.isEmpty {
             if scanning { ProgressView("Collecting files…") }
             else if isClaude && model.claudeOutputs.files.isEmpty {
                 if unavailable.isEmpty {
@@ -353,7 +372,10 @@ private struct InboxView: View {
                     description: Text(state.query.isEmpty ? "Try another category or refresh." : "Try a shorter file name."))
             }
         } else {
-            InboxFileList(files: matches, selection: $state.selection, model: model, photos: state.filter == .photos)
+            InboxFileList(rows: listing.rows, selection: $state.selection, model: model, photos: state.filter == .photos,
+                          grouped: isClaude, dark: palette.dark) { key in
+                state.expansion.toggle(key)
+            }
         }
     }
 
@@ -418,6 +440,9 @@ private struct InboxView: View {
                 }
             }
             .disabled(model.working).padding(16)
+        } else if isClaude {
+            ContentUnavailableView("Choose a subject, then a date", systemImage: "folder",
+                description: Text("Select a file to preview or drag it. Search opens matching groups automatically."))
         } else {
             ContentUnavailableView(state.filter == .photos ? "Choose a photo" : "Choose a file",
                 systemImage: state.filter == .photos ? "photo.on.rectangle" : "doc.text.magnifyingglass",
@@ -425,7 +450,7 @@ private struct InboxView: View {
         }
     }
 
-    private func footer(count: Int) -> some View {
+    private func footer(count: Int, subjects: Int) -> some View {
         HStack(spacing: 12) {
             if model.working || scanning { ProgressView().controlSize(.small) }
             if model.notice.isEmpty {
@@ -435,7 +460,8 @@ private struct InboxView: View {
                         .foregroundStyle(.secondary).lineLimit(2)
                 } else {
                     Text(count == 1 ? "1 file" : "\(count) files").foregroundStyle(palette.focus)
-                    Text(isClaude ? "Includes subfolders · Recently modified first" : "Latest 100 per source · Documents edited in the last 30 days")
+                    let summary = subjects == 1 ? "1 subject" : "\(subjects) subjects"
+                    Text(isClaude ? summary + " · Newest first" : "Latest 100 per source · Documents edited in the last 30 days")
                         .foregroundStyle(.secondary)
                 }
             } else {
