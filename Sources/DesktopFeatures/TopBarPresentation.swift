@@ -316,7 +316,7 @@ private struct TopBarContent: View {
     let openManager: () -> Void
     let openLauncher: () -> Void
     var agenda: AgendaSnapshot? = nil
-    /// The theme's logo mark; the drawn spark stands in when a theme has none.
+    /// Use the bundled Education mark until an active theme provides its own.
     var brandMark: NSImage? = nil
     var lessons: LessonActions? = nil
     /// Split either side of the camera, just below the menu bar strip, slimmer to fit.
@@ -505,21 +505,14 @@ private struct TopBarContent: View {
 
     private func brand(compact: Bool) -> some View {
         HStack(spacing: 7) {
-            Group {
-                if let brandMark {
-                    Image(nsImage: brandMark)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 22 * s, height: 26 * s)
-                } else {
-                    TopBarGlyph(.spark)
-                        .stroke(palette.focus, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                        .frame(width: 22 * s, height: 22 * s)
-                        .background(palette.focus.opacity(0.14), in: RoundedRectangle(cornerRadius: 7 * s))
-                }
-            }
-            .accessibilityHidden(true)
+            Image(nsImage: brandMark ?? EducationMark.bundled)
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .foregroundStyle(ink)
+                .frame(width: 22 * s, height: 26 * s)
+                .accessibilityHidden(true)
             if !compact {
                 Text("A-Worthy")
                     .font(TopBarTypography.font(16 * s, weight: 950))
@@ -609,7 +602,7 @@ enum TopBarTypography {
 }
 
 private struct TopBarGlyph: Shape {
-    enum Kind { case spark, search, wifi, battery, charging, settings, calendar }
+    enum Kind { case search, wifi, battery, charging, settings, calendar }
     let kind: Kind
 
     init(_ kind: Kind) { self.kind = kind }
@@ -624,13 +617,6 @@ private struct TopBarGlyph: Shape {
         }
         var path = Path()
         switch kind {
-        case .spark:
-            path.move(to: point(12, 4))
-            for vertex in [(14.1, 9.7), (20, 12), (14.1, 14.3), (12, 20), (9.9, 14.3),
-                           (4, 12), (9.9, 9.7)] as [(CGFloat, CGFloat)] {
-                path.addLine(to: point(vertex.0, vertex.1))
-            }
-            path.closeSubpath()
         case .search:
             path.addEllipse(in: box(4, 4, 12, 12))
             path.move(to: point(14.5, 14.5)); path.addLine(to: point(20, 20))

@@ -40,9 +40,13 @@ struct ClaudeOutputGroups: Sendable {
         }
     }
 
-    static func build(_ files: [InboxFile]) -> [Subject] {
+    static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Singapore")!
+        return calendar
+    }()
+
+    static func build(_ files: [InboxFile]) -> [Subject] {
         func formatter(_ format: String) -> DateFormatter {
             let value = DateFormatter()
             value.locale = Locale(identifier: "en_US_POSIX")

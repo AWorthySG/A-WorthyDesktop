@@ -240,33 +240,37 @@ private struct ClaudeHeader: View {
     var body: some View {
         let isDay = header.key.day != nil
         let title = header.key.day ?? header.key.subject
-        let accent = dark ? Color(red: 1, green: 0.66, blue: 0.57) : Color(red: 0.72, green: 0.2, blue: 0.13)
+        let tint = header.tint
+        let shape = RoundedRectangle(cornerRadius: isDay ? 8 : 11)
         Button(action: open) {
             HStack(spacing: 9) {
                 Image(systemName: header.expanded ? "chevron.down" : "chevron.right")
                     .font(.system(size: 11, weight: .bold)).frame(width: 12)
                 Image(systemName: isDay ? "calendar" : "folder.fill")
                     .font(.system(size: isDay ? 15 : 19, weight: .semibold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(isDay ? tint.ink.color : tint.accent.color)
                     .frame(width: isDay ? 19 : 34, height: isDay ? 23 : 34)
-                    .background(accent.opacity(isDay ? 0 : 0.11), in: RoundedRectangle(cornerRadius: 10))
+                    .background(Color.white.opacity(isDay ? 0 : 0.62), in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(TopBarTypography.font(isDay ? 14 : 16, weight: 900)).lineLimit(1)
                     if let latest = header.latest {
                         Text(latest).font(TopBarTypography.font(12, weight: 720))
-                            .foregroundStyle(.secondary).lineLimit(1)
+                            .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 2)
                 Text(header.count, format: .number)
                     .font(TopBarTypography.font(13, weight: 900))
-                    .foregroundStyle(accent)
                     .padding(.horizontal, 9).padding(.vertical, 2)
-                    .background(accent.opacity(0.1), in: Capsule())
+                    .background(Color.white.opacity(0.76), in: Capsule())
             }
-            .padding(.leading, isDay ? 24 : 8).padding(.trailing, 9)
+            .foregroundStyle(tint.ink.color)
+            .padding(.leading, 8).padding(.trailing, 9)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(accent.opacity(header.expanded ? 0.075 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .background(tint.paper.color, in: shape)
+            .overlay(shape.strokeBorder(tint.accent.color.opacity(header.expanded ? 0.85 : 0.32)))
+            .padding(.leading, isDay ? 20 : 0)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

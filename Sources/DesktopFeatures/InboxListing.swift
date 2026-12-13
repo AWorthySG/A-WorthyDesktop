@@ -26,6 +26,11 @@ struct InboxListing {
         let expanded: Bool
         let count: Int
         var latest: String?
+        var date: Date?
+
+        var tint: ClaudeOutputTint {
+            key.day == nil ? .subject(key.subject) : .day(date)
+        }
     }
 
     enum Row: Equatable {
@@ -86,7 +91,7 @@ struct InboxListing {
             for day in subject.days {
                 let dayKey = Key(subject: subject.title, day: day.title)
                 let showFiles = expansion.contains(dayKey)
-                visible.append(.header(Header(key: dayKey, expanded: showFiles, count: day.files.count)))
+                visible.append(.header(Header(key: dayKey, expanded: showFiles, count: day.files.count, date: day.date)))
                 if showFiles { visible.append(contentsOf: day.files.map(Row.file)) }
             }
         }

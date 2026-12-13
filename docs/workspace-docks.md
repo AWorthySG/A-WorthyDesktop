@@ -11,6 +11,8 @@ In **Companion → Menu bar**, turn on **Use the A-Worthy dock**. Under **Dock l
 
 The custom Dock follows the active Space. Moving between desktops leaves existing windows, timers, wallpaper, calendar preferences and launcher favourites alone. **Teach** still starts or ends a timed session and can hide unrelated windows. Selecting the Teaching layout alone does neither. GitHub and Drive open on the web.
 
+The launcher strip and A-Worthy menu bar item use the caption-free Education logo, including on a login launch with the manager closed. The mark adapts to light and dark appearances.
+
 ### Choose an assistant
 
 On Development, click **ChatGPT ▴** to choose **ChatGPT** or **Codex**. Click **Claude ▴** to choose **Claude** or **Claude Duet**. You can also right-click a tile and choose an app directly. On Teaching and Administration, look under **More** for the same menus outside a timed lesson.
@@ -51,6 +53,8 @@ Click **Shitbox → Claude Outputs** or right-click Shitbox on a workspace Dock 
 1. Select a **subject**. Its row shows the latest output date and total file count. The subject with the most recent output comes first.
 2. Select a **date** to see its files in order of last edit, newest first. For example, a file inside *13 December 2026, Sunday* stays under that date even if you edit it later. When a folder has no date, Shitbox uses the file’s modification day in Singapore. Files without either date appear last under **Undated**.
 3. **Expand all** opens the full list. **Collapse all** returns to the subject overview. Search combines subject, date, folder and filename terms and opens matching groups. Clear search to return to your previous groups.
+
+Each subject has a consistent colour. Indented calendar rows use the date in Singapore, so the same day keeps its colour across subjects, searches and restarts. **Undated** uses a neutral shade. These colours appear automatically every time you open A-Worthy Desktop. The folder and calendar symbols, labels and counts also distinguish the groups.
 
 The subject comes from the first folder below the output root, skipping date folders. Earlier numbered English and Additional Mathematics folders appear alongside their newer equivalents in one group per subject. Broad categories such as A-Level Economics remain separate from H2 Economics. Files at the root appear under **Other**. Grouping only affects this view and preserves all original paths.
 

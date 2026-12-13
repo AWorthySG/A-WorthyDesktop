@@ -402,3 +402,25 @@ private func makeSprite(at directory: URL) throws -> URL {
     reopened.setDockVisible(false)
     #expect(!reopened.dockVisible)
 }
+
+@MainActor
+@Test func educationMarkLoadsBeforeTheManagerAndSizesTheMenuIconIndependently() throws {
+    let root = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let assets = root.appending(path: "Theme/assets")
+    try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+    let fallback = EducationMark.load(from: root)
+    #expect(fallback.size.height > fallback.size.width)
+    #expect(fallback.isValid)
+
+    let url = try makeSprite(at: root)
+    try FileManager.default.copyItem(at: url, to: assets.appending(path: "logo-mark.png"))
+    let logo = EducationMark.load(from: root)
+    let original = try #require(NSImage(contentsOf: url))
+    let menu = EducationMark.statusIcon(for: logo)
+    #expect(logo.size == original.size)
+    #expect(menu.isTemplate)
+    #expect(abs(menu.size.height - 19) < 0.001)
+    #expect(abs(menu.size.width / menu.size.height - original.size.width / original.size.height) < 0.001)
+    #expect(EducationMark.statusIcon(for: nil).isTemplate)
+}
