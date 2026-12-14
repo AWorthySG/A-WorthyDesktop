@@ -5,11 +5,43 @@ import Testing
 @Test func bothPanelsJoinEveryDesktopIndependentlyOfTheManager() {
     let behaviour = DesktopPanelVisibility.collectionBehavior
     #expect(behaviour.contains(.canJoinAllSpaces))
+    #expect(behaviour.contains(.canJoinAllApplications))
     #expect(behaviour.contains(.stationary))
     #expect(behaviour.contains(.ignoresCycle))
     #expect(!behaviour.contains(.fullScreenNone))
     #expect(!behaviour.contains(.fullScreenAuxiliary))
     #expect(!behaviour.contains(.moveToActiveSpace))
+}
+
+@Test @MainActor func launchInFullScreenRegistersHiddenPanelsBeforeTheirFirstReveal() {
+    _ = NSApplication.shared
+    for level in [NSWindow.Level.floating.rawValue - 1, Int(CGWindowLevelForKey(.dockWindow)) + 1] {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 2, height: 2),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        defer { panel.orderOut(nil) }
+        panel.level = NSWindow.Level(rawValue: level)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.contentView = NSView(frame: panel.frame)
+        #expect(!panel.isVisible)
+        DesktopPanelVisibility.suspendForFullScreen(panel)
+        #expect(panel.isVisible)
+        #expect(panel.collectionBehavior == DesktopPanelVisibility.collectionBehavior)
+        #expect(panel.alphaValue == 0)
+        #expect(panel.ignoresMouseEvents)
+        #expect(!panel.isKeyWindow)
+        let id = panel.windowNumber
+        // The auto-hidden Dock stays below the display until its edge is hit.
+        panel.setFrameOrigin(NSPoint(x: 0, y: -2))
+        DesktopPanelVisibility.showOnDesktop(panel)
+        #expect(panel.windowNumber == id)
+        #expect(panel.isVisible)
+        #expect(panel.alphaValue == 1)
+        #expect(!panel.ignoresMouseEvents)
+        #expect(!panel.isKeyWindow)
+    }
 }
 
 @Test @MainActor func fullScreenRetainsBothPanelRegistrationsWithoutTakingFocusOrClicks() {

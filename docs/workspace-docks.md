@@ -15,7 +15,9 @@ The launcher strip and A-Worthy menu bar item use the caption-free Education log
 
 ### Full screen and ordinary desktops
 
-Keep one copy of A-Worthy Desktop running. You can close the manager or leave it on another desktop. The launcher bar and Dock join all ordinary desktops independently of the manager. Full screen hides both automatically. When you switch desktops or leave full screen, A-Worthy checks that each enabled panel belongs to the active desktop and restores its registration if needed. If you use Dock auto-hide, move the pointer to the bottom edge to reveal it. A standard window enlarged to fill the desktop keeps the usual controls.
+Keep one copy of A-Worthy Desktop running. You can close the manager or leave it on another desktop. The launcher and Dock join all ordinary desktops, even when the app starts during a full-screen session. Full screen hides both automatically. A standard window enlarged to fill the desktop keeps the usual controls.
+
+With **Automatically hide the dock** enabled, the launcher stays available on ordinary desktops. Move the pointer to the bottom edge to reveal the Dock. Changing auto-hide can restart the macOS Dock. After that restart or a desktop switch, A-Worthy checks whether either panel lost its place on any ordinary desktop and restores it if needed. The Dock also checks when it slides up.
 
 A-Worthy listens for changes in macOS presentation mode and Spaces. It also recognises presentations that explicitly hide both the system Dock and menu bar. Some apps report no presentation change when they enter full screen. In that case A-Worthy matches the full-screen window numbers on the main display against the windows currently onscreen. Full-screen windows on other desktops leave the panels available. When the ordinary desktop background returns, A-Worthy restores the controls even if macOS still lists the same window as full screen. A-Worthy checks again briefly after launch, wake and Space or display changes. It keeps lesson timers, the file organiser and the current workspace running throughout.
 
@@ -93,5 +95,6 @@ Run `./scripts/test.sh` and use the packaged app's `--smoke-test` with a tempora
 
 1. Launch with `--desktop-only` and leave the manager closed. Switch between Teaching, Development and Administration. Check the launcher and reveal the Dock on each desktop. Confirm the profile changes without opening the manager.
 2. Leave the manager on Desktop 3. Put another app in full screen, then swipe to Desktop 2 while that app is still in full screen. Both panels should be available on Desktop 2 and hidden on the full-screen Space. Exit full screen and repeat the desktop switches. Check that the manager stays on Desktop 3 and the full-screen app does not consume a desktop number.
+3. With auto-hide enabled, start A-Worthy in the background while another app is in full screen. Switch to each ordinary desktop. Verify the launcher appears, the matching Dock rises at the bottom edge, and the Dock slides away when you move clear of it. Repeat after toggling auto-hide off and back on.
 
 Test Shitbox actions with disposable files, including a name collision and edits before Undo. Drag a single row and a multiple selection from the preview strip to a file receiver. Verify each copy against its original and confirm that cancelling the drag leaves both folders unchanged.
