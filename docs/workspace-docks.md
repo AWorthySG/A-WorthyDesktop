@@ -13,6 +13,14 @@ The custom Dock follows the active Space. Moving between desktops leaves existin
 
 The launcher strip and A-Worthy menu bar item use the caption-free Education logo, including on a login launch with the manager closed. The mark adapts to light and dark appearances. The 60-point strip has 44-point buttons with 40-point app stickers. Press Control–Option–1 through Control–Option–6 to use those shortcuts in the order shown. On a narrower display the strip shortens labels, stacks the date above the time, or groups the app shortcuts in **Apps**. It keeps the same button size after a restart.
 
+### Full screen and ordinary desktops
+
+Keep one copy of A-Worthy Desktop running. You can close the manager or leave it on another desktop. The launcher bar and Dock join all ordinary desktops independently of the manager. Full screen hides both automatically. When you switch desktops or leave full screen, A-Worthy checks that each enabled panel belongs to the active desktop and restores its registration if needed. If you use Dock auto-hide, move the pointer to the bottom edge to reveal it. A standard window enlarged to fill the desktop keeps the usual controls.
+
+A-Worthy listens for changes in macOS presentation mode and Spaces. It also recognises presentations that explicitly hide both the system Dock and menu bar. Some apps report no presentation change when they enter full screen. In that case A-Worthy matches the full-screen window numbers on the main display against the windows currently onscreen. Full-screen windows on other desktops leave the panels available. When the ordinary desktop background returns, A-Worthy restores the controls even if macOS still lists the same window as full screen. A-Worthy checks again briefly after launch, wake and Space or display changes. It keeps lesson timers, the file organiser and the current workspace running throughout.
+
+The window-number check reads macOS Space metadata without taking screenshots. The format can change with macOS. If there is no matching window or presentation signal, the panels remain available. A borderless window can therefore behave like a regular window.
+
 ### Choose an assistant
 
 On Development, click **ChatGPT ▴** to choose **ChatGPT** or **Codex**. Click **Claude ▴** to choose **Claude** or **Claude Duet**. You can also right-click a tile and choose an app directly. On Teaching and Administration, look under **More** for the same menus outside a timed lesson.
@@ -39,7 +47,7 @@ For a background upgrade while an app is full-screen, pass `--desktop-only --res
 ### File a worksheet
 
 1. Click **Shitbox** in the Dock or choose **Open A-Worthy Shitbox** from the layout menu. With A-Worthy Desktop active, press **⇧⌘I**. Use **⌘R** to refresh.
-2. Search by file name or choose Downloads, Telegram, Claude Outputs, Screenshots, Photos, PDFs or Documents. Select a file for Quick Look. **Finder** reveals the original.
+2. Search by file name or choose Downloads, Telegram, Claude Outputs, Screenshots, Photos, PDFs or Documents. Select a file for Quick Look. The preview takes about 56% of the window. For a larger view of a portrait page, drag the bottom edge of the window down. **Finder** reveals the original.
 3. Choose **Copy to folder** and check the destination shown. The active student folder is offered when available. Materials uses the selected teaching folder or the class folder from your earlier lesson setup. Right-click **Class** or **Shitbox** to choose a teaching folder. You can also pick another folder for just this copy.
 4. **Rename** keeps the extension. **Undo** can reverse the latest successful copy or rename during this app session. Undoing a copy moves the unchanged duplicate to the Bin after confirmation. A modified or replaced file is protected. Existing files are never overwritten.
 5. **Copy & Open Whiteboard** puts the file on the clipboard. Paste with **⌘V** in Whiteboard if it accepts that file type.
@@ -83,4 +91,7 @@ The app listens to Space, wake and display notifications. It compares visible wi
 
 Run `./scripts/test.sh` and use the packaged app's `--smoke-test` with a temporary storage directory. For a visual check, run the packaged executable with `--render-preview /path/to/temporary-storage /path/to/docks.png light Docks` or use `dark`. This renders the three default layouts using the local artwork and pins without starting a lesson or changing desktop settings.
 
-Verify that login launch with `--desktop-only` keeps the manager closed, switching Spaces changes profiles, and a full-screen app does not consume a desktop number. Test Shitbox actions with disposable files, including a name collision and edits before Undo. Drag a single row and a multiple selection from the preview strip to a file receiver. Verify each copy against its original and confirm that cancelling the drag leaves both folders unchanged.
+1. Launch with `--desktop-only` and leave the manager closed. Switch between Teaching, Development and Administration. Check the launcher and reveal the Dock on each desktop. Confirm the profile changes without opening the manager.
+2. Leave the manager on Desktop 3. Put another app in full screen, then swipe to Desktop 2 while that app is still in full screen. Both panels should be available on Desktop 2 and hidden on the full-screen Space. Exit full screen and repeat the desktop switches. Check that the manager stays on Desktop 3 and the full-screen app does not consume a desktop number.
+
+Test Shitbox actions with disposable files, including a name collision and edits before Undo. Drag a single row and a multiple selection from the preview strip to a file receiver. Verify each copy against its original and confirm that cancelling the drag leaves both folders unchanged.

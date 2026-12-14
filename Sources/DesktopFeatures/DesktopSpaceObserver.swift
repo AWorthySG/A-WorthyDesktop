@@ -51,11 +51,56 @@ final class DesktopSpaceObserver: NSObject {
 
     typealias Record = [String: Any]
 
+    private static var configuration: Record? {
+        CFPreferencesCopyAppValue("SpacesDisplayConfiguration" as CFString, "com.apple.spaces" as CFString) as? Record
+    }
+
+    private nonisolated static func mainSpaces(in configuration: Record, allowSingleMonitor: Bool = false) -> [Record]? {
+        guard let management = configuration["Management Data"] as? Record,
+              let monitors = management["Monitors"] as? [Record] else { return nil }
+        let main = monitors.first { $0["Display Identifier"] as? String == "Main" }
+            ?? (allowSingleMonitor && monitors.count == 1 ? monitors.first : nil)
+        return main?["Spaces"] as? [Record]
+    }
+
+    static func hasVisibleFullScreen() -> Bool {
+        guard let configuration else { return false }
+        return hasVisibleFullScreen(in: configuration) {
+            CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [Record] ?? []
+        }
+    }
+
+    /// Another app's full-screen Space can appear before Current Space or Space Properties
+    /// catch up. Match its window number at any layer. Skip the Window Server query entirely
+    /// when there are no candidate full-screen windows on the main display.
+    nonisolated static func hasVisibleFullScreen(in configuration: Record, visibleWindows: () -> [Record]) -> Bool {
+        guard let spaces = mainSpaces(in: configuration) else { return false }
+        let candidates = Set(spaces.compactMap { space -> Int? in
+            guard space["type"] as? Int == 4, let id = space["fs_wid"] as? Int, id > 0 else { return nil }
+            return id
+        })
+        guard !candidates.isEmpty else { return false }
+        let windows = visibleWindows()
+        guard windows.contains(where: { window in
+            guard let id = window[kCGWindowNumber as String] as? Int else { return false }
+            return candidates.contains(id)
+        }) else { return false }
+
+        // On exit, the same app window can remain onscreen with its old fs_wid.
+        // The background unique to an ordinary desktop is a stronger signal.
+        // Exclude normal app windows as they also carry stale memberships on entry.
+        let desktop = Int(CGWindowLevelForKey(.desktopWindow))
+        let backgrounds = windows.compactMap { window -> Int? in
+            guard let layer = window[kCGWindowLayer as String] as? Int, layer <= desktop else { return nil }
+            return window[kCGWindowNumber as String] as? Int
+        }
+        return number(in: configuration, visibleIDs: Set(backgrounds)) == nil
+    }
+
     static func currentDesktop() -> Int? {
         // Read-only hint, never a command to change macOS Spaces. If the preference format
         // changes, the caller can retain its layout and let the user select one manually.
-        guard let configuration = CFPreferencesCopyAppValue("SpacesDisplayConfiguration" as CFString,
-                                                             "com.apple.spaces" as CFString) as? Record,
+        guard let configuration,
               let visible = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [Record]
         else { return nil }
         let desktop = Int(CGWindowLevelForKey(.desktopWindow))
@@ -70,11 +115,7 @@ final class DesktopSpaceObserver: NSObject {
     /// No screenshots, window titles or app names are needed. Shared windows such as the
     /// A-Worthy strip cannot identify a desktop. Full-screen apps do not consume a number.
     nonisolated static func number(in configuration: Record, visibleIDs: Set<Int>) -> Int? {
-        guard let management = configuration["Management Data"] as? Record,
-              let monitors = management["Monitors"] as? [Record],
-              let monitor = monitors.first(where: { $0["Display Identifier"] as? String == "Main" })
-                ?? (monitors.count == 1 ? monitors.first : nil),
-              let spaces = monitor["Spaces"] as? [Record],
+        guard let spaces = mainSpaces(in: configuration, allowSingleMonitor: true),
               let properties = configuration["Space Properties"] as? [Record] else { return nil }
 
         var memberships: [Int: Set<String>] = [:]

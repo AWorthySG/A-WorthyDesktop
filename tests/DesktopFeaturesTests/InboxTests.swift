@@ -95,3 +95,23 @@ private struct Fixture {
     try FileManager.default.removeItem(at: f.file)
     #expect(InboxDrag.writer(for: f.file) == nil)
 }
+
+@Test func inboxGivesThePreviewMoreRoomWithoutCrowdingFileNames() {
+    for width: CGFloat in [810, 960, 1200, 1470] {
+        let list = InboxLayout.listWidth(in: width)
+        let detail = width - list - 1
+        #expect(list >= 360)
+        #expect(detail >= 395)
+        #expect((0.55...0.57).contains(detail / width))
+    }
+}
+
+@Test func inboxFitsPortraitPreviewsAndShorterDisplays() {
+    let standard = InboxLayout.initialSize(available: NSSize(width: 1470, height: 892))
+    #expect(standard == NSSize(width: 960, height: 680))
+    let compact = InboxLayout.initialSize(available: NSSize(width: 880, height: 660))
+    #expect(compact.width == 880)
+    #expect(compact.height >= InboxLayout.minimumSize.height)
+    #expect(compact.height <= 600)
+    #expect(InboxLayout.initialSize(available: .zero) == InboxLayout.minimumSize)
+}

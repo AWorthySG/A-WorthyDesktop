@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 @testable import DesktopFeatures
 
@@ -7,7 +8,7 @@ private func savedSpaceConfiguration() -> [String: Any] {
     let spaces: [[String: Any]] = [
         ["type": 0, "uuid": "", "id64": 1],
         ["type": 0, "uuid": "dev", "id64": 5],
-        ["type": 4, "uuid": "full", "id64": 92],
+        ["type": 4, "uuid": "full", "id64": 92, "fs_wid": 99],
         ["type": 0, "uuid": "admin", "id64": 4],
     ]
     let monitor: [String: Any] = ["Display Identifier": "Main", "Current Space": spaces[0], "Spaces": spaces]
@@ -35,4 +36,55 @@ private func savedSpaceConfiguration() -> [String: Any] {
     #expect(DesktopSpaceObserver.number(in: config, visibleIDs: [70, 99]) == nil)
     #expect(DesktopSpaceObserver.number(in: config, visibleIDs: []) == nil)
     #expect(DesktopSpaceObserver.number(in: [:], visibleIDs: [12]) == nil)
+}
+
+@Test func fullScreenUsesVisibleWindowNumbersEvenWhenTheSavedSpaceIsStale() {
+    typealias Record = [String: Any]
+    let ordinary: Record = ["type": 0, "uuid": "dev"]
+    let first: Record = ["type": 4, "uuid": "first", "fs_wid": 5304]
+    let second: Record = ["type": 4, "uuid": "second", "fs_wid": 4649]
+    let other: Record = ["Display Identifier": "Other", "Spaces": [["type": 4, "fs_wid": 17]]]
+    func match(_ current: Record, _ ids: [Int]) -> Bool {
+        let main: Record = ["Display Identifier": "Main", "Current Space": current,
+                            "Spaces": [ordinary, first, second]]
+        let configuration: Record = ["Management Data": ["Monitors": [other, main]]]
+        return DesktopSpaceObserver.hasVisibleFullScreen(in: configuration) {
+            ids.map { [kCGWindowNumber as String: $0, kCGWindowLayer as String: 3] }
+        }
+    }
+    #expect(match(ordinary, [8, 5304]))
+    #expect(match(first, [4649]))
+    #expect(!match(first, [8, 17]))
+    #expect(!match(second, []))
+}
+
+@Test func ordinaryMaximisedWindowsAndUnknownSpacesSkipTheWindowQuery() {
+    let spaces: [[String: Any]] = [
+        ["type": 0, "fs_wid": 123], ["type": 4, "fs_wid": 0], ["type": 4], ["type": 7, "fs_wid": 123]
+    ]
+    let main: [String: Any] = ["Display Identifier": "Main", "Spaces": spaces]
+    let configuration: [String: Any] = ["Management Data": ["Monitors": [main]]]
+    for config in [configuration, [:]] {
+        let visible = DesktopSpaceObserver.hasVisibleFullScreen(in: config) {
+            Issue.record("No valid full-screen candidate should require a window query")
+            return [[kCGWindowNumber as String: 123]]
+        }
+        #expect(!visible)
+    }
+}
+
+@Test func restoredWindowWithAStaleFullScreenIDDoesNotHideTheDesktop() {
+    let config = savedSpaceConfiguration()
+    let desktop = Int(CGWindowLevelForKey(.desktopWindow))
+    func matches(_ wallpaper: Int) -> Bool {
+        DesktopSpaceObserver.hasVisibleFullScreen(in: config) {
+            [[kCGWindowNumber as String: 99, kCGWindowLayer as String: 0],
+             [kCGWindowNumber as String: 21, kCGWindowLayer as String: 0],
+             [kCGWindowNumber as String: wallpaper, kCGWindowLayer as String: desktop - 1]]
+        }
+    }
+    #expect(!matches(70))
+    #expect(!matches(12))
+    #expect(matches(8))
+    #expect(matches(987))
 }

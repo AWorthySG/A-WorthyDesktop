@@ -44,6 +44,7 @@ final class TopBarPresentation: NSObject {
     private var displayID: CGDirectDisplayID?
     private var revealTimer: Timer?
     private var steppedAside = false
+    private var hiddenForFullScreen = false
     /// Control-Option-1 and on, one per app button. Identifiers from 10 keep clear of the launcher (1)
     /// and teaching (2) shortcuts.
     private var appHotkeys: [GlobalHotkey] = []
@@ -66,39 +67,31 @@ final class TopBarPresentation: NSObject {
               inbox: @escaping () -> Void = {},
               openManager: @escaping () -> Void, openLauncher: @escaping () -> Void) {
         if panel == nil {
-            guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-            displayID = Self.id(of: screen)
+            if let screen = NSScreen.main ?? NSScreen.screens.first { displayID = Self.id(of: screen) }
             let status = TopBarStatus()
             let host = TopBarHostingView(rootView: LiveTopBar(
                 palette: palette, status: status, agenda: agenda, brandMark: brandMark, lessons: lessons, workspace: workspace, inbox: inbox,
                 openManager: openManager, openLauncher: openLauncher
             ))
             let panel = TopBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                    backing: .buffered, defer: true)
+                                    backing: .buffered, defer: false)
             panel.contentView = host
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
             panel.hidesOnDeactivate = false
+            panel.canHide = false
             panel.isMovable = false
             panel.isExcludedFromWindowsMenu = true
             panel.isReleasedWhenClosed = false
             panel.animationBehavior = .none
-            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-            // Above app windows, full-screen ones included, so the time and lesson are always in view, and below the launcher and
-            // floating palettes.
+            // Above regular app windows and below the launcher and floating palettes.
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue - 1)
             self.status = status
             self.host = host
             self.panel = panel
-            NotificationCenter.default.addObserver(self, selector: #selector(reposition),
-                                                   name: NSApplication.didChangeScreenParametersNotification,
-                                                   object: nil)
-            reposition()
+            setHiddenForFullScreen(hiddenForFullScreen)
             registerAppHotkeys()
-            revealTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.followPointer() }
-            }
         } else if let status {
             // Keep the observers and panel while theme colors change.
             host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
@@ -106,10 +99,28 @@ final class TopBarPresentation: NSObject {
         }
     }
 
+    func setHiddenForFullScreen(_ hidden: Bool) {
+        hiddenForFullScreen = hidden
+        guard let panel else { return }
+        if hidden {
+            revealTimer?.invalidate()
+            revealTimer = nil
+            DesktopPanelVisibility.suspendForFullScreen(panel)
+            status?.stop()
+            return
+        }
+        // A fade in progress when the Space changed must not leave an invisible bar.
+        if revealTimer == nil {
+            steppedAside = false
+            revealTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.followPointer() }
+            }
+        }
+        reposition()
+    }
+
     func hide() {
         guard let panel else { return }
-        NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification,
-                                                  object: nil)
         status?.stop()
         appHotkeys.forEach { $0.unregister() }
         appHotkeys = []
@@ -123,8 +134,8 @@ final class TopBarPresentation: NSObject {
         displayID = nil
     }
 
-    @objc private func reposition() {
-        guard let panel else { return }
+    private func reposition() {
+        guard !hiddenForFullScreen, let panel else { return }
         let screen = NSScreen.screens.first { Self.id(of: $0) == displayID } ?? NSScreen.main ?? NSScreen.screens.first
         guard let screen else {
             panel.orderOut(nil)
@@ -154,13 +165,13 @@ final class TopBarPresentation: NSObject {
             panel.setFrame(NSRect(x: visible.midX - width / 2, y: safeTop - height - 7,
                                   width: width, height: height), display: true)
         }
-        panel.orderFrontRegardless()
+        DesktopPanelVisibility.showOnDesktop(panel)
         status?.start()
     }
 
     /// Fades the bar out and lets clicks through while the pointer is near it over an app window.
     private func followPointer() {
-        guard let panel, panel.isVisible else { return }
+        guard !hiddenForFullScreen, let panel, panel.isVisible else { return }
         let pointer = NSEvent.mouseLocation
         // Look for windows only when the pointer is close, so the check costs nothing the rest of the time.
         let near = panel.frame.insetBy(dx: -TopBarReveal.margin, dy: -TopBarReveal.margin).contains(pointer)
