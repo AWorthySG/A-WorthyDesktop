@@ -253,12 +253,12 @@ public enum LauncherPlacement {
 /// The clock text in the top bar: the day, the date and the time, such as "Wed 2 Dec 4:35 pm".
 /// A narrow bar drops the month to save space.
 public enum TopBarClock {
-    public static func text(for date: Date, compact: Bool, locale: Locale = .current,
-                            timeZone: TimeZone = .current) -> String {
+    public static func text(for date: Date, compact: Bool, stacked: Bool = false,
+                            locale: Locale = .current, timeZone: TimeZone = .current) -> String {
         var style = Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated).day()
         if !compact { style = style.month(.abbreviated) }
         let time = Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute()
-        return date.formatted(style) + "  " + date.formatted(time)
+        return date.formatted(style) + (stacked ? "\n" : "  ") + date.formatted(time)
     }
 
     /// The same moment written out for VoiceOver, such as "Wednesday, 2 December, 4:35 pm".

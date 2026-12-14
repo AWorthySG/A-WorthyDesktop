@@ -1,6 +1,6 @@
 # Workspace Docks and A-Worthy Shitbox
 
-In **Companion → Menu bar**, turn on **Use the A-Worthy dock**. Under **Dock layout**, select **Follow desktops**. The top bar's green menu beside Launcher also changes the layout. The number is the ordinary desktop's position on the main display in Mission Control.
+In **Companion → Menu bar**, turn on **Use the A-Worthy dock**. Under **Dock layout**, select **Follow desktops**. The top bar’s mint workspace menu beside Wi-Fi also changes the layout. The number is the ordinary desktop's position on the main display in Mission Control.
 
 | Desktop | Layout | Default order |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ In **Companion → Menu bar**, turn on **Use the A-Worthy dock**. Under **Dock l
 
 The custom Dock follows the active Space. Moving between desktops leaves existing windows, timers, wallpaper, calendar preferences and launcher favourites alone. **Teach** still starts or ends a timed session and can hide unrelated windows. Selecting the Teaching layout alone does neither. GitHub and Drive open on the web.
 
-The launcher strip and A-Worthy menu bar item use the caption-free Education logo, including on a login launch with the manager closed. The mark adapts to light and dark appearances.
+The launcher strip and A-Worthy menu bar item use the caption-free Education logo, including on a login launch with the manager closed. The mark adapts to light and dark appearances. The 60-point strip has 44-point buttons with 40-point app stickers. Press Control–Option–1 through Control–Option–6 to use those shortcuts in the order shown. On a narrower display the strip shortens labels, stacks the date above the time, or groups the app shortcuts in **Apps**. It keeps the same button size after a restart.
 
 ### Choose an assistant
 

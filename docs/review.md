@@ -10,7 +10,7 @@
 
 ## A-Worthy top bar
 
-In **Companion**, enable **Show A-Worthy top bar**. The app places its own Nunito strip below the macOS menu bar with network and battery status, a clock, launcher search and a shortcut to the A-Worthy Theme Manager. The strip appears over the desktop at a level below normal app windows. The menu bar item has a separate toggle. Use **Restore original appearance** to restore your saved A-Worthy controls.
+In **Companion**, enable **Show A-Worthy top bar**. The app places its own Nunito strip below the macOS menu bar with network and battery status, a clock, launcher search and a shortcut to the A-Worthy Theme Manager. The strip floats over normal windows. It steps aside when you point at a window underneath it. Check the six shortcuts, the workspace menu, battery and clock in light and dark appearances. On a MacBook with an automatically hidden menu bar, check both sides of the camera gap. The menu bar item has a separate toggle. Use **Restore original appearance** to restore your saved A-Worthy controls.
 
 ## Everyday features (0.2.0)
 

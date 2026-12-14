@@ -513,6 +513,11 @@ public enum TopBarReveal {
         windowBeneath && bar.insetBy(dx: -margin, dy: -margin).contains(pointer)
     }
 
+    /// Limit the pass-through region to the window directly beneath the pointer.
+    public static func overlaps(pointer: CGPoint, bar: CGRect, window: CGRect) -> Bool {
+        window.intersects(bar) && window.contains(pointer)
+    }
+
     /// A window frame from the window server (origin top left of the main display) in screen
     /// coordinates (origin bottom left).
     public static func screenRect(fromWindowServer rect: CGRect, mainDisplayHeight: Double) -> CGRect {
@@ -525,7 +530,7 @@ public enum TopBarReveal {
 /// slides down above it rather than over it. Otherwise it sits below the menu bar.
 public enum TopBarLayout {
     public enum Placement: Equatable, Sendable {
-        /// The strip just below the menu bar's, a little taller than it, and the clear gap lined up with the camera
+        /// The strip below the menu bar and the clear gap lined up with the camera
         /// in the strip's own coordinates, from its left edge.
         case split(strip: CGRect, gap: ClosedRange<Double>)
         case below
@@ -535,14 +540,15 @@ public enum TopBarLayout {
     public static let notchMargin: Double = 12
     /// Space between the menu bar's strip and the top bar beneath it.
     public static let menuBarGap: Double = 2
-    /// How much taller the split bar is than the menu bar's strip.
-    public static let extraHeight: Double = 8
+    /// Size the controls in points independently of the camera housing.
+    public static let height: Double = 60
+    public static let buttonSide: Double = 44
+    public static let stickerSide: Double = 40
 
     public static func placement(screen: CGRect, leftOfNotch: CGRect?, rightOfNotch: CGRect?,
                                  menuBarHides: Bool) -> Placement {
         guard menuBarHides, let left = leftOfNotch, let right = rightOfNotch,
               right.minX > left.maxX, left.height >= 24 else { return .below }
-        let height = left.height + extraHeight
         let strip = CGRect(x: screen.minX, y: left.minY - height - menuBarGap, width: screen.width, height: height)
         return .split(strip: strip, gap: (left.maxX - screen.minX - notchMargin)...(right.minX - screen.minX + notchMargin))
     }
