@@ -170,6 +170,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private let mascot: MascotPresentation
     private let topBar = TopBarPresentation()
     private let dock = DockPresentation()
+    private var panelVisibility: DesktopPanelVisibility?
     var workspacePreferences: WorkspacePreferences { dock.workspaceModel.workspaces }
 
     public func showInbox() {
@@ -275,6 +276,12 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             .appending(path: "desktop-features.json"))
         mascot = MascotPresentation(spriteURL: spriteURL)
         super.init()
+        if !demoMode {
+            panelVisibility = DesktopPanelVisibility { [weak self] hidden in
+                self?.topBar.setHiddenForFullScreen(hidden)
+                self?.dock.setHiddenForFullScreen(hidden)
+            }
+        }
         if let url = self.storageURL, FileManager.default.fileExists(atPath: url.path) {
             do {
                 let stored = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: url))

@@ -1,5 +1,20 @@
 import AppKit
+import DesktopCore
 import SwiftUI
+
+enum InboxLayout {
+    static let minimumSize = NSSize(width: 810, height: 510)
+
+    // A full portrait page in Quick Look scales with the available height.
+    static func initialSize(available: NSSize) -> NSSize {
+        NSSize(width: max(minimumSize.width, min(960, available.width)),
+               height: max(minimumSize.height, min(680, available.height - TopBarLayout.height - 16)))
+    }
+
+    static func listWidth(in width: CGFloat) -> CGFloat {
+        max(360, (width * 0.44).rounded(.down))
+    }
+}
 
 @MainActor
 final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
@@ -26,17 +41,26 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         self.student = student
         self.materials = materials
         notice = ""
-        let panel = window ?? NSWindow(contentRect: .init(x: 0, y: 0, width: 960, height: 620),
-                                       styleMask: [.titled, .closable, .resizable, .miniaturizable],
-                                       backing: .buffered, defer: true)
+        let style: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable]
+        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 960, height: 800)
+        let available = NSWindow.contentRect(forFrameRect: visible, styleMask: style).size
+        let panel = window ?? NSWindow(contentRect: .init(origin: .zero, size: InboxLayout.initialSize(available: available)),
+                                       styleMask: style, backing: .buffered, defer: true)
         panel.title = "A-Worthy Shitbox"
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.delegate = self
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: InboxView(model: self, palette: palette, filter: filter))
-        panel.contentMinSize = NSSize(width: 810, height: 510)
-        if window == nil { panel.center() }
+        panel.contentMinSize = InboxLayout.minimumSize
+        if window == nil {
+            panel.center()
+            // Keep the title bar clear of the launcher on shorter displays.
+            let top = max(visible.minY + panel.frame.height, visible.maxY - TopBarLayout.height - 8)
+            if panel.frame.maxY > top {
+                panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
+            }
+        }
         window = panel
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -286,13 +310,16 @@ private struct InboxView: View {
         VStack(spacing: 0) {
             header(listing)
             Divider()
-            HStack(spacing: 0) {
-                results(listing)
-                    .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
-                detail(selected)
-                    .frame(minWidth: 395, maxWidth: .infinity, maxHeight: .infinity)
-                    .background(palette.focus.opacity(0.035))
+            GeometryReader { area in
+                HStack(spacing: 0) {
+                    results(listing)
+                        .frame(width: InboxLayout.listWidth(in: area.size.width))
+                        .frame(maxHeight: .infinity)
+                    Divider()
+                    detail(selected)
+                        .frame(minWidth: 395, maxWidth: .infinity, maxHeight: .infinity)
+                        .background(palette.focus.opacity(0.035))
+                }
             }
             Divider()
             footer(count: listing.fileCount, subjects: listing.subjectCount)
@@ -408,12 +435,12 @@ private struct InboxView: View {
             }
             .padding(20).disabled(model.working)
         } else if let item = selected.first {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 if item.cloudOnly {
                     ContentUnavailableView("Stored in iCloud", systemImage: "icloud.and.arrow.down",
                         description: Text("Open the file to download it, then press ⌘R to preview it here."))
                 } else {
-                    QuickLookPreview(url: item.url).frame(minHeight: 100, maxHeight: .infinity)
+                    QuickLookPreview(url: item.url).frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 dragHandle(selected)
@@ -439,7 +466,7 @@ private struct InboxView: View {
                     }
                 }
             }
-            .disabled(model.working).padding(16)
+            .disabled(model.working).padding(.horizontal, 16).padding(.vertical, 12)
         } else if isClaude {
             ContentUnavailableView("Choose a subject, then a date", systemImage: "folder",
                 description: Text("Select a file to preview or drag it. Search opens matching groups automatically."))

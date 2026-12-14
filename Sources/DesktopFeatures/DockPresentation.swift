@@ -1339,7 +1339,7 @@ private final class DockTileState: ObservableObject {
     @Published var targeted = false
 }
 
-/// The A-Worthy dock's window: borderless, at the Dock's level along the bottom edge, on every Space.
+/// The A-Worthy dock sits at the bottom edge of each ordinary desktop.
 @MainActor
 final class DockPresentation: NSObject {
     private var panel: NSPanel?
@@ -1369,6 +1369,7 @@ final class DockPresentation: NSObject {
     }
     private var revealed = true
     private var pointerTimer: Timer?
+    private var hiddenForFullScreen = false
 
     func show(palette: DesktopFeaturesPalette) {
         if let host {
@@ -1381,7 +1382,7 @@ final class DockPresentation: NSObject {
         let host = NSHostingView(rootView: DockBar(model: model, palette: palette, screenWidth: Self.screenWidth,
                                                    reservedHeight: Self.reservedHeight))
         self.palette = palette
-        let panel = DockPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let panel = DockPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.contentView = host
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -1389,25 +1390,37 @@ final class DockPresentation: NSObject {
         // Take the mouse over clear areas too, so the macOS Dock behind never shows its own labels.
         panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
+        panel.canHide = false
         panel.isMovable = false
         panel.isExcludedFromWindowsMenu = true
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
         self.host = host
         self.panel = panel
-        NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
-                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
         // Resize when apps start or quit.
         changes = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.reposition() }
         }
         model.start()
         revealed = !autoHide
+        setHiddenForFullScreen(hiddenForFullScreen)
+    }
+
+    func setHiddenForFullScreen(_ hidden: Bool) {
+        hiddenForFullScreen = hidden
+        guard let panel else { return }
         watchPointer()
+        if hidden {
+            if model.moreOpen { model.moreOpen = false }
+            if model.openStack != nil { model.openStack = nil }
+            revealed = !autoHide
+            DesktopPanelVisibility.suspendForFullScreen(panel)
+            return
+        }
+        guard !NSScreen.screens.isEmpty else { return }
         reposition()
-        panel.orderFrontRegardless()
+        DesktopPanelVisibility.showOnDesktop(panel)
     }
 
     /// Polls the pointer while auto-hide is on. The timer runs only in the default run loop mode, so the
@@ -1415,14 +1428,14 @@ final class DockPresentation: NSObject {
     private func watchPointer() {
         pointerTimer?.invalidate()
         pointerTimer = nil
-        guard autoHide, panel != nil else { return }
+        guard !hiddenForFullScreen, autoHide, panel != nil else { return }
         pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.followPointer() }
         }
     }
 
     private func followPointer() {
-        guard let panel, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard !hiddenForFullScreen, let panel, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let point = NSEvent.mouseLocation
         let show: Bool
         if revealed {
@@ -1441,7 +1454,6 @@ final class DockPresentation: NSObject {
         guard let panel else { return }
         pointerTimer?.invalidate()
         pointerTimer = nil
-        NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         model.stop()
         changes = nil
         panel.close()
@@ -1455,10 +1467,8 @@ final class DockPresentation: NSObject {
         return screen.visibleFrame.minY - screen.frame.minY
     }
 
-    @objc private func screenChanged() { reposition() }
-
     private func reposition(animated: Bool = false) {
-        guard let panel, let host, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard !hiddenForFullScreen, let panel, let host, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         // The space the macOS Dock holds changes as apps start and quit; keep covering all of it.
         if let palette, host.rootView.reservedHeight != Self.reservedHeight || host.rootView.screenWidth != Self.screenWidth {
             host.rootView = DockBar(model: model, palette: palette, screenWidth: Self.screenWidth,
