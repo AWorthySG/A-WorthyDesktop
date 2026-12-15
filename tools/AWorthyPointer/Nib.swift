@@ -94,7 +94,9 @@ extension CursorShape {
         coverage += max(l.alphaComponent, r.alphaComponent)
       }
     }
-    return coverage > 0 && error / coverage < 0.055
+    // Small tint changes on the 46-point logo must still trigger a replacement.
+    let isLogo = width == CGFloat(EducationLayout.current.side) && tip == EducationLayout.current.tip
+    return coverage > 0 && error / coverage < (isLogo ? 0.012 : 0.055)
   }
 }
 
@@ -124,7 +126,9 @@ struct PointerControl {
     let artwork = Bundle.main.url(forResource: "logo-mark", withExtension: "png")
     logo = try .education(from: artwork)
     legacyLogos =
-      try [EducationFill.goldenBeige, .peach].map { try CursorShape.education(from: artwork, fill: $0) }
+      try [EducationFill.lightBeige, .goldenBeige, .peach].map {
+        try CursorShape.education(from: artwork, fill: $0)
+      }
       + [EducationLayout.current, .previous, .first].map {
         try CursorShape.education(from: artwork, layout: $0, fill: .outline)
       }
