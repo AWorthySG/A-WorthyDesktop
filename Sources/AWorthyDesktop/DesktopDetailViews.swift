@@ -93,6 +93,7 @@ struct GuidedSettingsView: View {
 
 struct CompanionPage: View {
     @ObservedObject var controller: DesktopFeaturesController
+    @ViewState private var hasWindowAccess = false
     let design: ThemeStyle
 
     var body: some View {
@@ -125,6 +126,23 @@ struct CompanionPage: View {
                     Text("Adds an A-Worthy strip below the macOS menu bar with Wi-Fi, battery, the clock and shortcuts.")
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
+                    if controller.topBarVisible {
+                        Toggle("Keep windows below the launcher", isOn: Binding(get: { controller.fitWindowsBelowTopBar },
+                                                                               set: controller.setFitWindowsBelowTopBar))
+                            .padding(.leading, 20)
+                            .onAppear { hasWindowAccess = controller.windowAccessAllowed }
+                            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                                hasWindowAccess = controller.windowAccessAllowed
+                            }
+                        Text("When you open an app or bring a window forward, it moves below the launcher if needed. Tall windows get shorter to fit. Full screen stays unchanged.")
+                            .font(DesktopTypography.font(13))
+                            .foregroundStyle(design.color("text-sec"))
+                            .padding(.leading, 20)
+                        if controller.fitWindowsBelowTopBar && !hasWindowAccess {
+                            Button("Allow Accessibility access to move other apps’ windows", action: controller.requestWindowAccess)
+                                .padding(.leading, 20)
+                        }
+                    }
                     Divider().padding(.vertical, 3)
                     Toggle("Use the A-Worthy dock", isOn: Binding(get: { controller.dockVisible },
                                                                   set: controller.setDockVisible))

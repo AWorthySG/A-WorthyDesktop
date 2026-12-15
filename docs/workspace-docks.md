@@ -13,6 +13,14 @@ The custom Dock follows the active Space. Moving between desktops leaves existin
 
 The launcher strip and A-Worthy menu bar item use the caption-free Education logo, including on a login launch with the manager closed. The mark adapts to light and dark appearances. The 60-point strip has 44-point buttons with 40-point app stickers. Press Control–Option–1 through Control–Option–6 to use those shortcuts in the order shown. On a narrower display the strip shortens labels, stacks the date above the time, or groups the app shortcuts in **Apps**. It keeps the same button size after a restart.
 
+### Keep windows below the launcher
+
+In **Companion → Menu bar**, enable **Show A-Worthy top bar** and **Keep windows below the launcher**. If prompted, allow **A-Worthy Desktop** in **System Settings → Privacy & Security → Accessibility**. The setting applies to all three desktops and is saved between launches.
+
+When you open an app, create a window or bring a window forward, A-Worthy leaves a six-point gap below the launcher. It preserves the window’s width and horizontal position and only reduces its height if it would extend past the usable bottom edge. An auto-hidden Dock leaves that space available. Windows already below the launcher stay where they are.
+
+You can still drag and resize windows. A-Worthy checks again when you bring a window forward. It skips full-screen windows, dialogs, floating panels and windows on other displays. Some apps restrict moving or resizing their windows. Turning the setting off stops future adjustments and leaves current positions in place.
+
 ### Full screen and ordinary desktops
 
 Keep one copy of A-Worthy Desktop running. You can close the manager or leave it on another desktop. The launcher and Dock join all ordinary desktops, even when the app starts during a full-screen session. Full screen hides both automatically. A standard window enlarged to fill the desktop keeps the usual controls.

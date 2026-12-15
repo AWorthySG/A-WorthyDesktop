@@ -45,6 +45,8 @@ final class TopBarPresentation: NSObject {
     private var revealTimer: Timer?
     private var steppedAside = false
     private var hiddenForFullScreen = false
+    private let windowPlacement = LauncherWindowPlacement()
+    private var fitWindows = false
     /// Control-Option-1 and on, one per app button. Identifiers from 10 keep clear of the launcher (1)
     /// and teaching (2) shortcuts.
     private var appHotkeys: [GlobalHotkey] = []
@@ -62,10 +64,11 @@ final class TopBarPresentation: NSObject {
         }
     }
 
-    func show(palette: DesktopFeaturesPalette, agenda: AgendaProvider?, brandMark: NSImage? = nil,
+    func show(palette: DesktopFeaturesPalette, fitWindows: Bool, agenda: AgendaProvider?, brandMark: NSImage? = nil,
               lessons: LessonActions? = nil, workspace: WorkspacePreferences? = nil,
               inbox: @escaping () -> Void = {},
               openManager: @escaping () -> Void, openLauncher: @escaping () -> Void) {
+        self.fitWindows = fitWindows
         if panel == nil {
             if let screen = NSScreen.main ?? NSScreen.screens.first { displayID = Self.id(of: screen) }
             let status = TopBarStatus()
@@ -97,6 +100,7 @@ final class TopBarPresentation: NSObject {
             // Keep the observers and panel while theme colors change.
             host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
                                         lessons: lessons, workspace: workspace, inbox: inbox, openManager: openManager, openLauncher: openLauncher)
+            updateWindowPlacement()
         }
     }
 
@@ -104,6 +108,7 @@ final class TopBarPresentation: NSObject {
         hiddenForFullScreen = hidden
         guard let panel else { return }
         if hidden {
+            windowPlacement.update(nil)
             revealTimer?.invalidate()
             revealTimer = nil
             DesktopPanelVisibility.suspendForFullScreen(panel)
@@ -121,6 +126,7 @@ final class TopBarPresentation: NSObject {
     }
 
     func hide() {
+        windowPlacement.update(nil)
         guard let panel else { return }
         status?.stop()
         appHotkeys.forEach { $0.unregister() }
@@ -137,6 +143,7 @@ final class TopBarPresentation: NSObject {
 
     private func reposition() {
         guard !hiddenForFullScreen, let panel else { return }
+        defer { updateWindowPlacement() }
         let screen = NSScreen.screens.first { Self.id(of: $0) == displayID } ?? NSScreen.main ?? NSScreen.screens.first
         guard let screen else {
             panel.orderOut(nil)
@@ -168,6 +175,15 @@ final class TopBarPresentation: NSObject {
         }
         DesktopPanelVisibility.showOnDesktop(panel)
         status?.start()
+    }
+
+    private func updateWindowPlacement() {
+        guard fitWindows, !hiddenForFullScreen, let panel, panel.isVisible, let screen = panel.screen else {
+            windowPlacement.update(nil)
+            return
+        }
+        windowPlacement.update(LauncherWindowLayout(display: screen.frame, visible: screen.visibleFrame,
+                                                    launcher: panel.frame))
     }
 
     /// Fades the bar out and lets clicks through while the pointer is near it over an app window.

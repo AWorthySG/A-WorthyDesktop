@@ -118,6 +118,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private struct Preferences: Codable, Equatable {
         var menuBarVisible = false
         var topBarVisible: Bool?
+        var fitWindowsBelowTopBar: Bool?
         var mascotVisible = false
         var mascotCorner: MascotCorner = .bottomRight
         var mascotSticker: MascotSticker?
@@ -238,6 +239,8 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public var menuBarVisible: Bool { settings.current.menuBarVisible }
     public var topBarVisible: Bool { settings.current.topBarVisible == true }
+    public var fitWindowsBelowTopBar: Bool { settings.current.fitWindowsBelowTopBar == true }
+    public var windowAccessAllowed: Bool { DockBadgeReader.isAllowed }
     public var dockVisible: Bool { settings.current.dockVisible == true }
     public var dockAutoHide: Bool { settings.current.dockAutoHide == true }
     public var watermarkVisible: Bool { settings.current.watermarkVisible == true }
@@ -357,6 +360,14 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
 
     public func setTopBarVisible(_ visible: Bool) {
         modify { $0.topBarVisible = visible ? true : nil }
+    }
+
+    public func setFitWindowsBelowTopBar(_ enabled: Bool) {
+        modify { $0.fitWindowsBelowTopBar = enabled ? true : nil }
+    }
+
+    public func requestWindowAccess() {
+        if !demoMode { DockBadgeReader.requestAccess() }
     }
 
     /// Turns the A-Worthy dock on or off. On, the macOS Dock waits behind it holding space so windows stay
@@ -1178,6 +1189,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         }
         topBar.show(
             palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua),
+            fitWindows: fitWindowsBelowTopBar,
             agenda: agendaVisible ? agenda : nil,
             brandMark: brandMark,
             lessons: lessonActions,
