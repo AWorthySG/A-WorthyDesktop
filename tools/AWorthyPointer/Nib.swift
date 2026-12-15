@@ -124,7 +124,7 @@ struct PointerControl {
     let artwork = Bundle.main.url(forResource: "logo-mark", withExtension: "png")
     logo = try .education(from: artwork)
     legacyLogos =
-      try [CursorShape.education(from: artwork, fill: .peach)]
+      try [EducationFill.goldenBeige, .peach].map { try CursorShape.education(from: artwork, fill: $0) }
       + [EducationLayout.current, .previous, .first].map {
         try CursorShape.education(from: artwork, layout: $0, fill: .outline)
       }
