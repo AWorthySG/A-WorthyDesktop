@@ -79,6 +79,7 @@ The package opens in review mode. Explore the appearance, launcher and companion
 
 ## Documentation
 
+- [Optional A-Worthy Pointer helper](tools/AWorthyPointer/README.md)
 - [MacBook audit and collector](docs/system-audit.md)
 - [Architecture and restore design](docs/architecture.md)
 - [Implementation roadmap and test matrix](docs/roadmap.md)

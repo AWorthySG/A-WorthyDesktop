@@ -175,14 +175,14 @@ import Testing
     let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
     let left = CGRect(x: 0, y: 924, width: 645.5, height: 32), right = CGRect(x: 824.5, y: 924, width: 645.5, height: 32)
     #expect(TopBarLayout.placement(screen: screen, leftOfNotch: left, rightOfNotch: right, menuBarHides: true)
-            == .split(strip: CGRect(x: 0, y: 862, width: 1470, height: 60), gap: 633.5...836.5))
+            == .split(strip: CGRect(x: 0, y: 856, width: 1470, height: 66), gap: 633.5...836.5))
     #expect(TopBarLayout.placement(screen: screen, leftOfNotch: left, rightOfNotch: right, menuBarHides: false) == .below)
     #expect(TopBarLayout.placement(screen: screen, leftOfNotch: nil, rightOfNotch: nil, menuBarHides: true) == .below)
     let second = CGRect(x: 1470, y: 0, width: 1470, height: 956)
     let secondLeft = CGRect(x: 1470, y: 924, width: 645.5, height: 32)
     let secondRight = CGRect(x: 2294.5, y: 924, width: 645.5, height: 32)
     #expect(TopBarLayout.placement(screen: second, leftOfNotch: secondLeft, rightOfNotch: secondRight, menuBarHides: true)
-            == .split(strip: CGRect(x: 1470, y: 862, width: 1470, height: 60), gap: 633.5...836.5))
+            == .split(strip: CGRect(x: 1470, y: 856, width: 1470, height: 66), gap: 633.5...836.5))
 }
 
 @Test func finderSafariAndChromeListTheirWindowsWhenClicked() {
@@ -278,8 +278,9 @@ import Testing
 
 @Test func largeLauncherControlsKeepTheirSizeAcrossCameraHeights() {
     #expect(TopBarLayout.buttonSide >= 44)
-    #expect(TopBarLayout.stickerSide >= 40)
-    #expect(TopBarLayout.buttonSide - TopBarLayout.stickerSide >= 4)
+    #expect(TopBarLayout.appButtonSide >= 52)
+    #expect(TopBarLayout.appButtonSide > TopBarLayout.buttonSide)
+    #expect(TopBarLayout.height - TopBarLayout.appButtonSide >= 14)
     let screen = CGRect(x: -1470, y: 0, width: 1470, height: 956)
     for height: CGFloat in [24, 32, 37] {
         let left = CGRect(x: screen.minX, y: screen.maxY - height, width: 645.5, height: height)
@@ -290,7 +291,7 @@ import Testing
             Issue.record("Expected a split launcher")
             return
         }
-        #expect(strip.height == 60)
+        #expect(Double(strip.height) == TopBarLayout.height)
         let gapAbove = Double(left.minY - strip.maxY)
         #expect(gapAbove == TopBarLayout.menuBarGap)
         #expect(gap == 633.5...836.5)

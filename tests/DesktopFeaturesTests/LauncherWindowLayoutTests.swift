@@ -1,19 +1,21 @@
 import CoreGraphics
+import DesktopCore
 import Testing
 @testable import DesktopFeatures
 
 private func macBookLayout(dockHeight: CGFloat = 0) -> LauncherWindowLayout {
-    LauncherWindowLayout(
+    let barTop = 924 - TopBarLayout.menuBarGap
+    return LauncherWindowLayout(
         display: CGRect(x: 0, y: 0, width: 1470, height: 956),
         visible: CGRect(x: 0, y: dockHeight, width: 1470, height: 924 - dockHeight),
-        launcher: CGRect(x: 0, y: 862, width: 1470, height: 60)
+        launcher: CGRect(x: 0, y: barTop - TopBarLayout.height, width: 1470, height: TopBarLayout.height)
     )
 }
 
 @Test func overlappingWindowKeepsItsWidthHeightAndHorizontalPosition() {
     let layout = macBookLayout(dockHeight: 80)
     let window = CGRect(x: 234, y: 300, width: 980, height: 620)
-    let expected = CGRect(x: 234, y: 236, width: 980, height: 620)
+    let expected = CGRect(x: 234, y: 230, width: 980, height: 620)
     #expect(layout.frame(for: window, resizable: true) == expected)
     #expect(layout.frame(for: window, resizable: false) == expected)
     #expect(layout.frame(for: expected, resizable: true) == nil)
@@ -23,10 +25,10 @@ private func macBookLayout(dockHeight: CGFloat = 0) -> LauncherWindowLayout {
 @Test func tallWindowsUseTheSpaceBetweenTheLauncherAndTheVisibleBottomEdge() {
     let window = CGRect(x: 0, y: 0, width: 1470, height: 924)
     #expect(macBookLayout().frame(for: window, resizable: true)
-            == CGRect(x: 0, y: 0, width: 1470, height: 856))
+            == CGRect(x: 0, y: 0, width: 1470, height: 850))
     let dockVisible = macBookLayout(dockHeight: 80)
     #expect(dockVisible.frame(for: window, resizable: true)
-            == CGRect(x: 0, y: 80, width: 1470, height: 776))
+            == CGRect(x: 0, y: 80, width: 1470, height: 770))
     #expect(dockVisible.frame(for: window, resizable: false) == nil)
 }
 
@@ -47,7 +49,7 @@ private func macBookLayout(dockHeight: CGFloat = 0) -> LauncherWindowLayout {
     let layout = LauncherWindowLayout(
         display: CGRect(x: 0, y: 0, width: 1470, height: 956),
         visible: CGRect(x: 0, y: 0, width: 1470, height: 830),
-        launcher: CGRect(x: 0, y: 862, width: 1470, height: 60)
+        launcher: macBookLayout().launcher
     )
     let window = CGRect(x: 200, y: 310, width: 900, height: 600)
     #expect(layout.frame(for: window, resizable: true)
