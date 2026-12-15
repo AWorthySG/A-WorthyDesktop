@@ -20,10 +20,12 @@ struct EducationLayout {
 }
 
 enum EducationFill {
-  case honeyBeige, lightBeige, goldenBeige, peach, outline
+  case yellowGold, honeyBeige, lightBeige, goldenBeige, peach, outline
 
   var color: CGColor? {
     switch self {
+    case .yellowGold:
+      return CGColor(srgbRed: 1, green: 196.0 / 255, blue: 46.0 / 255, alpha: 1)
     case .honeyBeige:
       return CGColor(srgbRed: 243.0 / 255, green: 213.0 / 255, blue: 150.0 / 255, alpha: 1)
     case .lightBeige:
@@ -41,7 +43,7 @@ extension CursorShape {
   /// draws it on a clear canvas with a narrow contrasting edge for dark apps.
   static func education(
     from url: URL?, layout: EducationLayout = .current,
-    fill: EducationFill = .honeyBeige
+    fill: EducationFill = .yellowGold
   ) throws -> CursorShape {
     guard let url, let src = CGImageSourceCreateWithURL(url as CFURL, nil),
       let mark = CGImageSourceCreateImageAtIndex(src, 0, nil)
