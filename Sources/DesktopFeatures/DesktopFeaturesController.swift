@@ -169,7 +169,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private let demoMode: Bool
     private var storageBlocked = false
     private let mascot: MascotPresentation
-    private let topBar = TopBarPresentation()
+    private let topBar: TopBarPresentation
     private let dock = DockPresentation()
     private var panelVisibility: DesktopPanelVisibility?
     var workspacePreferences: WorkspacePreferences { dock.workspaceModel.workspaces }
@@ -278,6 +278,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             .appending(path: "A-Worthy Desktop", directoryHint: .isDirectory)
             .appending(path: "desktop-features.json"))
         mascot = MascotPresentation(spriteURL: spriteURL)
+        topBar = TopBarPresentation(settingsDirectory: demoMode ? nil : self.storageURL?.deletingLastPathComponent())
         super.init()
         if !demoMode {
             panelVisibility = DesktopPanelVisibility { [weak self] hidden in

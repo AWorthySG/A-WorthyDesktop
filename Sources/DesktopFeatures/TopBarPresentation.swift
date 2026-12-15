@@ -46,10 +46,16 @@ final class TopBarPresentation: NSObject {
     private var steppedAside = false
     private var hiddenForFullScreen = false
     private let windowPlacement = LauncherWindowPlacement()
+    private let desktopPhoto: LauncherPhoto?
     private var fitWindows = false
     /// Control-Option-1 and on, one per app button. Identifiers from 10 keep clear of the launcher (1)
     /// and teaching (2) shortcuts.
     private var appHotkeys: [GlobalHotkey] = []
+
+    init(settingsDirectory: URL?) {
+        desktopPhoto = LauncherPhoto(directory: settingsDirectory)
+        super.init()
+    }
 
     private func registerAppHotkeys() {
         guard appHotkeys.isEmpty else { return }
@@ -108,6 +114,7 @@ final class TopBarPresentation: NSObject {
         hiddenForFullScreen = hidden
         guard let panel else { return }
         if hidden {
+            desktopPhoto?.update(nil)
             windowPlacement.update(nil)
             revealTimer?.invalidate()
             revealTimer = nil
@@ -126,6 +133,7 @@ final class TopBarPresentation: NSObject {
     }
 
     func hide() {
+        desktopPhoto?.update(nil)
         windowPlacement.update(nil)
         guard let panel else { return }
         status?.stop()
@@ -143,7 +151,10 @@ final class TopBarPresentation: NSObject {
 
     private func reposition() {
         guard !hiddenForFullScreen, let panel else { return }
-        defer { updateWindowPlacement() }
+        defer {
+            updateWindowPlacement()
+            desktopPhoto?.update(panel)
+        }
         let screen = NSScreen.screens.first { Self.id(of: $0) == displayID } ?? NSScreen.main ?? NSScreen.screens.first
         guard let screen else {
             panel.orderOut(nil)
@@ -405,7 +416,7 @@ private struct TopBarContent: View {
     private func splitBody(gap: ClosedRange<CGFloat>) -> some View {
         GeometryReader { proxy in
             HStack(spacing: 0) {
-                half { leftItems(compact: $0 == .icons, logoOnly: $0 != .full) }
+                half(spacing: 5) { leftItems(compact: $0 == .icons, logoOnly: $0 != .full) }
                     .padding(.leading, 14)
                     .frame(width: max(0, gap.lowerBound), alignment: .leading)
                 Color.clear.frame(width: max(0, gap.upperBound - gap.lowerBound))
@@ -419,11 +430,11 @@ private struct TopBarContent: View {
 
     private enum Detail { case full, condensed, icons }
 
-    private func half<Content: View>(@ViewBuilder content: (Detail) -> Content) -> some View {
+    private func half<Content: View>(spacing: CGFloat = 8, @ViewBuilder content: (Detail) -> Content) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { content(.full) }.fixedSize(horizontal: true, vertical: false)
-            HStack(spacing: 7) { content(.condensed) }.fixedSize(horizontal: true, vertical: false)
-            HStack(spacing: 7) { content(.icons) }.fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: spacing) { content(.full) }.fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: min(spacing, 7)) { content(.condensed) }.fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: min(spacing, 7)) { content(.icons) }.fixedSize(horizontal: true, vertical: false)
             ScrollView(.horizontal) {
                 HStack(spacing: 7) { content(.icons) }
             }.scrollIndicators(.hidden)
@@ -445,7 +456,7 @@ private struct TopBarContent: View {
     @ViewBuilder
     private func leftItems(compact: Bool, logoOnly: Bool = false, groupApps: Bool = false) -> some View {
         brand(compact: logoOnly || compact)
-        if !logoOnly && !compact { rule }
+        if split == nil && !logoOnly && !compact { rule }
         action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
         if groupApps {
             Menu {
@@ -512,15 +523,17 @@ private struct TopBarContent: View {
 
     /// Give the sticker most of the button face, keeping the whole square clickable.
     private func quickAppButton(_ app: QuickApps.App, shortcut: String?) -> some View {
-        Button { QuickApps.open(app) } label: {
-            chip(square: true) {
+        let side = TopBarLayout.appButtonSide
+        return Button { QuickApps.open(app) } label: {
+            chip(square: true, side: side) {
                 if let sticker = DockStickers.shared[app.name] {
                     Image(nsImage: sticker).resizable().interpolation(.high).scaledToFit()
-                        .frame(width: TopBarLayout.stickerSide, height: TopBarLayout.stickerSide)
+                        .frame(width: side, height: side)
                 } else if app.isWebsite {
-                    AWorthyIcon(kind: .school, dark: palette.dark).frame(width: 36, height: 36)
+                    AWorthyIcon(kind: .school, dark: palette.dark).frame(width: side - 8, height: side - 8)
                 } else {
-                    Image(nsImage: app.icon).resizable().interpolation(.high).scaledToFit().frame(width: 38, height: 38)
+                    Image(nsImage: app.icon).resizable().interpolation(.high).scaledToFit()
+                        .frame(width: side - 4, height: side - 4)
                 }
             }
         }
@@ -532,11 +545,12 @@ private struct TopBarContent: View {
     /// Every button and status in the bar shares one sticker-chip look: paper, ink outline and a
     /// small offset shadow, echoing the bar's own casing.
     private func chip<Content: View>(tint: Color? = nil, square: Bool = false,
+                                     side: CGFloat = TopBarLayout.buttonSide,
                                      @ViewBuilder content: () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         return content()
             .padding(.horizontal, square ? 0 : 9)
-            .frame(width: square ? TopBarLayout.buttonSide : nil, height: TopBarLayout.buttonSide)
+            .frame(width: square ? side : nil, height: side)
             .background {
                 shape.fill(palette.shadow).offset(x: 1.5, y: 2)
                 shape.fill(tint.map { $0.opacity(palette.dark ? 0.26 : 0.14) } ?? Color.clear).background(shape.fill(paper))
@@ -572,7 +586,8 @@ private struct TopBarContent: View {
 
     private func action(_ icon: TopBarGlyph.Kind, title: String, compact: Bool, invoke: @escaping () -> Void) -> some View {
         Button(action: invoke) {
-            chip(tint: compact ? nil : palette.focus, square: compact) {
+            chip(tint: compact ? nil : palette.focus, square: compact,
+                 side: icon == .search ? TopBarLayout.appButtonSide : TopBarLayout.buttonSide) {
                 HStack(spacing: 6) {
                     symbol(icon, color: palette.focus)
                     if !compact {
