@@ -63,6 +63,31 @@ final class DesktopSpaceObserver: NSObject {
         return main?["Spaces"] as? [Record]
     }
 
+    static func hasPartialMembership(_ window: Int) -> Bool {
+        guard window > 0, let configuration else { return false }
+        return hasPartialMembership(window, in: configuration)
+    }
+
+    /// A panel can be on the active Space while missing from every other one.
+    /// Only act on positive evidence of a partial registration. During a Dock
+    /// restart the lists can be incomplete, or a new window may not appear yet.
+    nonisolated static func hasPartialMembership(_ window: Int, in configuration: Record) -> Bool {
+        guard let spaces = mainSpaces(in: configuration, allowSingleMonitor: true),
+              let properties = configuration["Space Properties"] as? [Record] else { return false }
+        let ordinary = spaces.filter { $0["type"] as? Int == 0 }
+        let names = Set(ordinary.compactMap { $0["uuid"] as? String })
+        guard names.count > 1, names.count == ordinary.count else { return false }
+
+        var seen = Set<String>()
+        var attached = 0
+        for entry in properties {
+            guard let name = entry["name"] as? String, names.contains(name) else { continue }
+            guard seen.insert(name).inserted, let ids = entry["windows"] as? [Int] else { return false }
+            if ids.contains(window) { attached += 1 }
+        }
+        return seen == names && attached > 0 && attached < names.count
+    }
+
     static func hasVisibleFullScreen() -> Bool {
         guard let configuration else { return false }
         return hasVisibleFullScreen(in: configuration) {

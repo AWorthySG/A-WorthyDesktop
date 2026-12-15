@@ -1396,6 +1396,7 @@ final class DockPresentation: NSObject {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
+        panel.collectionBehavior = DesktopPanelVisibility.collectionBehavior
         self.host = host
         self.panel = panel
         // Resize when apps start or quit.
@@ -1447,6 +1448,7 @@ final class DockPresentation: NSObject {
         }
         guard show != revealed else { return }
         revealed = show
+        if show { DesktopPanelVisibility.showOnDesktop(panel) }
         reposition(animated: true)
     }
 

@@ -38,6 +38,27 @@ private func savedSpaceConfiguration() -> [String: Any] {
     #expect(DesktopSpaceObserver.number(in: [:], visibleIDs: [12]) == nil)
 }
 
+@Test func panelsMustCoverAllOrdinaryDesktopsEvenWhenAlreadyOnDesktopOne() {
+    var configuration = savedSpaceConfiguration()
+    var properties = configuration["Space Properties"] as! [[String: Any]]
+    properties[0]["windows"] = [8, 12, 42, 100, 101]
+    properties[1]["windows"] = [8, 21, 42, 101]
+    properties[2]["windows"] = [8, 70, 101]
+    properties.append(["name": "other-display", "windows": [103]])
+    configuration["Space Properties"] = properties
+
+    #expect(DesktopSpaceObserver.hasPartialMembership(100, in: configuration)) // Only desktop 1
+    #expect(DesktopSpaceObserver.hasPartialMembership(42, in: configuration)) // Missing desktop 3
+    #expect(!DesktopSpaceObserver.hasPartialMembership(101, in: configuration)) // All except full screen
+    #expect(!DesktopSpaceObserver.hasPartialMembership(99, in: configuration)) // Full screen only
+    #expect(!DesktopSpaceObserver.hasPartialMembership(103, in: configuration))
+    #expect(!DesktopSpaceObserver.hasPartialMembership(9999, in: configuration)) // Not recorded yet
+    properties.remove(at: 2)
+    configuration["Space Properties"] = properties
+    #expect(!DesktopSpaceObserver.hasPartialMembership(100, in: configuration))
+    #expect(!DesktopSpaceObserver.hasPartialMembership(100, in: [:]))
+}
+
 @Test func fullScreenUsesVisibleWindowNumbersEvenWhenTheSavedSpaceIsStale() {
     typealias Record = [String: Any]
     let ordinary: Record = ["type": 0, "uuid": "dev"]

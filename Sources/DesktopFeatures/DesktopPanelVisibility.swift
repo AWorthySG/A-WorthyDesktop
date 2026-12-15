@@ -6,9 +6,7 @@ import AppKit
 @MainActor
 final class DesktopPanelVisibility: NSObject {
     nonisolated static var collectionBehavior: NSWindow.CollectionBehavior {
-        // Use the same Space policy as the watermark. Full-screen suppression is
-        // handled separately below, without tying these panels to the manager.
-        [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .ignoresCycle]
     }
 
     /// Ordering a panel out during a Space transition can detach it from the
@@ -18,16 +16,23 @@ final class DesktopPanelVisibility: NSObject {
         panel.ignoresMouseEvents = true
         panel.contentView?.isHidden = true
         panel.alphaValue = 0
+        // Login or an upgrade can start in a full-screen app. Register the
+        // invisible panel now, before the first ordinary desktop is visited.
+        if !panel.isVisible {
+            panel.collectionBehavior = collectionBehavior
+            panel.orderFrontRegardless()
+        }
     }
 
-    /// Register after setting the level and frame. Repair a detached panel even
-    /// if AppKit still reports canJoinAllSpaces. Do not undo a normal pointer fade.
+    /// Called on presentation changes and a Dock reveal, never on every pointer tick.
     static func showOnDesktop(_ panel: NSPanel) {
         let behaviour = collectionBehavior
-        if !panel.isVisible || !panel.isOnActiveSpace || panel.collectionBehavior != behaviour {
-            if panel.collectionBehavior.contains(.canJoinAllSpaces) {
-                panel.collectionBehavior.remove(.canJoinAllSpaces)
-            }
+        // AppKit can retain the requested flags after the system Dock restarts
+        // while the window server has kept only a single desktop membership.
+        if panel.isVisible && (!panel.isOnActiveSpace || DesktopSpaceObserver.hasPartialMembership(panel.windowNumber)) {
+            panel.collectionBehavior.remove(.canJoinAllSpaces)
+        }
+        if panel.collectionBehavior != behaviour {
             panel.collectionBehavior = behaviour
         }
         panel.orderFrontRegardless()
@@ -59,11 +64,20 @@ final class DesktopPanelVisibility: NSObject {
         }
         workspace.addObserver(self, selector: #selector(frontAppChanged),
                               name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(applicationLaunched(_:)),
+                              name: NSWorkspace.didLaunchApplicationNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         // Read synchronously before either window is ordered onscreen, then recheck
         // in case the app launched partway through a Space transition.
         environmentChanged()
+    }
+
+    @objc private func applicationLaunched(_ notification: Notification) {
+        // Enabling or disabling auto-hide can relaunch the system Dock and
+        // rebuild the Spaces database even if the active desktop hasn't changed.
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        if app?.bundleIdentifier == "com.apple.dock" { environmentChanged() }
     }
 
     @objc private func frontAppChanged() {
@@ -81,10 +95,9 @@ final class DesktopPanelVisibility: NSObject {
             self?.refresh(reposition: true)
             do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
             self?.refresh(reposition: true)
-            if self?.lastHidden == true {
-                do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
-                self?.refresh()
-            }
+            // Space membership updates can lag behind the animation.
+            do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
+            self?.refresh(reposition: true)
         }
     }
 

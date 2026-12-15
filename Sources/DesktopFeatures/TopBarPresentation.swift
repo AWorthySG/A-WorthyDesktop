@@ -87,6 +87,7 @@ final class TopBarPresentation: NSObject {
             panel.animationBehavior = .none
             // Above regular app windows and below the launcher and floating palettes.
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue - 1)
+            panel.collectionBehavior = DesktopPanelVisibility.collectionBehavior
             self.status = status
             self.host = host
             self.panel = panel
