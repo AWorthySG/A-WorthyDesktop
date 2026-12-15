@@ -1,6 +1,6 @@
 # A-Worthy Pointer
 
-This optional macOS helper runs separately from A-Worthy Desktop. The Education Logo uses a pale peach ivory fill, navy ink and a light rim. Click with the upper-left curve. The Gold Nib uses its tip.
+This optional macOS helper runs separately from A-Worthy Desktop. The Education Logo uses a bright sunshine yellow fill, navy ink and a light rim. Click with the upper-left curve. The Gold Nib uses its tip.
 
 The helper uses undocumented macOS cursor services. It was tested on macOS 27.2.1. Future macOS versions may change those services. Only the two plain arrow variants are replaced. Text, resizing and custom app cursors keep their usual appearance.
 
