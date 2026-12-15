@@ -19,12 +19,25 @@ struct EducationLayout {
     anchor: CGPoint(x: 7.5, y: 24.9), tip: CGPoint(x: 4, y: 3))
 }
 
+enum EducationFill {
+  case goldenBeige, peach, outline
+
+  var color: CGColor? {
+    switch self {
+    case .goldenBeige:
+      return CGColor(srgbRed: 224.0 / 255, green: 175.0 / 255, blue: 123.0 / 255, alpha: 1)
+    case .peach: return CGColor(srgbRed: 1, green: 220.0 / 255, blue: 187.0 / 255, alpha: 1)
+    case .outline: return nil
+    }
+  }
+}
+
 extension CursorShape {
   /// Use the same caption-free template as the A-Worthy launcher. The cursor
   /// draws it on a clear canvas with a narrow contrasting edge for dark apps.
   static func education(
     from url: URL?, layout: EducationLayout = .current,
-    filled: Bool = true
+    fill: EducationFill = .goldenBeige
   ) throws -> CursorShape {
     guard let url, let src = CGImageSourceCreateWithURL(url as CFURL, nil),
       let mark = CGImageSourceCreateImageAtIndex(src, 0, nil)
@@ -62,7 +75,7 @@ extension CursorShape {
       let theta = CGFloat(i) * CGFloat.pi / 8
       draw(light, x: rim * cos(theta), y: rim * sin(theta))
     }
-    if filled {
+    if let color = fill.color {
       // Follow the middle of each stroke in the 96 × 232 launcher mark.
       // Paint over the inner white rim, then restore the original ink above it.
       canvas.saveGState()
@@ -83,7 +96,7 @@ extension CursorShape {
       canvas.setLineJoin(.round)
       canvas.setLineWidth(2 * rim * 232 / box.height)
       canvas.setStrokeColor(light)
-      canvas.setFillColor(CGColor(srgbRed: 1, green: 220.0 / 255, blue: 187.0 / 255, alpha: 1))
+      canvas.setFillColor(color)
       canvas.addPath(body)
       canvas.strokePath()
       canvas.addPath(body)

@@ -18,9 +18,9 @@ import AppKit
 
       for (x, y) in [(12, 14), (18, 25), (23, 34)] {
         guard let color = image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB),
-          color.alphaComponent > 0.99, color.redComponent > 0.97,
-          (0.83...0.94).contains(color.greenComponent), (0.69...0.83).contains(color.blueComponent)
-        else { throw Problem("Missing peach fill at \(scale)×.") }
+          color.alphaComponent > 0.99, (0.85...0.95).contains(color.redComponent),
+          (0.66...0.80).contains(color.greenComponent), (0.46...0.63).contains(color.blueComponent)
+        else { throw Problem("Missing golden beige fill at \(scale)×.") }
       }
     }
   }
