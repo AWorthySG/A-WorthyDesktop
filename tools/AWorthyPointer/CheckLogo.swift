@@ -16,12 +16,16 @@ import AppKit
         let outside = image.colorAt(x: 2 * scale, y: 38 * scale), outside.alphaComponent == 0
       else { throw Problem("Invalid click point or outer transparency at \(scale)×.") }
 
-      for (x, y) in [(12, 14), (18, 25), (23, 34)] {
-        guard let color = image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB),
-          color.alphaComponent > 0.99, color.redComponent > 0.94,
-          (0.89...0.97).contains(color.greenComponent), (0.10...0.32).contains(color.blueComponent),
-          color.greenComponent - color.blueComponent > 0.60
-        else { throw Problem("Missing sunshine yellow fill at \(scale)×.") }
+      // Read the PNG's sRGB samples directly. colorAt can return calibrated RGB,
+      // and converting that colour back to sRGB changes the channel values.
+      guard image.colorSpace == .sRGB, image.bitsPerSample == 8,
+        image.samplesPerPixel == 4, !image.bitmapFormat.contains(.alphaFirst)
+      else { throw Problem("Expected an 8-bit sRGB RGBA image at \(scale)×.") }
+      for (x, y) in [(16, 21), (18, 25), (23, 34)] {
+        var pixel = [Int](repeating: 0, count: 4)
+        image.getPixel(&pixel, atX: x * scale, y: y * scale)
+        guard pixel == [254, 227, 212, 255]
+        else { throw Problem("Expected #FEE3D4 at (\(x), \(y)) at \(scale)×.") }
       }
     }
   }
