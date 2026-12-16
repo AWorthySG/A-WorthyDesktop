@@ -80,7 +80,8 @@ extension CursorShape {
     if a == b { return true }
     // Cursor services can round-trip PNGs through a different colour profile.
     var error = 0.0
-    var samples = 0
+    // Transparent padding must not dilute a change to the visible fill.
+    var coverage = 0.0
     for y in 0..<left.pixelsHigh {
       for x in 0..<left.pixelsWide {
         guard let l = left.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
@@ -90,10 +91,12 @@ extension CursorShape {
         error += abs(l.redComponent * l.alphaComponent - r.redComponent * r.alphaComponent)
         error += abs(l.greenComponent * l.alphaComponent - r.greenComponent * r.alphaComponent)
         error += abs(l.blueComponent * l.alphaComponent - r.blueComponent * r.alphaComponent)
-        samples += 1
+        coverage += max(l.alphaComponent, r.alphaComponent)
       }
     }
-    return samples > 0 && error / Double(samples) < 0.055
+    // Small tint changes on the 46-point logo must still trigger a replacement.
+    let isLogo = width == CGFloat(EducationLayout.current.side) && tip == EducationLayout.current.tip
+    return coverage > 0 && error / coverage < (isLogo ? 0.012 : 0.055)
   }
 }
 
@@ -122,9 +125,13 @@ struct PointerControl {
     gold = try .gold()
     let artwork = Bundle.main.url(forResource: "logo-mark", withExtension: "png")
     logo = try .education(from: artwork)
-    legacyLogos = try [EducationLayout.current, .previous, .first].map {
-      try CursorShape.education(from: artwork, layout: $0, filled: false)
-    }
+    legacyLogos =
+      try [EducationFill.peachIvory, .yellowGold, .honeyBeige, .lightBeige, .goldenBeige, .peach].map {
+        try CursorShape.education(from: artwork, fill: $0)
+      }
+      + [EducationLayout.current, .previous, .first].map {
+        try CursorShape.education(from: artwork, layout: $0, fill: .outline)
+      }
   }
 
   func shape(_ style: Style) -> CursorShape { style == .logo ? logo : gold }
