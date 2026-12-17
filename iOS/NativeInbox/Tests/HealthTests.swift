@@ -1,0 +1,62 @@
+import Foundation
+import UserNotifications
+
+@main
+struct HealthTests {
+    static func main() throws {
+        typealias Health = InboxHealth
+        let suite = "aw.inbox.health.tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let date = Date(timeIntervalSinceReferenceDate: 750_000_000.123)
+        let nextDate = date.addingTimeInterval(1)
+        for source in Source.allCases {
+            precondition(Health.receipt(source, defaults: defaults) == nil)
+            Health.record(source, at: date, outcome: .imported, defaults: defaults)
+            Health.record(source, at: nextDate, outcome: .requested, defaults: defaults)
+            // A newer request finishes before the first one fails.
+            Health.record(source, at: date, outcome: .failed, defaults: defaults)
+            Health.record(source, at: nextDate, outcome: .imported, defaults: defaults)
+            let last = Health.receipt(source, defaults: defaults)
+            precondition(last == Health.Receipt(date: nextDate, outcome: .requested, lastFailure: date))
+        }
+        let after = nextDate.addingTimeInterval(1)
+        Health.record(.mail, at: after, outcome: .held, defaults: defaults)
+        precondition(Health.receipt(.mail, defaults: defaults)?.outcome == .held)
+        precondition(Health.receipt(.telegram, defaults: defaults)?.outcome == .requested)
+        let records = defaults.persistentDomain(forName: suite)!
+        precondition(records.count == Source.allCases.count)
+        for case let bytes as Data in records.values {
+            let fields = try JSONSerialization.jsonObject(with: bytes) as! [String: Any]
+            precondition(Set(fields.keys) == ["date", "outcome", "lastFailure"])
+        }
+        print("PASS  Local health status for all sources, out-of-order completion and metadata-only diagnostics")
+
+        // A wrapped XML fixture contains no real signing information.
+        let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.up))
+        let expiry = now.addingTimeInterval(7 * 86400)
+        let xml = try PropertyListSerialization.data(fromPropertyList: ["ExpirationDate": expiry],
+                                                     format: .xml, options: 0)
+        let profile = Data([0x30, 0x82, 0x09, 0xff]) + xml + Data([0x00, 0x81, 0x82])
+        precondition(Health.expiration(in: profile) == expiry)
+        precondition(Health.expiration(in: Data()) == nil)
+        precondition(Health.expiration(in: Data("<plist>".utf8)) == nil)
+        precondition(Health.expiration(in: Data("<plist><dict></dict></plist>".utf8)) == nil)
+        precondition(Health.expiration(in: Data("<plist><dict><key>ExpirationDate</key><string>bad</string></dict></plist>".utf8)) == nil)
+
+        let reminder = Health.reminderDate(for: expiry)
+        precondition(expiry.timeIntervalSince(reminder) == 48 * 60 * 60)
+        precondition(Health.reminder(for: expiry, now: reminder) == nil)
+        precondition(Health.reminder(for: expiry, now: expiry) == nil)
+        let request = Health.reminder(for: expiry, now: now)!
+        precondition(Health.matches(request, expiry: expiry))
+        precondition(request.identifier == Health.renewalID)
+        precondition(request.content.userInfo.isEmpty && request.content.badge == nil)
+        precondition(!Health.matches(request, expiry: expiry.addingTimeInterval(86400)))
+        let renewed = Health.reminder(for: expiry.addingTimeInterval(86400), now: now)!
+        precondition(renewed.identifier == request.identifier)
+        let other = UNNotificationRequest(identifier: "other", content: request.content, trigger: request.trigger)
+        precondition(!Health.matches(other, expiry: expiry))
+        print("PASS  Profile expiry parsing, unavailable or expired profiles and 48-hour reminder identity")
+    }
+}

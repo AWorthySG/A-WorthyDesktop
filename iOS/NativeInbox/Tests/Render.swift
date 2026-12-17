@@ -21,6 +21,11 @@ import CoreText
         let titles = ["Rednote","H2 Economics","Family","Study group","School office","Lesson notes","Photography","Study group","Vocabulary"]
         let bodies = ["Someone saved your post.", "Could you share the essay plan?", "Dinner at 7? I’ll book a table.", "I’m at the lift lobby now.","Updated timetable for the new class", "Your summary is ready.","Someone liked your photo.","A new event was added.","Your study list is ready."]
         model.entries = sources.enumerated().map { idx, source in InboxEntry(source:source,title:titles[idx],subtitle:"",body:bodies[idx],date:Date.now.addingTimeInterval(-TimeInterval(85 * (idx + 1))),read:idx>3,saved:idx==3) }
+        model.preferences.mode = .teaching
+        model.preferences.vipKeys = [model.entries[2].conversationKey]
+        model.entries.append(InboxEntry(source: .telegram, title: titles[1], subtitle: "", body: "When is class?",
+                                         date: Date.now.addingTimeInterval(-1100), read: true))
+        model.entries[5].snoozedUntil = Date.now.addingTimeInterval(900)
         try draw("light")
         try draw("dark",mode:.dark)
         try draw("nine")

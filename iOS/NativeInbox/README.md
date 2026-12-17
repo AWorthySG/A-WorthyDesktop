@@ -1,8 +1,29 @@
-# A-Worthy Inbox 1.2 for iPhone
+# A-Worthy Inbox 2.0 for iPhone
 
 The yellow bell identifies A-Worthy Inbox. Each new alert names the source app and includes its matching mascot as a thumbnail. The nine sources are WhatsApp, Telegram, Messages, Mail, Facebook, Instagram, ChatGPT, Claude and Rednote (小红书). iOS controls thumbnail visibility and placement. The optional Lock Screen widget opens the inbox without displaying message text or an unread count.
 
 The thumbnail comes from a local PNG in NotificationArt. The app can deliver text alone if the artwork is unavailable or iOS rejects the attachment. Existing notifications keep their original appearance. When updating an existing installation with the same bundle identifier, keep your current Shortcuts automation.
+
+## Using Inbox 2.0
+
+- Tap **Unread**, **VIP**, **Saved** or **Later** to filter previews. The counts belong to this Inbox. Tap **All** for the current feed. Search covers snoozed entries too.
+- Tap a conversation to see actions, or **Show earlier** to expand a group. The star prioritises the same app and notification title. Titles can represent people or groups. These rules do not use the Contacts app. Remove a VIP with its star or in **Settings → Shortcuts**.
+- Tap the bookmark to keep an entry until you unsave or dismiss it. Unsaving an old preview can expire it immediately. Ordinary previews last seven days. A snooze near expiry keeps the entry available for at least a day after the reminder is due.
+- Choose **Snooze** for 15 minutes, one hour or tomorrow at 9 am. Use **Later** to cancel. A snooze is an explicit reminder, so it can appear in any mode. Dismissing its entry cancels that reminder. Marking it read leaves the future reminder intact.
+- Reading or dismissing a preview removes its matching A-Worthy notification. Long-press a new A-Worthy alert for authenticated actions to mark read, save or snooze for 15 minutes. The original app has independent read status and notifications.
+- The badge counts all unread Inbox entries, including unread snoozes. For older installations, tap the gear and choose **Enable badges**. If iOS still has badges off, use **Notification settings → Badges**. Shortcuts forwarding identical payloads within eight seconds produces one alert. Two genuinely identical messages in that interval can also be combined.
+
+The bell menu starts in **All alerts**. You can change it at any time. VIPs pass through every mode. Other previews are still stored and searchable. A mode change does not replay earlier banners.
+
+| Mode | New banners allowed |
+| --- | --- |
+| All alerts | All nine sources |
+| Teaching | WhatsApp, Messages, Telegram, Mail |
+| Development | ChatGPT, Claude, Telegram |
+| Administration | Mail, Messages, WhatsApp |
+| Personal | WhatsApp, Telegram, Messages, Facebook, Instagram, Rednote |
+
+Open the gear and select **Health** to see the last real import, banner status, any last failure, profile expiry and renewal reminder. The reminder is scheduled 48 hours before the embedded development profile expires when the date is available and alerts are authorised. A request accepted by iOS does not guarantee a visible alert. **Tests** shows samples separately. **Shortcuts** controls incoming previews.
 
 ## Prepare a checkout
 
@@ -49,17 +70,17 @@ Each person using free signing needs to build their own copy. For installation b
 
 ## Check the Lock Screen
 
-Open **Set up and test**, grant notification access, and check that Lock Screen, Notification Centre and Banners are enabled. Keep previews set to **When Unlocked** for privacy. Select **Rednote** in the picker and choose **Test one** and lock the phone within eight seconds. Look for the bell mascot and the app name after unlocking. Try **Test all 9 apps** for nine silent samples over 48 seconds. Refresh **Delivery check** before clearing the notifications. Tests never write sample entries to the inbox.
+Open **Set up and test**, grant notification access, and check that Lock Screen, Notification Centre and Banners are enabled. Keep previews set to **When Unlocked** for privacy. Select **Tests**, then **Rednote** in the picker and choose **Test one** and lock the phone within eight seconds. Look for the bell mascot and the app name after unlocking. Try **Test all 9 apps** for nine silent samples over 48 seconds. Refresh **Delivery check** before clearing the notifications. Tests never write sample entries to the inbox.
 
 Delivery check looks for a sample with the correct notification text, source and PNG attachment identifier in Notification Centre. Check the actual Lock Screen appearance on the phone. Confirm live forwarding separately using a real incoming notification. Focus, preview restrictions and notification settings may affect the result.
 
 For a fresh device test, use **Clear test alerts** and confirm all rows say **No sample** before starting. Leave the samples in Notification Centre until you refresh the results. Opening or clearing one can remove it from the delivery check.
 
-Debug builds support a one-time Xcode launch variable, `AW_INBOX_SAMPLE_CHECK`. Use `report` to check retained samples, `run` to request alert access and schedule missing samples, or `clear` to remove only test alerts. A lowercase key such as `rednote` schedules just that sample if missing. The app writes results to `Library/Caches/AW-SampleCheck.json`. These include sample names, exact image comparisons, time, settings and an aggregate count of forwarded alerts with matching attachment identifiers. The report contains no message content or real alert IDs. If the phone sleeps during the check, launch again with `report` after the last sample. Verify the timestamp. An ordinary launch leaves the previous report unchanged and schedules no tests.
+Debug builds support a one-time Xcode launch variable, `AW_INBOX_SAMPLE_CHECK`. Use `verify` to schedule and cancel a synthetic snooze and check the renewal reminder, `report` to check retained samples, `run` to request alert access and schedule missing samples, or `clear` to remove only test alerts. A lowercase key such as `rednote` schedules just that sample if missing. The app writes results to `Library/Caches/AW-SampleCheck.json`. These include sample names, exact image comparisons, time, settings and an aggregate count of forwarded alerts with matching attachment identifiers. The report contains no message content or real alert IDs. If the phone sleeps during the check, launch again with `report` after the last sample. Verify the timestamp. An ordinary launch leaves the previous report unchanged and schedules no tests.
 
 ## Connect Shortcuts when ready
 
-The app has no direct access to other apps’ alerts. **Accept previews from Shortcuts** is off by default. Keep original app alerts and any existing Scriptable actions in place during the trial. A new entry is stored locally only when the native action receives a valid input.
+The app has no direct access to other apps’ alerts. **Accept previews from Shortcuts** is off by default. Keep original app alerts available during trials. Use only one forwarding action for each source to avoid duplicates. A new entry is stored locally only when the native action receives a valid input.
 
 1. Enable **Accept previews from Shortcuts** in the native app under Alert setup → Shortcuts.
 2. In Shortcuts, create a separate test shortcut with a Text action containing the single sample line below. Pass that text to **Add to A-Worthy Inbox**. This exercises the real import path and creates one local test entry. Dismiss it after checking.
@@ -73,7 +94,7 @@ The app has no direct access to other apps’ alerts. **Accept previews from Sho
 4. A real incoming alert can now produce both a native and Scriptable banner. Confirm the new banner, preview text and tap behaviour before expanding this test to Telegram, WhatsApp, Messages, Mail, Facebook, Instagram, ChatGPT and Claude. Never include Scriptable or A-Worthy Inbox as a source. Leave Calendar alone.
 5. To stop testing, disable the separate trial automation and turn off **Accept previews from Shortcuts**. The original setup remains available. Test banners can be removed with **Clear test alerts**.
 
-The native inbox starts empty. It does not migrate Scriptable history. Entries, including bookmarks, expire after seven days on the next storage access. Previews are excluded from backups. Read and saved states apply only to this inbox.
+The native inbox starts empty. It does not migrate Scriptable history. Regular entries expire after seven days. Saved items persist across updates with the same identifier until you unsave or dismiss them. Previews are excluded from backups. Read and saved states apply only to this inbox.
 
 ## Open the source app from an entry
 

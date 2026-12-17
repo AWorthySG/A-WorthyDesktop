@@ -46,6 +46,7 @@ struct Banner: Sendable, Equatable {
 
     func request(after delay: TimeInterval? = nil, artworkDirectory: URL? = Banner.artworkDirectory) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
+        if Self.entryID(id) != nil { content.categoryIdentifier = InboxAction.category }
         content.threadIdentifier = group
         content.title = title
         content.subtitle = subtitle
@@ -99,27 +100,83 @@ enum DeliveryIssue: LocalizedError {
     }
 }
 
+enum InboxAction: String, CaseIterable {
+    case read = "aw.read"
+    case save = "aw.save"
+    case later = "aw.later"
+
+    static let category = "aw.receipt"
+    static var notificationCategory: UNNotificationCategory {
+        let actions = zip(allCases, ["Mark read", "Save", "In 15 minutes"]).map {
+            UNNotificationAction(identifier: $0.0.rawValue, title: $0.1, options: [.authenticationRequired])
+        }
+        return UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [], options: [])
+    }
+}
+
 enum Delivery {
     static let captureKey = "shortcuts.enabled"
     static let sampleIDs = Source.allCases.map { Banner.sampleID($0) }
 
+    // Samples never use this path. Only accepted Shortcuts packets affect live health.
     static func receive(_ text: String, enabled: Bool, store: InboxStore,
+                        record: (Source, Date, InboxHealth.Outcome) -> Void = { _, _, _ in },
                         post: (Banner) async throws -> Void) async throws {
         guard enabled else { throw DeliveryIssue.disabled }
         let entry = try InboxEntry.parse(text)
-        do { try await store.insert(entry) } catch { throw DeliveryIssue.storage }
+        let prefs: InboxPreferences
+        do {
+            guard let accepted = try await store.accept(entry) else { return }
+            prefs = accepted
+        } catch { throw DeliveryIssue.storage }
+        record(entry.source, entry.date, .imported)
         NotificationCenter.default.post(name: .inboxReceived, object: nil)
-        try await post(Banner(entry))
+        guard prefs.allows(entry) else {
+            record(entry.source, entry.date, .held)
+            return
+        }
+        do {
+            try await post(Banner(entry))
+            record(entry.source, entry.date, .requested)
+        } catch {
+            record(entry.source, entry.date, .failed)
+            throw error
+        }
     }
 
-    static func post(_ banner: Banner) async throws {
+    static func post(_ banner: Banner, after delay: TimeInterval? = nil) async throws {
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
         guard status == .authorized || status == .provisional else {
             throw DeliveryIssue.permission
         }
-        do { try await banner.schedule { try await center.add($0) } }
+        do { try await banner.schedule(after: delay) { try await center.add($0) } }
         catch { throw DeliveryIssue.scheduling }
+    }
+
+    static func updateBadge() async {
+        #if os(iOS)
+        let center = UNUserNotificationCenter.current()
+        guard await center.notificationSettings().badgeSetting == .enabled,
+              let unread = try? await InboxStore.shared.unreadCount() else { return }
+        try? await center.setBadgeCount(unread)
+        #endif
+    }
+
+    static func importPreview(_ packet: String) async throws {
+        do {
+            try await receive(packet, enabled: UserDefaults.standard.bool(forKey: captureKey),
+                              store: .shared, record: InboxHealth.record) { banner in
+                try await post(banner)
+            }
+        } catch {
+            // A banner can fail after the preview has already been safely imported.
+            if let issue = error as? DeliveryIssue, issue == .permission || issue == .scheduling {
+                await updateBadge()
+            }
+            throw error
+        }
+        await updateBadge()
     }
 
     static func clearSamples() {
@@ -158,9 +215,7 @@ struct CapturePreviewIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        try await Delivery.receive(packet,
-            enabled: UserDefaults.standard.bool(forKey: Delivery.captureKey),
-            store: .shared, post: Delivery.post)
+        try await Delivery.importPreview(packet)
         return .result()
     }
 }

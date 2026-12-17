@@ -9,9 +9,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([InboxAction.notificationCategory])
         #if DEBUG
         if let mode = ProcessInfo.processInfo.environment["AW_INBOX_SAMPLE_CHECK"],
-           mode == "run" || mode == "report" || mode == "clear" || Source(rawValue: mode) != nil {
+           mode == "run" || mode == "verify" || mode == "report" || mode == "clear" || Source(rawValue: mode) != nil {
             Task { @MainActor in await SampleCheck.perform(mode: mode) }
         }
         #endif
@@ -27,15 +28,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { done(); return }
         let key = response.notification.request.identifier
+        let action = response.actionIdentifier
         Task { @MainActor in
+            defer { done() }
             if let id = Banner.entryID(key) {
-                InboxModel.shared.follow(id)
-            } else if Delivery.sampleIDs.contains(key) {
+                if action == UNNotificationDefaultActionIdentifier {
+                    InboxModel.shared.follow(id)
+                } else if let choice = InboxAction(rawValue: action) {
+                    await InboxModel.shared.handle(choice, id: id)
+                }
+            } else if action == UNNotificationDefaultActionIdentifier,
+                      Delivery.sampleIDs.contains(key) || key == InboxHealth.renewalID {
                 InboxModel.shared.showSetup = true
             }
-            done()
         }
     }
 }
@@ -54,9 +60,30 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return FileManager.default.contentsEqual(atPath: local.path, andPath: url.path)
     }
 
+    // Run only when explicitly requested by the developer. Verify a scheduled
+    // reminder on the physical device without writing to the user's real inbox.
+    private static func checkReminder() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let entry = InboxEntry(source: .telegram, title: "Snooze check", subtitle: "", body: "Sample")
+        let banner = Banner(entry)
+        defer { InboxAlerts.local.remove([entry.id], true) }
+        do {
+            try await InboxAlerts.local.schedule(entry, 900)
+            let pending = await center.pendingNotificationRequests()
+            guard let request = pending.first(where: { $0.identifier == banner.id }),
+                  banner.matches(request), request.content.categoryIdentifier == InboxAction.category,
+                  (request.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval == 900 else { return false }
+            InboxAlerts.local.remove([entry.id], true)
+            let remaining = await center.pendingNotificationRequests()
+            return !remaining.contains { $0.identifier == banner.id }
+        } catch { return false }
+    }
+
     static func perform(mode: String) async {
         let center = UNUserNotificationCenter.current()
         if mode == "clear" { Delivery.clearSamples() }
+        await InboxHealth.renewIfNeeded()
+        let snooze = mode == "verify" ? await checkReminder() : false
         func report(_ state: String) async -> [Source] {
             let settings = await center.notificationSettings()
             let pending = await center.pendingNotificationRequests()
@@ -81,7 +108,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 }
             }
             let missing = Source.allCases.filter { !delivered.contains($0) && !queued.contains($0) }
+            let renewal = InboxHealth.expiry.map { date in
+                pending.contains { InboxHealth.matches($0, expiry: date) }
+            } ?? false
+            let categories = await center.notificationCategories()
+            let actions = categories.first { $0.identifier == InboxAction.category }?.actions.count ?? 0
+            let prefs = try? await InboxStore.shared.preferences()
             let output: [String: Any] = [
+                "snoozeChecked": mode == "verify", "snoozePassed": snooze,
+                "badges": settings.badgeSetting == .enabled, "quickActions": actions,
+                "expiryFound": InboxHealth.expiry != nil, "renewalScheduled": renewal,
+                "currentMode": prefs?.mode.rawValue ?? "unavailable",
                 "time": Date().timeIntervalSince1970, "state": state,
                 "authorized": settings.authorizationStatus == .authorized,
                 "lockScreen": settings.lockScreenSetting == .enabled,
@@ -104,7 +141,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         do {
             if await center.notificationSettings().authorizationStatus == .notDetermined {
                 _ = await report("asking")
-                _ = try await center.requestAuthorization(options: [.alert])
+                _ = try await center.requestAuthorization(options: [.alert, .badge])
             }
             guard await center.notificationSettings().authorizationStatus == .authorized else {
                 _ = await report("permission required")
@@ -149,9 +186,10 @@ struct InboxApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .inboxReceived).receive(on: RunLoop.main)) { _ in
                     if phase == .active { model.refresh() }
                 }
-                .task { model.refresh() }
-                .onChange(of: phase) { _, state in
-                    if state == .active { model.refresh() }
+                .task(id: phase) {
+                    guard phase == .active else { return }
+                    model.refresh()
+                    await InboxHealth.renewIfNeeded()
                 }
                 .privacySensitive()
                 .overlay {
