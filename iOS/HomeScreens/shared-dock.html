@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'">
+<title>Shared Dock · A-Worthy iPhone Air</title>
+<style>
+@font-face{font-family:Nunito;src:url("../../Assets/Nunito/Nunito.ttf") format("truetype");font-weight:200 1000;font-display:swap}
+*{box-sizing:border-box}
+body{
+  margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;
+  background:radial-gradient(ellipse at 9% 44%,#fffaf0 4%,transparent 62%),
+    radial-gradient(ellipse at 95% 78%,#d4eef6,transparent 64%),
+    linear-gradient(155deg,#f8d4d8,#ffe4d7 50%,#c6dfe6);
+  color:#1e314c;font:650 16px/1.4 Nunito,-apple-system,sans-serif;
+  padding:clamp(14px,4vw,38px);
+}
+main{width:min(100%,620px);min-width:0}
+header{display:flex;align-items:center;justify-content:space-between;font-size:15px}
+header strong{font-weight:1000;letter-spacing:-.6px;font-size:21px}
+header span{font-weight:850}
+h1{font-size:clamp(28px,8.6vw,50px);font-weight:1000;line-height:1.09;letter-spacing:-.04em;margin:clamp(18px,4svh,36px) 0 9px}
+p{margin:0;color:#334662;text-wrap:pretty}
+.intro{font-size:clamp(16px,4.1vw,19px);max-width:41ch}
+ol{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;
+  margin:clamp(18px,3.8svh,32px) 0;padding:clamp(15px,4vw,24px) 1.25%;
+  background:linear-gradient(122deg,#ffffffba,#ffffff7d);
+  border:1px solid #ffffffd9;border-radius:clamp(24px,7vw,42px);
+  box-shadow:0 12px 32px #33466210,0 2px 6px #33466208;text-align:center;
+}
+img{display:block;width:87%;height:auto;border-radius:23%;margin:0 auto 7px;filter:drop-shadow(0 3px 3px #1e314c1c)}
+li strong{display:block;font-size:clamp(11px,3.45vw,21px);font-weight:950;letter-spacing:-.03em}
+li span{display:block;color:#415570;font-size:clamp(10.5px,2.8vw,15px);line-height:1.22;margin:1px 0 0}
+section{display:grid;gap:clamp(12px,2.25svh,20px);font-size:clamp(15px,3.9vw,18px)}
+h2{font-size:1.1em;letter-spacing:-.02em;line-height:1.24;font-weight:950;margin:0 0 4px}
+aside{border-top:1px solid #1e314c33;margin-top:clamp(16px,3.4svh,28px);padding-top:clamp(12px,2.4svh,20px);font-size:clamp(14px,3.5vw,16px)}
+aside strong{font-weight:950;color:#1e314c}
+@media(max-height:670px){
+  h1{margin-top:12px}
+  ol{margin:14px 0;padding-block:11px}
+  section{gap:10px}
+  aside{margin-top:14px;padding-top:10px}
+}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><strong>A-Worthy</strong><span>iPhone Air</span></header>
+<h1>One Dock, every page</h1>
+<p class="intro">These four shortcuts stay at the bottom of every Home Screen page.</p>
+<ol aria-label="Dock from left to right" role="list">
+<li>
+  <img width="320" height="320" data-icon="whatsapp" alt="">
+  <strong>WhatsApp</strong><span>Chats &amp; calls</span>
+</li>
+<li>
+  <img width="320" height="320" data-icon="telegram" alt="">
+  <strong>Telegram</strong><span>Chats &amp; groups</span>
+</li>
+<li>
+  <img width="320" height="320" data-icon="safari" alt="">
+  <strong>Safari</strong><span>Web</span>
+</li>
+<li>
+  <img width="320" height="320" data-icon="mail" alt="">
+  <strong>Mail</strong><span>Email</span>
+</li>
+</ol>
+<section aria-label="Why these four apps">
+  <div>
+    <h2>Everyday conversations</h2>
+    <p>Find WhatsApp and Telegram together on the left for family, class and work chats.</p>
+  </div>
+  <div>
+    <h2>Web and email</h2>
+    <p>Check a detail in Safari, then switch to Mail to send your reply.</p>
+  </div>
+</section>
+<aside><p><strong>Want unread badges?</strong> Keep the original messaging apps together in a folder for unread counts. The mascot shortcuts don’t show badges.</p></aside>
+</main>
+<script src="artwork.js"></script>
+</body>
+</html>

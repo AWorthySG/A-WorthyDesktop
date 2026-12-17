@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; font-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+<title>A-Worthy Education · iPhone Home Screens</title>
+<style>
+@font-face{font-family:Nunito;src:url("../../Assets/Nunito/Nunito.ttf");font-weight:200 1000}
+*{box-sizing:border-box}
+:root{--ink:#1e314c;--line:#dedfd9;--paper:#fcf9f3;--red:#a83b2c;--muted:#596479}
+body{margin:0;color:var(--ink);font:16px/1.45 Nunito,-apple-system,sans-serif;font-weight:650;background:var(--paper)}
+button,label.pick{border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;transition:transform .15s}
+button:hover,label.pick:hover{transform:translateY(-1px)}
+button:focus-visible,.pick:focus-within{outline:3px solid #0f77b4;outline-offset:2px}
+button:active{transform:translateY(1px)}
+main{display:grid;grid-template-columns:1fr 460px;column-gap:clamp(34px,6vw,90px);max-width:1090px;min-height:100svh;margin:auto;padding:24px 36px;align-items:center}
+.hero{grid-column:2;grid-row:1;align-self:end}
+.logo{display:block;width:210px;margin-bottom:18px}
+h1{font-size:clamp(30px,3.6vw,42px);font-weight:1000;line-height:1.06;margin:0 0 9px;letter-spacing:-1.3px}
+p{margin:0;color:var(--muted)}
+.tabs,.seg{display:flex;gap:6px;margin:15px 0}
+.tabs{display:grid;grid-template-columns:1fr 1.35fr 1.49fr 1fr}
+.tabs button{font-size:14px;border:1px solid var(--line);border-radius:13px;padding:10px 3px;font-weight:850;background:white}
+.tabs button[aria-pressed=true]{background:var(--hue);border-color:var(--ink);box-shadow:0 2px 0 var(--ink)}
+.seg{border-radius:13px;background:#ecebe6;padding:4px;gap:2px}
+.seg button{flex:1;padding:7px 5px;border-radius:10px;font-weight:850;font-size:14px;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--ink);color:white;box-shadow:0 1px 4px #20355422}
+.stage{grid-column:1;grid-row:1/3;display:grid;place-items:center;position:relative;margin:0}
+.stage:before{content:"";position:absolute;inset:10% 0;background:radial-gradient(ellipse,var(--hue),transparent 70%);z-index:-1}
+.phone{width:min(100%,365px,41.5svh);min-width:282px;aspect-ratio:1260/2736;border-radius:15.2%/7%;box-shadow:0 26px 48px #19283b22,0 0 0 2px #6e7380,inset 0 0 0 1px #616673;position:relative;overflow:hidden;border:7px solid #181b22;container-type:inline-size;isolation:isolate;-webkit-user-select:none;user-select:none;touch-action:pan-y}
+.phone.max{aspect-ratio:1284/2778;border-radius:14%/6.5%}
+.wall{position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 15% 40%,#fff9ee 4%,transparent 60%),radial-gradient(ellipse at 90% 70%,var(--hue),transparent 75%),linear-gradient(155deg,#f6d2d4,#ffe4d7 50%,#c6dfe6);background-size:cover;background-position:center}
+.phone.dark .wall{background-image:radial-gradient(ellipse at 75% 40%,#405073,transparent 70%),linear-gradient(155deg,#3c2f49,#16243b 60%,#174146)}
+.phone.photo .wall{background-image:linear-gradient(#25304a40,#25304a25),var(--photo)}
+.phone.dark,.phone.photo{color:white}
+.status{display:flex;align-items:center;justify-content:space-between;position:absolute;left:11%;right:8%;height:6.6%;font:700 4cqw -apple-system,system-ui}
+.status svg{width:19cqw;height:auto}
+.notch{background:#101115;position:absolute;top:1.1%;left:35%;height:4.15%;width:30%;border-radius:35px}
+.max .notch{border-radius:0 0 5cqw 5cqw;top:0;left:31.5%;width:37%;height:3.95%}
+.widget{position:absolute;left:7%;right:7%;top:9.5%;height:19%;display:grid;grid-template-columns:1fr 1fr;gap:1.5cqw;background:#ffffffbc;border-radius:6.3cqw;padding:2.25cqw;box-shadow:0 4px 12px #1e314c10;font-family:-apple-system,system-ui}
+.widget button{color:var(--ink);border-radius:4cqw;font-size:3.35cqw;line-height:1.18;text-align:left;display:flex;align-items:center;gap:1.9cqw;background:var(--chip);padding:2.4cqw;font-weight:700}
+.widget svg{width:5.2cqw;min-width:5.2cqw;stroke:currentColor;fill:none;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+.widget-name{position:absolute;top:29.3%;width:100%;text-align:center;font:600 3.1cqw -apple-system,system-ui}
+.icons,.dock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:absolute;text-align:center;align-items:center}
+.icons{top:51%;left:3%;right:3%;height:24.2%;row-gap:2cqw}
+.app{display:flex;flex-direction:column;align-items:center;gap:1cqw;min-width:0;justify-content:center}
+.app img{width:18cqw;filter:drop-shadow(0 1px 2px #19283b24);display:block;-webkit-user-drag:none}
+.app span{font:570 3cqw -apple-system,system-ui;letter-spacing:-.05cqw;line-height:1.2;white-space:nowrap}
+.photo .app span,.photo .widget-name{text-shadow:0 1px 3px #000,0 0 5px #1f2937}
+.dock{bottom:3.1%;left:3.5%;right:3.5%;height:11.5%;background:#ffffff85;border-radius:8cqw;padding:0 1.2cqw;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid #ffffff75}
+.phone.dark .dock,.phone.dark .widget{background:#182238a6;border-color:#ffffff36}
+.phone.dark .widget button{background:color-mix(in srgb,var(--chip) 19%,#1d2737);color:var(--chip)}
+.big .app img{width:21cqw}.big .app span,.big .widget-name,.dock .app span{display:none}
+.dots{position:absolute;bottom:17.2%;width:100%;display:flex;justify-content:center}
+.dots .track{display:flex;gap:0;background:#172c4638;padding:0 1.1cqw;border-radius:20px}
+.track button{display:grid;place-items:center;width:4.8cqw;height:5.6cqw}
+.track button:before{content:"";height:1.6cqw;width:1.6cqw;border-radius:100%;background:#ffffff8f}
+.track button[aria-pressed=true]:before{background:white}
+.indicator{position:absolute;background:currentColor;bottom:1%;height:1.1cqw;left:32%;right:32%;border-radius:20px}
+.tools{align-self:start;grid-column:2;grid-row:2}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.controls .seg{margin:0}
+.tools p,.hint,small{font-size:14px}
+.photo-controls{margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+label.pick{display:flex;gap:6px;font-size:14px;align-items:center;font-weight:850;border:1px solid #c8ccd1;background:white;border-radius:12px;padding:9px 12px}
+label.pick svg{width:18px}
+#upload{position:absolute;width:1px;height:1px;opacity:0}
+#clear{font-size:14px;color:var(--red)}
+small{color:var(--muted)}
+.note{background:white;padding:17px 18px;border:1px solid #d9d9d3;border-radius:19px;margin:17px 0 10px;min-height:127px}
+.note strong{display:block;font-size:19px;font-weight:950;line-height:1.25;margin-bottom:6px}
+.note p{font-size:15px}
+.note a{display:inline-block;font-weight:900;color:var(--red);font-size:14px;margin-top:9px}
+.note a[hidden]{display:none}
+details{font-size:14px;line-height:1.55}
+summary{cursor:pointer;font-weight:900}
+ol{padding-left:20px}
+li{margin-bottom:6px}
+.hint{margin-top:12px;font-size:13px}
+@media(max-width:880px){main{display:flex;flex-direction:column;min-height:auto;align-items:stretch;max-width:540px;margin:auto;padding:22px 18px 38px}
+.logo{width:164px;margin-bottom:14px}.stage{margin:12px 0 26px}.phone{width:min(88%,344px)}.controls{gap:6px}.seg button,.tabs button{font-size:13px}.hero p{font-size:14px}}
+@media(max-width:470px){.tabs{grid-template-columns:1fr 1fr}.tabs button{font-size:14px}}
+@media(max-width:380px){.controls{grid-template-columns:1fr}.tabs button{font-size:13px}}
+@media(prefers-reduced-motion:reduce){button,label.pick{transition:none}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<section class="hero">
+<img class="logo" data-logo="desktop-wordmark" alt="A-Worthy Education" hidden>
+<strong class="wordmark logo">A-Worthy Education</strong>
+<h1>iPhone Home Screens</h1>
+<p>Pick a page and tap an icon to see what it could open. This preview runs locally and leaves your phone unchanged.</p>
+<div class="seg" id="device" role="group" aria-label="Device"><button>iPhone Air</button><button>iPhone 13 Pro Max</button></div>
+<div class="tabs" id="pages" role="group" aria-label="Home Screen page"></div>
+</section>
+<figure class="stage" aria-label="Sample Home Screen"><div id="phone" class="phone">
+<div class="wall"></div><div class="notch"></div>
+<div class="status" aria-hidden="true"><span>9:41</span><svg viewBox="0 0 80 14" fill="currentColor"><rect x="1" y="9" width="3.6" height="4" rx="1"/><rect x="6.5" y="7" width="3.6" height="6" rx="1"/><rect x="12" y="4" width="3.6" height="9" rx="1"/><rect x="17.5" y="1" width="3.6" height="12" rx="1"/><path d="M27 4Q37 -4 47 4L45 6Q37 0 29 6ZM31 8Q37 3 43 8L41 10Q37 7 33 10ZM34.3 11.3Q37 9 39.7 11.3L37 14Z"/><rect x="53" y="1" width="23" height="12" rx="3" stroke="currentColor" fill="none"/><rect x="55" y="3" width="17" height="8" rx="1.6"/><rect x="77" y="5" width="2" height="4" rx="1"/></svg></div>
+<div class="widget" id="actions"></div><div class="widget-name">Shortcuts</div>
+<div id="icons" class="icons"></div>
+<div class="dots"><div class="track" role="group" id="dots" aria-label="Page"></div></div>
+<div id="dock" class="dock"></div><div class="indicator"></div>
+</div></figure>
+<section class="tools">
+<div class="controls"><div id="size" class="seg" role="group" aria-label="Icon size"><button>Labels</button><button>Large</button></div>
+<div id="appearance" class="seg" role="group" aria-label="Appearance"><button>Light</button><button>Dark</button></div></div>
+<div class="photo-controls">
+<label class="pick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="M3 17l5-4 3 3 5-6 5 6"/></svg>Try my wallpaper<input id="upload" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<button id="clear" hidden>Reset photo</button><small>Stays on this device</small></div>
+<div class="note" aria-live="polite"><strong id="title"></strong><p id="description"></p><a id="download" hidden>Save icon PNG</a></div>
+<details><summary>How to set this up and undo it</summary>
+<ol><li>Save an icon to Files. On the iPhone, create a shortcut using <b>Open App</b> and choose the installed app. For a web link, use <b>Open URLs</b> with your saved address.</li>
+<li>Open the shortcut’s Details, tap <b>Add to Home Screen</b>, tap the icon, then <b>Choose File</b>. Select the PNG and give it a short name.</li>
+<li>Try a new page first. Add a Shortcuts widget and choose the folder of actions for that page. Match the page to a Focus if you like. Check its notification rules before turning it on.</li>
+<li>For Personal, create a Shortcuts folder with your four favourite actions. You can add your private links and destinations directly on your iPhone. This preview contains no contacts, home address or private links.</li>
+<li>The same four Dock shortcuts are shown on every page. Keep the original messaging apps in the Dock if you rely on unread badges. Use the smaller iOS icon size to retain labels.</li>
+<li>To undo, remove only the new Home Screen shortcuts and widget. Unlink any page you assigned to a Focus. Your original apps and their data stay in place.</li></ol>
+</details>
+<p class="hint">Concept using A-Worthy artwork. The gradient is a sample wallpaper. iOS controls the status bar, widget styling, fonts and Dock. An app or web destination must be available on your phone.</p>
+</section>
+</main>
+<script src="artwork.js"></script>
+<script>
+const byId=id=>document.getElementById(id);
+const phone=byId("phone"), link=byId("download");
+const titles={"class":"Class Files",lms:"LMS",whiteboard:"Whiteboard",pdfgear:"PDFgear",drive:"Drive",calculator:"Calculator",calendar:"Calendar",reminders:"Reminders",github:"GitHub",chatgpt:"ChatGPT",codex:"Codex",claude:"Claude",chrome:"Chrome",adventure:"Adventure","lure-master":"Lure Master",downloads:"Downloads",shitbox:"Outputs",whatsapp:"WhatsApp",telegram:"Telegram",safari:"Safari",mail:"Mail",phone:"Phone",messages:"Messages",camera:"Camera",photos:"Photos",clock:"Clock",notes:"Notes",contacts:"Contacts",youtube:"YouTube"};
+const targets={
+ phone:"Open the Phone app to choose a contact or use the keypad. Keep the original icon if you want missed-call badges.",
+ messages:"Open Messages to pick up a conversation. Keep the original app icon if you rely on its unread count.",
+ photos:"Open your photo library in Photos. Your pictures stay on your phone or in your existing iCloud library.",
+ camera:"Open Camera ready to take a picture. You still choose when to press the shutter.",
+ clock:"Open Clock for your alarms, timers and world clocks.",
+ notes:"Open Notes for shopping lists, ideas or things to remember.",
+ contacts:"Open Contacts to find someone without placing a call.",
+ youtube:"Open YouTube if installed, or use its website in Safari.",
+ whiteboard:"Open your A-Worthy Whiteboard web address in Safari. Use a saved link that works on your phone.",
+ lms:"Open the A-Worthy learning platform in Safari using your usual sign-in.",
+ "class":"Go straight to the teaching folder you choose in Files. This is where you keep materials for a class. Shitbox is the separate organiser on your Mac.",
+ shitbox:"This uses the Shitbox icon for one folder, A-Worthy Claude Outputs in iCloud Drive. The full Shitbox organiser and its subject groups stay on your Mac.",
+ downloads:"Open your Downloads folder through Files. Check where Safari saves downloads on this iPhone first.",
+ codex:"Use Open App and choose ChatGPT to skip Safari. This opens the app without choosing a specific conversation.",
+ drive:"Choose Google Drive if installed, or link to your Drive folder in Safari.",
+ adventure:"Use your A-Worthy Adventure web link if the game is available on mobile.",
+ "lure-master":"Use your Lure Master web link if the game is available on mobile.",
+ whatsapp:"Launch WhatsApp. If you use its unread count, keep the original WhatsApp icon in the Dock.",
+ telegram:"Launch Telegram. Keep the original Telegram icon in the Dock if its unread count is important."
+};
+const groups=[
+ {title:"Teaching",color:"#d6f1e6",text:"Start a lesson and get to your teaching materials. Class Files points to the class folder you select in Files. Find Claude Outputs on the Administration page.",apps:["whiteboard","lms","class","pdfgear","drive","calculator","calendar","reminders"],actions:[
+  ["Start lesson","play","Open the whiteboard web link and start a lesson timer. Configure the lesson length and URL in Shortcuts first."],
+  ["Class Files","folder",targets.class],
+  ["Next class","calendar","Show the next event from your teaching calendar. This would need a Calendar action in Shortcuts."],
+  ["Lesson timer","clock","Start a timer for your preferred class length through the Clock app."]]},
+ {title:"Development",color:"#d9eafb",text:"Keep coding, AI assistants and game testing on one page. The suggested web links can be replaced with your own saved destinations.",apps:["github","codex","chatgpt","claude","chrome","drive","adventure","lure-master"],actions:[
+  ["Desktop repo","code","Open the AWorthySG/A-WorthyDesktop repository in GitHub or Safari."],
+  ["Pull requests","branch","Open the repository’s pull requests on GitHub."],
+  ["Test build","play","Use a saved link for the mobile build you want to test."],
+  ["Log a bug","pencil","Start a new note with the date, device and a short description of the issue."]]},
+ {title:"Administration",color:"#ffe5cc",text:"Track appointments and follow-ups here. Outputs uses the Mac Shitbox artwork for just the Claude Outputs folder in iCloud Drive.",apps:["calendar","reminders","drive","shitbox","pdfgear","calculator","chrome","downloads"],actions:[
+  ["Today","calendar","Open Calendar for the day’s appointments."],
+  ["Follow up","check","Ask for a short task and add it to your chosen Reminders list."],
+  ["Claude Outputs","folder",targets.shitbox],
+  ["New email","mail","Show a blank Mail draft. Review the message and choose when to send it."]]},
+ {title:"Personal",color:"#ebddfb",text:"Family, photos and everyday errands. Tap a shortcut to see how to set it up. The open space in the middle leaves room for your favourite photo.",apps:["phone","messages","camera","photos","clock","notes","contacts","youtube"],actions:[
+  ["Nap & Nappy","heart","Open your family log with the Open URLs action. Add your private link on the iPhone so you can check the latest entry before recording a nap or change."],
+  ["Family chat","chat","Open WhatsApp with your family chat pinned. You choose what to write and when to send it."],
+  ["Groceries","basket","Use the Show List action in Reminders and choose your grocery list. You can use the list you already share with family."],
+  ["Take me home","home","Show directions home in Maps. Set the destination privately on each iPhone and choose the route when you’re ready."]]}
+];
+const personalGlyphs={
+ heart:"M20.4 4.9C18 2.5 14.3 3.1 12 6C9.7 3.1 6 2.5 3.6 4.9C1.2 7.3 1.6 11.2 4.6 14.3L12 21L19.4 14.3C22.4 11.2 22.8 7.3 20.4 4.9Z",
+ chat:"M21.5 11.5A9.5 8.5 0 0 1 12 20C10 20 8.4 19.6 7.2 19L2.5 21L3.9 16.2A9.5 8.5 0 1 1 21.5 11.5ZM7.7 11.5H7.8M12 11.5H12.1M16.3 11.5H16.4",
+ basket:"M2 9H22L19 20H5ZM6 9L10 3M18 9L14 3M9 13V16M15 13V16",
+ home:"M2 11L12 3L22 11M5 9V21H10V14H14V21H19V9"
+};
+const glyphs={play:"M6 4L20 12L6 20Z",folder:"M2 7V5H9L12 8H22V19H2ZM2 11H22",calendar:"M3 5H21V21H3ZM3 10H21M8 3V7M16 3V7M8 15H11",clock:"M12 3A9 9 0 1 1 11.99 3M12 7V12L16 14",code:"M7 6L2 12L7 18M17 6L22 12L17 18M14 3L10 21",branch:"M6 7V17M6 12Q18 12 18 6M6 3A2 2 0 1 0 6.01 3M6 17A2 2 0 1 0 6.01 17M18 3A2 2 0 1 0 18.01 3",pencil:"M3 21L4 15L17 2L22 7L9 20ZM14 5L19 10",check:"M4 12L10 18L21 5",mail:"M2 5H22V19H2ZM2 5L12 13L22 5"};
+const paints=["#d6f1e6","#ffdfd9","#dcecff","#efe2fa"];
+let current=0;
+function show(title,description,id,image){
+ byId("title").textContent=title; byId("description").textContent=description;
+ link.hidden=!(id && image.complete && image.naturalWidth && image.getAttribute('src').startsWith('Icons/'));
+ if(!link.hidden){link.href=image.src;link.download=id+".png";link.textContent="Save "+titles[id]+" icon ↓"}
+ else link.removeAttribute('href');
+}
+function apps(id,keys){
+ const el=byId(id);el.replaceChildren();
+ for(const key of keys){
+  const btn=document.createElement("button"),icon=document.createElement("img"),caption=document.createElement("span");
+  btn.className="app";btn.title=titles[key];btn.setAttribute("aria-label",titles[key]);artwork.setIcon(icon,key,titles[key]);icon.alt="";caption.textContent=titles[key];
+  btn.append(icon,caption);el.append(btn);
+  btn.onclick=()=>show(titles[key],targets[key]||"Use the Open App action in Shortcuts and choose "+titles[key]+" if installed. Then add this image to its Home Screen shortcut.",key,icon);
+ }
+}
+function active(id,n){[...byId(id).children].forEach((el,i)=>el.setAttribute('aria-pressed',String(i===n)))}
+function choose(n){
+ current=(n+groups.length)%groups.length;const item=groups[current];
+ active("pages",current);active("dots",current);
+ document.documentElement.style.setProperty("--hue",item.color);
+ apps('icons',item.apps);show(item.title,item.text);
+ byId("actions").replaceChildren();
+ item.actions.forEach(([title,glyph,description],i)=>{
+  const btn=document.createElement('button');
+  btn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(glyphs[glyph]||personalGlyphs[glyph])+'"/></svg><span></span>';
+  btn.lastElementChild.textContent=title;
+  btn.style.setProperty("--chip",paints[(i+current)%4]);
+  btn.onclick=()=>show(title,description);
+  byId("actions").append(btn);
+ })
+}
+for(const id of ["pages","dots"]) groups.forEach(({title},i)=>{
+ const button=document.createElement("button");
+ if(id==="pages")button.textContent=title;
+ else button.setAttribute("aria-label",title);
+ button.onclick=()=>choose(i);
+ byId(id).append(button);
+});
+for(const [id,flag] of [["device","max"],["size","big"],["appearance","dark"]]){
+ active(id,0);
+ [...byId(id).children].forEach((el,i)=>el.onclick=()=>{
+  active(id,i);phone.classList.toggle(flag,!!i);
+  if(id==='size')show(i?"Large icons":"Visible names",i?"iOS hides app names at the large size. Choose Labels here to compare before changing your phone.":"Use the smaller iOS icon size to keep the labels on the Home Screen. The Dock stays icon-only.");
+ })
+}
+let touch;
+phone.addEventListener("touchstart",e=>touch=e.changedTouches[0],{passive:true});
+phone.addEventListener("touchend",e=>{if(!touch)return;const p=e.changedTouches[0],delta=p.clientX-touch.clientX;if(Math.abs(delta)>48&&Math.abs(delta)>Math.abs(p.clientY-touch.clientY)*1.4)choose(current-Math.sign(delta));touch=null},{passive:true});
+document.addEventListener("keydown",e=>{if(e.target.type==='file')return;if(e.key==='ArrowRight')choose(current+1);if(e.key==='ArrowLeft')choose(current-1)});
+let photoURL;
+byId("clear").onclick=()=>{if(photoURL)URL.revokeObjectURL(photoURL);photoURL=null;phone.classList.remove("photo");phone.style.removeProperty("--photo");byId("upload").value="";byId("clear").hidden=true};
+byId("upload").onchange=e=>{
+ const file=e.target.files[0];if(!file)return;
+ const photo=new Image(),url=URL.createObjectURL(file);
+ photo.onload=()=>{if(photoURL)URL.revokeObjectURL(photoURL);photoURL=url;phone.style.setProperty("--photo",'url("'+url+'")');phone.classList.add("photo");byId("clear").hidden=false};
+ photo.onerror=()=>{URL.revokeObjectURL(url);show("Try a different image","Choose a JPG, PNG or WebP photo for this preview.")};
+ photo.src=url;
+};
+apps("dock",["whatsapp","telegram","safari","mail"]);
+function openPage(){
+ const name=location.hash.slice(1).toLowerCase();
+ const requested=groups.findIndex(group=>group.title.toLowerCase()===name);
+ choose(requested<0 ? groups.findIndex(group=>group.title==="Personal") : requested);
+}
+window.addEventListener("hashchange",openPage);
+openPage();
+</script>
+</body></html>

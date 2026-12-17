@@ -1,0 +1,577 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		120603A2EA4C58CCD816DFAC /* AWorthyInboxWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = BAE1B9EC6FE38120B62E0F43 /* AWorthyInboxWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		147F6707D203F5D7BB2C586C /* InboxCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69DDC0DDB86536EFA93ACA90 /* InboxCore.swift */; };
+		21F70AC661A3092629D6FE18 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 77B06AD6F05E601390F26E34 /* SwiftUI.framework */; };
+		2B0E83323A78697BF915210C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3D6C8803C2CFA0CA8E2CB8BD /* Assets.xcassets */; };
+		2D2EFCDA88C0F84AD4C1DAD3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CE289E8FF24E0878C6463708 /* Foundation.framework */; };
+		452B138DDA64C88F9020BE20 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E85C205E1917F6DF33A78E16 /* Assets.xcassets */; };
+		700595AC2716646C7E3EF43E /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 77B06AD6F05E601390F26E34 /* SwiftUI.framework */; };
+		79A7894BD69BE1C7280DED39 /* InboxApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3D1DD64E6581C523F827022 /* InboxApp.swift */; };
+		84744600A78B72DBC0FAF185 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B9F25FF574CFE5D5210DA63 /* UserNotifications.framework */; };
+		9A1553E83D9712A42A54DD57 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CE289E8FF24E0878C6463708 /* Foundation.framework */; };
+		9B044AA76BB31FA9E2616CE9 /* InboxWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D35F9AA31CD7433A5B3275B /* InboxWidget.swift */; };
+		A4B18F7A26B23D16F366D29D /* InboxModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A5E0EBF4DAEF01764308C6 /* InboxModel.swift */; };
+		A926F0AD1422E0799EADF07D /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BFA340BAD22E982AB1093B79 /* AppIntents.framework */; };
+		B5E013E89D8AA357BF242228 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 51A3960BF6A8ED11F1C418ED /* OFL.txt */; };
+		C7357FE87ADDA5BB349B4578 /* Nunito.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 59F9B9FFB8D5958A84095C11 /* Nunito.ttf */; };
+		CC2E98E895251AD6EB589DB0 /* Delivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22E06D1C5499DE44110C03C8 /* Delivery.swift */; };
+		D93DD9037147C991463F2549 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3081230034DB8F593C9B0D6A /* WidgetKit.framework */; };
+		E7AB5B3F7C13C1273C78CF66 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A908CA20CC6088160D54CC5 /* InboxView.swift */; };
+		FFAE7469895445938C223953 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F3D61722B07A0E4A599C64 /* SetupView.swift */; };
+		A808C544731D4C22A11164BB /* NotificationArt in Resources */ = {isa = PBXBuildFile; fileRef = C3134A9EB33949DE803840F9 /* NotificationArt */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5CFD2BDC591AF28B9A8EDD12 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A454F47A06D933E7FF44704C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 678FEF61869A1E7D1F2CC380;
+			remoteInfo = AWorthyInboxWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		16547E9E7D4B02BF8F1DC8A1 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				120603A2EA4C58CCD816DFAC /* AWorthyInboxWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		11A5E0EBF4DAEF01764308C6 /* InboxModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxModel.swift; sourceTree = "<group>"; };
+		22E06D1C5499DE44110C03C8 /* Delivery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Delivery.swift; sourceTree = "<group>"; };
+		302F2CF011F8D1F732219976 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		3081230034DB8F593C9B0D6A /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		3D6C8803C2CFA0CA8E2CB8BD /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		51A3960BF6A8ED11F1C418ED /* OFL.txt */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
+		57166FDDA6D255C90EE484C0 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		59F3D61722B07A0E4A599C64 /* SetupView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
+		59F9B9FFB8D5958A84095C11 /* Nunito.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; path = Nunito.ttf; sourceTree = "<group>"; };
+		69DDC0DDB86536EFA93ACA90 /* InboxCore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxCore.swift; sourceTree = "<group>"; };
+		6A908CA20CC6088160D54CC5 /* InboxView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
+		6B9F25FF574CFE5D5210DA63 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
+		77B06AD6F05E601390F26E34 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		9A19363C3885ABC509EE17AC /* AWorthyInbox.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AWorthyInbox.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9D35F9AA31CD7433A5B3275B /* InboxWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxWidget.swift; sourceTree = "<group>"; };
+		BAE1B9EC6FE38120B62E0F43 /* AWorthyInboxWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AWorthyInboxWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		BFA340BAD22E982AB1093B79 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
+		CE289E8FF24E0878C6463708 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		D3D1DD64E6581C523F827022 /* InboxApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxApp.swift; sourceTree = "<group>"; };
+		E85C205E1917F6DF33A78E16 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C3134A9EB33949DE803840F9 /* NotificationArt */ = {isa = PBXFileReference; lastKnownFileType = folder; path = NotificationArt; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		32926C875275135A7F218CA2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2D2EFCDA88C0F84AD4C1DAD3 /* Foundation.framework in Frameworks */,
+				A926F0AD1422E0799EADF07D /* AppIntents.framework in Frameworks */,
+				84744600A78B72DBC0FAF185 /* UserNotifications.framework in Frameworks */,
+				700595AC2716646C7E3EF43E /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B920A981D224A658D587076A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9A1553E83D9712A42A54DD57 /* Foundation.framework in Frameworks */,
+				D93DD9037147C991463F2549 /* WidgetKit.framework in Frameworks */,
+				21F70AC661A3092629D6FE18 /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0E4F8F192ABB3C94B05AEF95 /* Inbox */ = {
+			isa = PBXGroup;
+			children = (
+				302F2CF011F8D1F732219976 /* Info.plist */,
+				D3D1DD64E6581C523F827022 /* InboxApp.swift */,
+				69DDC0DDB86536EFA93ACA90 /* InboxCore.swift */,
+				6A908CA20CC6088160D54CC5 /* InboxView.swift */,
+				22E06D1C5499DE44110C03C8 /* Delivery.swift */,
+				59F3D61722B07A0E4A599C64 /* SetupView.swift */,
+				11A5E0EBF4DAEF01764308C6 /* InboxModel.swift */,
+				AB3A78E710EA5AD8AD4E097C /* Resources */,
+			);
+			name = Inbox;
+			path = Inbox;
+			sourceTree = "<group>";
+		};
+		2D8863EB26683EFCC19389C4 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				CE289E8FF24E0878C6463708 /* Foundation.framework */,
+				BFA340BAD22E982AB1093B79 /* AppIntents.framework */,
+				6B9F25FF574CFE5D5210DA63 /* UserNotifications.framework */,
+				77B06AD6F05E601390F26E34 /* SwiftUI.framework */,
+				3081230034DB8F593C9B0D6A /* WidgetKit.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		49E1467B19070B1F2915FD7A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				9A19363C3885ABC509EE17AC /* AWorthyInbox.app */,
+				BAE1B9EC6FE38120B62E0F43 /* AWorthyInboxWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		8A2F249375F6C96F49053FA4 = {
+			isa = PBXGroup;
+			children = (
+				49E1467B19070B1F2915FD7A /* Products */,
+				F4C76A93A32194CAD58AC711 /* Frameworks */,
+				0E4F8F192ABB3C94B05AEF95 /* Inbox */,
+				8D2A8A7DEBE3C05C8F26569F /* Widget */,
+			);
+			sourceTree = "<group>";
+		};
+		8D2A8A7DEBE3C05C8F26569F /* Widget */ = {
+			isa = PBXGroup;
+			children = (
+				57166FDDA6D255C90EE484C0 /* Info.plist */,
+				9D35F9AA31CD7433A5B3275B /* InboxWidget.swift */,
+				3D6C8803C2CFA0CA8E2CB8BD /* Assets.xcassets */,
+			);
+			name = Widget;
+			path = Widget;
+			sourceTree = "<group>";
+		};
+		AB3A78E710EA5AD8AD4E097C /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				E85C205E1917F6DF33A78E16 /* Assets.xcassets */,
+				C3134A9EB33949DE803840F9 /* NotificationArt */,
+				59F9B9FFB8D5958A84095C11 /* Nunito.ttf */,
+				51A3960BF6A8ED11F1C418ED /* OFL.txt */,
+			);
+			name = Resources;
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		F4C76A93A32194CAD58AC711 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				2D8863EB26683EFCC19389C4 /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		08476F91058BC24AB2F7097E /* AWorthyInbox */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F6F9D5A22DC5812F94BA0643 /* Build configuration list for PBXNativeTarget "AWorthyInbox" */;
+			buildPhases = (
+				A6B262D9B4E1730120168232 /* Sources */,
+				32926C875275135A7F218CA2 /* Frameworks */,
+				E988F4F3D4613D1CBD96BB13 /* Resources */,
+				16547E9E7D4B02BF8F1DC8A1 /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6BEC5C8AA6AAA54ED9583FC3 /* PBXTargetDependency */,
+			);
+			name = AWorthyInbox;
+			productName = AWorthyInbox;
+			productReference = 9A19363C3885ABC509EE17AC /* AWorthyInbox.app */;
+			productType = "com.apple.product-type.application";
+		};
+		678FEF61869A1E7D1F2CC380 /* AWorthyInboxWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B45042A9DC72A90C176C1595 /* Build configuration list for PBXNativeTarget "AWorthyInboxWidget" */;
+			buildPhases = (
+				25B4272979005F0AD30F99CD /* Sources */,
+				B920A981D224A658D587076A /* Frameworks */,
+				7ACF0D3AAA9CB7556A5AAF55 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AWorthyInboxWidget;
+			productName = AWorthyInboxWidget;
+			productReference = BAE1B9EC6FE38120B62E0F43 /* AWorthyInboxWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A454F47A06D933E7FF44704C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					08476F91058BC24AB2F7097E = {
+						CreatedOnToolsVersion = 16.0;
+						ProvisioningStyle = Automatic;
+					};
+					678FEF61869A1E7D1F2CC380 = {
+						CreatedOnToolsVersion = 16.0;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 640D80CA360618F60E593053 /* Build configuration list for PBXProject "A-Worthy Inbox" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 8A2F249375F6C96F49053FA4;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 49E1467B19070B1F2915FD7A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				08476F91058BC24AB2F7097E /* AWorthyInbox */,
+				678FEF61869A1E7D1F2CC380 /* AWorthyInboxWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7ACF0D3AAA9CB7556A5AAF55 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2B0E83323A78697BF915210C /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E988F4F3D4613D1CBD96BB13 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				452B138DDA64C88F9020BE20 /* Assets.xcassets in Resources */,
+				A808C544731D4C22A11164BB /* NotificationArt in Resources */,
+				C7357FE87ADDA5BB349B4578 /* Nunito.ttf in Resources */,
+				B5E013E89D8AA357BF242228 /* OFL.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		25B4272979005F0AD30F99CD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9B044AA76BB31FA9E2616CE9 /* InboxWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A6B262D9B4E1730120168232 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				79A7894BD69BE1C7280DED39 /* InboxApp.swift in Sources */,
+				147F6707D203F5D7BB2C586C /* InboxCore.swift in Sources */,
+				E7AB5B3F7C13C1273C78CF66 /* InboxView.swift in Sources */,
+				CC2E98E895251AD6EB589DB0 /* Delivery.swift in Sources */,
+				FFAE7469895445938C223953 /* SetupView.swift in Sources */,
+				A4B18F7A26B23D16F366D29D /* InboxModel.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		6BEC5C8AA6AAA54ED9583FC3 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = AWorthyInboxWidget;
+			target = 678FEF61869A1E7D1F2CC380 /* AWorthyInboxWidget */;
+			targetProxy = 5CFD2BDC591AF28B9A8EDD12 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		035691EB6711C201060356B8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				AW_INBOX_IDENTIFIER = "sg.aworthy.inbox.air.team$(DEVELOPMENT_TEAM)";
+
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.2;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		0B9B92CB0DD8397746DB4C77 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Inbox/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AW_INBOX_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		1D208EF48E28C68902B2B1F7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Widget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AW_INBOX_IDENTIFIER).widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		9AB90184C928E1DE11760099 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				AW_INBOX_IDENTIFIER = "sg.aworthy.inbox.air.team$(DEVELOPMENT_TEAM)";
+
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.2;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B6B2F8BE8D2EA4A9EA092E68 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Inbox/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AW_INBOX_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C9B5E076D5587100FE0AF726 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Widget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AW_INBOX_IDENTIFIER).widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		640D80CA360618F60E593053 /* Build configuration list for PBXProject "A-Worthy Inbox" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9AB90184C928E1DE11760099 /* Debug */,
+				035691EB6711C201060356B8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B45042A9DC72A90C176C1595 /* Build configuration list for PBXNativeTarget "AWorthyInboxWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1D208EF48E28C68902B2B1F7 /* Release */,
+				C9B5E076D5587100FE0AF726 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F6F9D5A22DC5812F94BA0643 /* Build configuration list for PBXNativeTarget "AWorthyInbox" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0B9B92CB0DD8397746DB4C77 /* Release */,
+				B6B2F8BE8D2EA4A9EA092E68 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A454F47A06D933E7FF44704C /* Project object */;
+}

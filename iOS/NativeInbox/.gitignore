@@ -1,0 +1,13 @@
+# Only use local, unsigned artwork from the portable kit.
+*.png
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.ipa
+*.app/
+*.xcarchive/
+*.xcresult/
+*.xcconfig
