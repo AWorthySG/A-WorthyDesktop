@@ -1,10 +1,23 @@
-# A-Worthy Inbox 2.0 for iPhone
+# A-Worthy Inbox 3.0 for iPhone
 
 The yellow bell identifies A-Worthy Inbox. Each new alert names the source app and includes its matching mascot as a thumbnail. The nine sources are WhatsApp, Telegram, Messages, Mail, Facebook, Instagram, ChatGPT, Claude and Rednote (小红书). iOS controls thumbnail visibility and placement. The optional Lock Screen widget opens the inbox without displaying message text or an unread count.
 
 The thumbnail comes from a local PNG in NotificationArt. The app can deliver text alone if the artwork is unavailable or iOS rejects the attachment. Existing notifications keep their original appearance. When updating an existing installation with the same bundle identifier, keep your current Shortcuts automation.
 
-## Using Inbox 2.0
+## Using Inbox 3.0
+
+- **Smart order** puts starred conversations first, then Family, Teaching, Administration, Development, Social, Other and Promotions. Choose **By date** or **By app** to switch back. An existing By app preference is preserved.
+- Tap the coloured label on a preview to assign its conversation to a category. **Automatic** restores on-device keyword and app matching. Family is manual. Rules apply to every notification with the same app and title. Check for shared names before muting.
+- In **Search → Filters**, combine an app, sender, category and date range with a keyword and any tab. Searching All includes snoozed items. Date ranges include both days.
+- Swipe right and choose **Needs a reply**. Review outstanding items in **To reply**. They stay until resolved or dismissed. One daily 6 pm reminder covers the whole list while it has entries. Use **Reply done** after replying in the source app.
+- Open a preview and use **Conversation** to mute it for 1, 8 or 24 hours, or mark the whole conversation read across dates. **Undo** restores the unread flags for eight seconds. It does not resend notifications or change messages received after the action.
+- The bell menu offers a 60 or 90 minute **Teaching timer**. Only VIPs can interrupt through incoming A-Worthy banners during that period. At the end, the previous mode resumes. Tap the class notification or open **Clipboard → Class recap** to review received previews. The last lesson remains available until another starts. Choose **End now** to finish early. The regular Teaching mode continues to use the app list below.
+- **Clipboard → Daily briefing** opens a live overview. Tap a count or category to narrow the list. Optional daily reminders at 8 am and 8 pm open this view. Turn either on under **Gear → Rules**. Times use the local clock.
+- Under **Gear → Rules**, temporarily mute Promotions or hide names and text on new A-Worthy notifications. Turning on private previews also protects pending snoozes. Already delivered alerts stay unchanged. A conversation mute overrides VIP. VIPs bypass a general Promotions mute. Original app notifications are managed separately in iOS.
+- **Gear → Health** compares sources that have sent previews to local samples. A sample tests only Inbox delivery. A real import confirms receipt in Inbox. A banner request confirms acceptance by iOS. Neither proves that you saw a banner.
+- To add a Home Screen widget, touch and hold an empty space, choose **Edit → Add Widget** and search for **A-Worthy Inbox**. The small size shows your four busiest sources and the medium size shows all nine. Counts refer to unread Inbox previews. The widget uses a local [shared keychain group](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps) for counts and update time only. [WidgetKit refresh timing](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date) can delay changes. The Lock Screen widget stays a private launcher.
+
+### Other controls
 
 - Tap **Unread**, **VIP**, **Saved** or **Later** to filter previews. The counts belong to this Inbox. Tap **All** for the current feed. Search covers snoozed entries too.
 - Tap a conversation to see actions, or **Show earlier** to expand a group. The star prioritises the same app and notification title. Titles can represent people or groups. These rules do not use the Contacts app. Remove a VIP with its star or in **Settings → Shortcuts**.
@@ -13,7 +26,7 @@ The thumbnail comes from a local PNG in NotificationArt. The app can deliver tex
 - Reading or dismissing a preview removes its matching A-Worthy notification. Long-press a new A-Worthy alert for authenticated actions to mark read, save or snooze for 15 minutes. The original app has independent read status and notifications.
 - The badge counts all unread Inbox entries, including unread snoozes. For older installations, tap the gear and choose **Enable badges**. If iOS still has badges off, use **Notification settings → Badges**. Shortcuts forwarding identical payloads within eight seconds produces one alert. Two genuinely identical messages in that interval can also be combined.
 
-The bell menu starts in **All alerts**. You can change it at any time. VIPs pass through every mode. Other previews are still stored and searchable. A mode change does not replay earlier banners.
+The bell menu starts in **All alerts**. You can change it at any time. VIPs pass through every mode unless individually muted. Other previews are still stored and searchable. A mode change does not replay earlier banners.
 
 | Mode | New banners allowed |
 | --- | --- |
@@ -48,7 +61,7 @@ Keep personal signing changes local. The installer can read `AW_PERSONAL_TEAM` f
 
 ## What stays free
 
-You can use your Apple Account in Xcode as a Personal Team. Apple issues a free development profile for seven days. The app can stay installed after that, but you need to rebuild and reinstall it before you can use it again. Keep Scriptable as the fallback while trialling the native app. The app has no subscription, remote push server or automatic renewal. See [Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account/).
+You can use your Apple Account in Xcode as a Personal Team. Apple issues a free development profile for seven days. The app can stay installed after that, but you need to rebuild and reinstall it before you can use it again. Use only one forwarding action per source to avoid duplicate notifications. The app has no subscription, remote push server or automatic renewal. See [Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account/).
 
 ## First install on your own iPhone
 
@@ -94,7 +107,7 @@ The app has no direct access to other apps’ alerts. **Accept previews from Sho
 4. A real incoming alert can now produce both a native and Scriptable banner. Confirm the new banner, preview text and tap behaviour before expanding this test to Telegram, WhatsApp, Messages, Mail, Facebook, Instagram, ChatGPT and Claude. Never include Scriptable or A-Worthy Inbox as a source. Leave Calendar alone.
 5. To stop testing, disable the separate trial automation and turn off **Accept previews from Shortcuts**. The original setup remains available. Test banners can be removed with **Clear test alerts**.
 
-The native inbox starts empty. It does not migrate Scriptable history. Regular entries expire after seven days. Saved items persist across updates with the same identifier until you unsave or dismiss them. Previews are excluded from backups. Read and saved states apply only to this inbox.
+The native inbox starts empty. It does not migrate Scriptable history. Regular entries expire after seven days. Saved items and unresolved follow-ups persist across updates with the same identifier until you unsave or dismiss them. Previews are excluded from backups. Read and saved states apply only to this inbox.
 
 ## Open the source app from an entry
 

@@ -18,7 +18,8 @@ struct InboxAlerts {
     }
 
     static let local = InboxAlerts(schedule: { entry, delay in
-        try await Delivery.post(Banner(entry), after: delay)
+        let prefs = try await InboxStore.shared.preferences()
+        try await Delivery.post(Banner(entry, privatePreview: prefs.privacy), after: delay)
     }, remove: { ids, cancelPending in
         guard !ids.isEmpty else { return }
         let names = identifiers(ids)
@@ -35,6 +36,12 @@ struct InboxAlerts {
     @Published var entries = [InboxEntry]()
     @Published var preferences = InboxPreferences()
     @Published var showSetup = false
+    @Published var showBriefing = false
+    @Published var briefingLesson = false
+    @Published var replyFilterRequested = false
+    @Published private(set) var undoReadCount = 0
+    private var lastRead: Set<UUID> = []
+    private var eraseUndo: Task<Void, Never>?
     @Published var focus: UUID?
     @Published var problem: String?
     private var latestChange: Task<Void, Never>?
@@ -72,7 +79,114 @@ struct InboxAlerts {
     func toggleSaved(_ e: InboxEntry) { change { try await $0.setSaved(e.id, to: !e.saved) } }
     func toggleVIP(_ e: InboxEntry) { change { try await $0.toggleVIP(e) } }
     func removeVIP(_ key: String) { change { try await $0.removeVIP(key) } }
-    func setMode(_ mode: InboxMode) { change { try await $0.setMode(mode) } }
+    func setMode(_ mode: InboxMode) {
+        change { store in
+            try await store.setMode(mode)
+            try await Self.schedule(store)
+        }
+    }
+
+    private static func schedule(_ store: InboxStore) async throws {
+        guard store === InboxStore.shared else { return }
+        guard await SummaryScheduler.shared.refresh() else { throw DeliveryIssue.reminder }
+    }
+
+    func startTeaching(minutes: Int) {
+        guard minutes == 60 || minutes == 90 else { return }
+        change { store in
+            let now = Date()
+            try await store.editPreferences {
+                $0.teachingStarted = now
+                $0.teachingUntil = now.addingTimeInterval(Double(minutes) * 60)
+            }
+            try await Self.schedule(store)
+        }
+    }
+
+    func endTeaching() {
+        change({ store in
+            try await store.editPreferences { prefs in
+                if prefs.isTeaching() { prefs.teachingUntil = Date() }
+            }
+            try await Self.schedule(store)
+        }, after: { [weak self] in
+            self?.briefingLesson = true
+            self?.showBriefing = true
+        })
+    }
+
+    func setBrief(morning: Bool, enabled: Bool) {
+        change { store in
+            try await store.editPreferences {
+                if morning { $0.morningBrief = enabled } else { $0.eveningBrief = enabled }
+            }
+            try await Self.schedule(store)
+        }
+    }
+
+    func setPrivacy(_ on: Bool) {
+        change { store in
+            try await store.editPreferences { $0.privacy = on }
+            if on && store === InboxStore.shared { try await Delivery.protectSnoozes() }
+        }
+    }
+
+    func mutePromotions(until date: Date?) {
+        change { try await $0.editPreferences { $0.promotionsMutedUntil = date } }
+    }
+
+    func setCategory(_ category: InboxCategory?, for entry: InboxEntry) {
+        guard entry.canVIP else { return }
+        change { try await $0.editPreferences { $0.categoryRules[entry.conversationKey] = category } }
+    }
+
+    func clearCategory(_ key: String) {
+        change { try await $0.editPreferences { $0.categoryRules[key] = nil } }
+    }
+
+    func mute(_ entry: InboxEntry, until date: Date?) {
+        guard entry.canVIP else { return }
+        change { try await $0.editPreferences { $0.mutes[entry.conversationKey] = date } }
+    }
+
+    func clearMute(_ key: String) {
+        change { try await $0.editPreferences { $0.mutes[key] = nil } }
+    }
+
+    func toggleReply(_ entry: InboxEntry) {
+        change { store in
+            guard let current = try await store.entry(entry.id) else { return }
+            try await store.setNeedsReply(entry.id, to: !current.needsReply)
+            try await Self.schedule(store)
+        }
+    }
+
+    func markConversationRead(_ entry: InboxEntry) {
+        let ids = Set(entries.filter { !$0.read && $0.conversationKey == entry.conversationKey }.map(\.id))
+        guard !ids.isEmpty else { return }
+        change({ [alerts] store in
+            try await store.setRead(ids, to: true)
+            alerts.remove(ids, false)
+        }, after: { [weak self] in
+            self?.eraseUndo?.cancel()
+            self?.lastRead = ids
+            self?.undoReadCount = ids.count
+            self?.eraseUndo = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                self?.undoReadCount = 0
+                self?.lastRead.removeAll()
+            }
+        })
+    }
+
+    func undoConversation() {
+        let ids = lastRead
+        guard !ids.isEmpty else { return }
+        eraseUndo?.cancel()
+        lastRead.removeAll()
+        undoReadCount = 0
+        change { try await $0.setRead(ids, to: false) }
+    }
 
     func toggleRead(_ e: InboxEntry) {
         if e.read { change { try await $0.setRead([e.id], to: false) } }
@@ -83,12 +197,14 @@ struct InboxAlerts {
         change { [alerts] store in
             try await store.remove(e.id)
             alerts.remove([e.id], true)
+            if e.needsReply { try await Self.schedule(store) }
         }
     }
 
     func restore(_ e: InboxEntry) {
         change { [alerts] store in
             try await store.insert(e)
+            if e.needsReply { try await Self.schedule(store) }
             if let until = e.snoozedUntil, until > Date() {
                 do { try await alerts.schedule(e, max(1, until.timeIntervalSinceNow)) }
                 catch {
@@ -132,6 +248,7 @@ struct InboxAlerts {
 
     func follow(_ id: UUID) {
         showSetup = false
+        showBriefing = false
         change({ [alerts] store in
             try await store.setRead([id], to: true)
             alerts.remove([id], false)

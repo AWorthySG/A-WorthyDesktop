@@ -38,6 +38,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 } else if let choice = InboxAction(rawValue: action) {
                     await InboxModel.shared.handle(choice, id: id)
                 }
+            } else if action == UNNotificationDefaultActionIdentifier, Digest.ids.contains(key) {
+                let model = InboxModel.shared
+                model.showSetup = false
+                if key == Digest.replies {
+                    model.showBriefing = false
+                    model.replyFilterRequested = true
+                } else {
+                    model.briefingLesson = key == Digest.lesson
+                    model.showBriefing = true
+                }
             } else if action == UNNotificationDefaultActionIdentifier,
                       Delivery.sampleIDs.contains(key) || key == InboxHealth.renewalID {
                 InboxModel.shared.showSetup = true
@@ -65,7 +75,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     private static func checkReminder() async -> Bool {
         let center = UNUserNotificationCenter.current()
         let entry = InboxEntry(source: .telegram, title: "Snooze check", subtitle: "", body: "Sample")
-        let banner = Banner(entry)
+        let hidden = (try? await InboxStore.shared.preferences().privacy) ?? true
+        let banner = Banner(entry, privatePreview: hidden)
         defer { InboxAlerts.local.remove([entry.id], true) }
         do {
             try await InboxAlerts.local.schedule(entry, 900)
@@ -73,6 +84,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             guard let request = pending.first(where: { $0.identifier == banner.id }),
                   banner.matches(request), request.content.categoryIdentifier == InboxAction.category,
                   (request.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval == 900 else { return false }
+            let protected = Banner(entry, privatePreview: true)
+            try await Delivery.post(protected, after: 900)
+            let revised = await center.pendingNotificationRequests().filter { $0.identifier == banner.id }
+            guard revised.count == 1, protected.matches(revised[0]), revised[0].content.subtitle.isEmpty,
+                  !revised[0].content.body.contains("Sample") else { return false }
             InboxAlerts.local.remove([entry.id], true)
             let remaining = await center.pendingNotificationRequests()
             return !remaining.contains { $0.identifier == banner.id }
@@ -114,7 +130,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             let categories = await center.notificationCategories()
             let actions = categories.first { $0.identifier == InboxAction.category }?.actions.count ?? 0
             let prefs = try? await InboxStore.shared.preferences()
+            await Delivery.updateBadge()
+            let totals = try? await InboxStore.shared.unreadBySource()
+            let snapshot = CountSnapshot.read()
+            let verifiedCounts = totals.map { counts in
+                CountSnapshot(Dictionary(uniqueKeysWithValues: counts.map { ($0.key.rawValue, $0.value) })).counts == snapshot?.counts
+            } ?? false
             let output: [String: Any] = [
+                "widgetCountsMatch": verifiedCounts,
+                "realSources": Source.allCases.filter { InboxHealth.receipt($0) != nil }.count,
+                "activeOrder": UserDefaults.standard.bool(forKey: "groupInboxByApp") ? "app" :
+                    (UserDefaults.standard.object(forKey: "priorityInbox") as? Bool ?? true ? "priority" : "date"),
+                "privacy": prefs?.privacy ?? false,
+                "briefingsOptIn": prefs?.morningBrief == true || prefs?.eveningBrief == true,
+                "timedLesson": prefs?.isTeaching() ?? false,
                 "snoozeChecked": mode == "verify", "snoozePassed": snooze,
                 "badges": settings.badgeSetting == .enabled, "quickActions": actions,
                 "expiryFound": InboxHealth.expiry != nil, "renewalScheduled": renewal,
@@ -177,6 +206,9 @@ struct InboxApp: App {
                 .sheet(isPresented: $model.showSetup) {
                     SetupView()
                 }
+                .sheet(isPresented: $model.showBriefing) {
+                    BriefingView(model: model)
+                }
                 .alert("A-Worthy Inbox", isPresented: Binding(
                     get: { model.problem != nil },
                     set: { if !$0 { model.problem = nil } }
@@ -190,6 +222,7 @@ struct InboxApp: App {
                     guard phase == .active else { return }
                     model.refresh()
                     await InboxHealth.renewIfNeeded()
+                    _ = await SummaryScheduler.shared.refresh()
                 }
                 .privacySensitive()
                 .overlay {

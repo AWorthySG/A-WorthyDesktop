@@ -68,9 +68,53 @@ enum InboxMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+enum InboxCategory: String, Codable, CaseIterable, Sendable {
+    case family, teaching, administration, development, social, promotions, other
+
+    var label: String { rawValue.capitalized }
+
+    // Bounded preview text only. Never infer relationships from names, contacts or message content.
+    private static let keywords: [(InboxCategory, Set<String>)] = [
+        (.promotions, ["promo", "promos", "promotion", "promotions", "discount", "discounts", "sale",
+                       "voucher", "vouchers", "coupon", "coupons", "cashback", "giveaway", "unsubscribe"]),
+        (.administration, ["invoice", "payment", "receipt", "paynow", "transfer", "billing", "renewal",
+                           "appointment", "booking", "transaction", "refund", "gst", "otp"]),
+        (.teaching, ["lesson", "lessons", "class", "classes", "homework", "assignment", "student",
+                     "students", "tuition", "tutor", "tutorial", "worksheet", "exam", "revision", "lms",
+                     "economics", "econs", "whiteboard", "timetable", "marking"]),
+        (.development, ["github", "codex", "xcode", "repository", "commit", "deployment", "deploy",
+                        "debug", "build", "compiler", "swiftui", "branch", "vercel"])
+    ]
+
+    fileprivate static func infer(_ entry: InboxEntry) -> InboxCategory {
+        let text = (entry.title + " " + entry.subtitle + " " + entry.body).lowercased()
+        let words = Set(text.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        for (category, terms) in keywords where !terms.isDisjoint(with: words) {
+            return category
+        }
+        if text.contains("优惠券") || text.contains("限时折扣") || text.contains("% off") { return .promotions }
+        if text.contains("缴费") || text.contains("发票") || text.contains("收款") { return .administration }
+        if text.contains("补习") || text.contains("作业") || text.contains("上课") { return .teaching }
+        if text.contains("pull request") || text.contains("代码") { return .development }
+        switch entry.source {
+        case .chatgpt, .claude: return .development
+        case .instagram, .facebook, .rednote: return .social
+        case .whatsapp, .messages, .telegram, .mail: return .other
+        }
+    }
+}
+
 struct InboxPreferences: Codable, Sendable, Equatable {
     var mode: InboxMode = .all
     var vipKeys: Set<String> = []
+    var categoryRules: [String: InboxCategory] = [:]
+    var mutes: [String: Date] = [:]
+    var promotionsMutedUntil: Date?
+    var privacy = false
+    var teachingStarted: Date?
+    var teachingUntil: Date?
+    var morningBrief = false
+    var eveningBrief = false
 
     static func vipLabel(_ key: String) -> String {
         let fields = key.split(separator: ":", maxSplits: 2)
@@ -83,8 +127,62 @@ struct InboxPreferences: Codable, Sendable, Equatable {
         entry.canVIP && vipKeys.contains(entry.conversationKey)
     }
 
-    func allows(_ entry: InboxEntry) -> Bool {
-        isVIP(entry) || mode.allows(entry.source)
+    func category(for entry: InboxEntry) -> InboxCategory {
+        categoryRules[entry.conversationKey] ?? InboxCategory.infer(entry)
+    }
+
+    func priority(for entry: InboxEntry) -> Int {
+        if isVIP(entry) { return 7 }
+        switch category(for: entry) {
+        case .family: return 6
+        case .teaching: return 5
+        case .administration: return 4
+        case .development: return 3
+        case .social: return 2
+        case .other: return 1
+        case .promotions: return 0
+        }
+    }
+
+    func isTeaching(at time: Date = Date()) -> Bool {
+        guard let teachingUntil, time < teachingUntil else { return false }
+        return teachingStarted.map { $0 <= time } ?? true
+    }
+
+    // A timed session preserves the previous mode. No background timer is required.
+    func effectiveMode(at time: Date = Date()) -> InboxMode {
+        isTeaching(at: time) ? .teaching : mode
+    }
+
+    func isMuted(_ entry: InboxEntry, at time: Date = Date()) -> Bool {
+        if let until = mutes[entry.conversationKey], until > time { return true }
+        guard let until = promotionsMutedUntil, until > time, !isVIP(entry) else { return false }
+        return category(for: entry) == .promotions
+    }
+
+    func allows(_ entry: InboxEntry, at time: Date = Date()) -> Bool {
+        guard !isMuted(entry, at: time) else { return false }
+        if isVIP(entry) { return true }
+        return !isTeaching(at: time) && mode.allows(entry.source)
+    }
+}
+
+// Missing fields are expected on devices upgrading in place. Keep the memberwise
+// initializer and synthesized encoder while decoding old preferences conservatively.
+extension InboxPreferences {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try values.decodeIfPresent(InboxMode.self, forKey: .mode) ?? .all
+        vipKeys = try values.decodeIfPresent(Set<String>.self, forKey: .vipKeys) ?? []
+        categoryRules = try values.decodeIfPresent([String: InboxCategory].self, forKey: .categoryRules) ?? [:]
+        mutes = try values.decodeIfPresent([String: Date].self, forKey: .mutes) ?? [:]
+        promotionsMutedUntil = try values.decodeIfPresent(Date.self, forKey: .promotionsMutedUntil)
+        privacy = try values.decodeIfPresent(Bool.self, forKey: .privacy) ?? false
+        teachingStarted = try values.decodeIfPresent(Date.self, forKey: .teachingStarted)
+        teachingUntil = try values.decodeIfPresent(Date.self, forKey: .teachingUntil)
+        morningBrief = try values.decodeIfPresent(Bool.self, forKey: .morningBrief) ?? false
+        eveningBrief = try values.decodeIfPresent(Bool.self, forKey: .eveningBrief) ?? false
     }
 }
 
@@ -97,6 +195,7 @@ struct InboxEntry: Identifiable, Hashable, Codable, Sendable {
     let date: Date
     var read: Bool
     var saved: Bool
+    var needsReply: Bool = false
     var snoozedUntil: Date? = nil
     private var packetDigest: Data?
 
@@ -128,7 +227,8 @@ struct InboxEntry: Identifiable, Hashable, Codable, Sendable {
     }
 
     init(id: UUID = UUID(), source: Source, title: String, subtitle: String, body: String,
-         date: Date = Date(), read: Bool = false, saved: Bool = false, snoozedUntil: Date? = nil) {
+         date: Date = Date(), read: Bool = false, saved: Bool = false, snoozedUntil: Date? = nil,
+         needsReply: Bool = false) {
         self.id = id
         self.source = source
         self.title = Self.clean(title, limit: 96)
@@ -137,11 +237,27 @@ struct InboxEntry: Identifiable, Hashable, Codable, Sendable {
         self.date = date
         self.read = read
         self.saved = saved
+        self.needsReply = needsReply
         self.snoozedUntil = snoozedUntil
         // Two distinct alerts can share the same clipped preview.
         if title != self.title || subtitle != self.subtitle || body != self.body {
             self.packetDigest = Self.digest([source.rawValue, title, subtitle, body])
         }
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        source = try values.decode(Source.self, forKey: .source)
+        title = try values.decode(String.self, forKey: .title)
+        subtitle = try values.decode(String.self, forKey: .subtitle)
+        body = try values.decode(String.self, forKey: .body)
+        date = try values.decode(Date.self, forKey: .date)
+        read = try values.decode(Bool.self, forKey: .read)
+        saved = try values.decode(Bool.self, forKey: .saved)
+        snoozedUntil = try values.decodeIfPresent(Date.self, forKey: .snoozedUntil)
+        packetDigest = try values.decodeIfPresent(Data.self, forKey: .packetDigest)
+        needsReply = try values.decodeIfPresent(Bool.self, forKey: .needsReply) ?? false
     }
 
     enum PacketError: LocalizedError {
@@ -209,11 +325,17 @@ actor InboxStore {
         let url: URL
         let expiry: Date
         let unread: Bool
+        let source: Source
+        let date: Date
+        let needsReply: Bool
 
         init(_ entry: InboxEntry, at url: URL) {
             self.url = url
             expiry = InboxStore.expiry(of: entry)
             unread = !entry.read
+            source = entry.source
+            date = entry.date
+            needsReply = entry.needsReply
         }
     }
     private var index: [UUID: Receipt]?
@@ -239,7 +361,7 @@ actor InboxStore {
     // Keep the v1 name and schema. Older saved entries need no migration.
     // A snooze near the expiry boundary gets one day to be opened after it fires.
     private static func expiry(of entry: InboxEntry) -> Date {
-        if entry.saved { return .distantFuture }
+        if entry.saved || entry.needsReply { return .distantFuture }
         return max(entry.date.addingTimeInterval(lifetime),
                    entry.snoozedUntil?.addingTimeInterval(86_400) ?? .distantPast)
     }
@@ -299,25 +421,37 @@ actor InboxStore {
         return try JSONDecoder().decode(InboxPreferences.self, from: Data(contentsOf: preferenceURL))
     }
 
-    func setMode(_ mode: InboxMode) throws {
+    func editPreferences(_ edit: @Sendable (inout InboxPreferences) -> Void) throws {
         var prefs = try preferences()
-        prefs.mode = mode
+        edit(&prefs)
         try write(prefs, to: preferenceURL)
+    }
+
+    func setMode(_ mode: InboxMode) throws {
+        let time = now()
+        try editPreferences { prefs in
+            prefs.mode = mode
+            // Preserve the elapsed interval for the after-class recap.
+            if prefs.isTeaching(at: time) {
+                prefs.teachingUntil = time
+            } else if let start = prefs.teachingStarted, start > time {
+                prefs.teachingStarted = nil
+                prefs.teachingUntil = nil
+            }
+        }
     }
 
     func toggleVIP(_ entry: InboxEntry) throws {
         guard entry.canVIP else { return }
-        var prefs = try preferences()
-        if !prefs.vipKeys.insert(entry.conversationKey).inserted {
-            prefs.vipKeys.remove(entry.conversationKey)
+        try editPreferences { prefs in
+            if !prefs.vipKeys.insert(entry.conversationKey).inserted {
+                prefs.vipKeys.remove(entry.conversationKey)
+            }
         }
-        try write(prefs, to: preferenceURL)
     }
 
     func removeVIP(_ key: String) throws {
-        var prefs = try preferences()
-        prefs.vipKeys.remove(key)
-        try write(prefs, to: preferenceURL)
+        try editPreferences { $0.vipKeys.remove(key) }
     }
 
     func load() throws -> [InboxEntry] {
@@ -337,6 +471,29 @@ actor InboxStore {
         if index == nil { _ = try load() }
         let time = now()
         return index?.values.lazy.filter { $0.unread && $0.expiry > time }.count ?? 0
+    }
+
+    func unreadBySource() throws -> [Source: Int] {
+        if index == nil { _ = try load() }
+        guard let index else { return [:] }
+        let time = now()
+        var counts = [Source: Int]()
+        for receipt in index.values where receipt.unread && receipt.expiry > time {
+            counts[receipt.source, default: 0] += 1
+        }
+        return counts
+    }
+
+    func sessionCount(from start: Date, through end: Date) throws -> Int {
+        guard start <= end else { return 0 }
+        if index == nil { _ = try load() }
+        let time = now()
+        return index?.values.lazy.filter { $0.date >= start && $0.date <= end && $0.expiry > time }.count ?? 0
+    }
+
+    func replyCount() throws -> Int {
+        if index == nil { _ = try load() }
+        return index?.values.lazy.filter(\.needsReply).count ?? 0
     }
 
     private func path(for id: UUID) throws -> URL? {
@@ -412,6 +569,10 @@ actor InboxStore {
 
     func setSaved(_ id: UUID, to value: Bool) throws {
         try update([id]) { $0.saved = value }
+    }
+
+    func setNeedsReply(_ id: UUID, to value: Bool) throws {
+        try update([id]) { $0.needsReply = value }
     }
 
     func setSnooze(_ id: UUID, until: Date?) throws {

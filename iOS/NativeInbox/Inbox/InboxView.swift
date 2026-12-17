@@ -31,40 +31,128 @@ private struct InboxStyle {
     }
 }
 
-private extension Source {
-    var palette: (start: Int, end: Int, accent: Int, shadow: Int) {
+private extension InboxCategory {
+    var appearance: (symbol: String, start: Int, end: Int, accent: Int, shadow: Int) {
         switch self {
-        case .whatsapp:  (0xd7f5e4, 0xe9fbef, 0x168757, 0x1b413c)
-        case .telegram:  (0xd6edff, 0xebf6ff, 0x2278c6, 0x1e3b5e)
-        case .messages:  (0xeadfff, 0xf4efff, 0x8a55d3, 0x403360)
-        case .mail:      (0xffe3d3, 0xfff1e6, 0xd96336, 0x54363a)
-        case .facebook:  (0xdbe7ff, 0xeef4ff, 0x2367d0, 0x183d73)
-        case .instagram: (0xffe3ec, 0xf6e7ff, 0xb63676, 0x623651)
-        case .chatgpt:   (0xd0f4ee, 0xe5fcf8, 0x11847a, 0x184747)
-        case .rednote:   (0xffdcde, 0xffefea, 0xc72d44, 0x722839)
-        case .claude:    (0xffebd3, 0xfff6eb, 0xba502c, 0x663c32)
+        case .family:         ("heart.fill", 0xffdae3, 0xfff1eb, 0x893355, 0x513047)
+        case .teaching:       ("graduationcap.fill", 0xccf2e5, 0xe5faf1, 0x116046, 0x1b413c)
+        case .administration: ("tray.full.fill", 0xffecb6, 0xfff8e4, 0x754713, 0x4a3c24)
+        case .development:    ("chevron.left.forwardslash.chevron.right", 0xd6edff, 0xe8f9ff, 0x164e82, 0x1e3b5e)
+        case .social:         ("bubble.left.and.bubble.right.fill", 0xddd8ff, 0xf2efff, 0x56368d, 0x403360)
+        case .promotions:     ("tag.fill", 0xe2e5ea, 0xf4f5f7, 0x414e5a, 0x343d48)
+        case .other:          ("square.grid.2x2.fill", 0xffe3d1, 0xfff3ec, 0x804120, 0x583c36)
         }
     }
 }
 
-private enum InboxFilter: String {
-    case all = "All", unread = "Unread", vip = "VIP", saved = "Saved", later = "Later"
+enum InboxFilter: String, CaseIterable {
+    case all = "All", unread = "Unread", vip = "VIP", reply = "To reply", saved = "Saved", later = "Later"
 
+    var title: String { self == .reply ? "Needs a reply" : rawValue }
     var hint: String {
         switch self {
-        case .vip: return "Open an alert and tap the star to prioritise that conversation in every mode."
+        case .vip: return "Open an alert and tap the star to prioritise that conversation."
         case .saved: return "Tap a bookmark to keep an alert on this iPhone until you remove it."
         case .later: return "Open an alert and choose Snooze to bring it back later."
         case .unread: return "You’ve read all your current alerts."
+        case .reply: return "Swipe right on an alert and choose Needs a reply to keep it here."
         case .all: return "Snoozed alerts are in Later."
         }
     }
 }
 
-private enum InboxGroup: Hashable {
-    case day(Date), app(Source)
+struct AlertSearch: Equatable {
+    var term = ""
+    var sender = ""
+    var source: Source?
+    var category: InboxCategory?
+    var from: Date?
+    var through: Date?
+
+    var refinements: Int {
+        [!sender.isEmpty, source != nil, category != nil, from != nil || through != nil].filter { $0 }.count
+    }
+
+    func results(in entries: [InboxEntry], filter: InboxFilter, prefs: InboxPreferences, now: Date) -> [InboxEntry] {
+        let query = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = sender.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = from.map { Calendar.current.startOfDay(for: $0) } ?? .distantPast
+        let end = through.flatMap { Calendar.current.dateInterval(of: .day, for: $0)?.end } ?? .distantFuture
+        let includeSnoozes = !query.isEmpty || refinements > 0
+        let matches = entries.filter { item in
+            guard item.date >= start, item.date < end else { return false }
+            if let source, item.source != source { return false }
+            switch filter {
+            case .all: if !includeSnoozes && item.isSnoozed(at: now) { return false }
+            case .later: if !item.isSnoozed(at: now) { return false }
+            case .vip: if !prefs.isVIP(item) { return false }
+            case .unread: if item.read { return false }
+            case .saved: if !item.saved { return false }
+            case .reply: if !item.needsReply { return false }
+            }
+            if !name.isEmpty && !item.title.localizedStandardContains(name) && !item.subtitle.localizedStandardContains(name) {
+                return false
+            }
+            if let category, prefs.category(for: item) != category { return false }
+            return query.isEmpty || [item.title, item.subtitle, item.source.name, item.body].contains {
+                $0.localizedStandardContains(query)
+            }
+        }
+        if filter == .later {
+            return matches.sorted { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
+        }
+        return matches
+    }
+}
+
+private struct SearchOptions: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var search: AlertSearch
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Match all of these") {
+                    Picker("App", selection: $search.source) {
+                        Text("Any app").tag(nil as Source?)
+                        ForEach(Source.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
+                    }
+                    TextField("Sender or conversation", text: $search.sender).autocorrectionDisabled()
+                    Picker("Category", selection: $search.category) {
+                        Text("Any category").tag(nil as InboxCategory?)
+                        ForEach(InboxCategory.allCases, id: \.self) {
+                            Label($0.label, systemImage: $0.appearance.symbol).tag(Optional($0))
+                        }
+                    }
+                }
+                Section("Received") {
+                    date("From", $search.from, before: search.through ?? .now)
+                    date("Through", $search.through, after: search.from ?? .distantPast)
+                }
+                Button("Clear filters") { search = AlertSearch(term: search.term) }
+            }
+            .font(nunito(16))
+            .navigationTitle("Search filters")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func date(_ title: String, _ value: Binding<Date?>, after: Date = .distantPast, before: Date = .now) -> some View {
+        let range = min(after, before)...before
+        return Group {
+            Toggle(title, isOn: Binding(get: { value.wrappedValue != nil }, set: { value.wrappedValue = $0 ? before : nil }))
+            if value.wrappedValue != nil {
+                DatePicker(title, selection: Binding(get: { value.wrappedValue ?? before }, set: { value.wrappedValue = $0 }),
+                           in: range, displayedComponents: .date)
+            }
+        }
+    }
+}
+
+enum InboxGroup: Hashable {
+    case day(Date), app(Source), priority
     var label: String {
         switch self {
+        case .priority: return "Priority"
         case let .app(source): return source.name
         case let .day(date):
             if Calendar.current.isDateInToday(date) { return "Today" }
@@ -75,13 +163,12 @@ private enum InboxGroup: Hashable {
     }
 }
 
-// Scope an expansion to its section, so opening a chat today doesn't unfold older days.
 private struct Conversation: Hashable {
     let group: InboxGroup
     let key: String
 }
 
-private struct FeedSection {
+struct FeedSection {
     let group: InboxGroup
     let count: Int
     let threads: [[InboxEntry]]
@@ -90,15 +177,20 @@ private struct FeedSection {
         self.group = group
         count = items.count
         if later {
-            // Each reminder has its own return time.
             threads = items.map { [$0] }
         } else {
-            let byName = Dictionary(grouping: items, by: \.conversationKey)
-            threads = byName.values.sorted { lhs, rhs in
-                let a = lhs[0], b = rhs[0]
-                let aVIP = preferences.isVIP(a), bVIP = preferences.isVIP(b)
-                return aVIP == bVIP ? a.date > b.date : aVIP
+            // Rank the whole conversation once, keeping its latest preview on top.
+            let ranked = Dictionary(grouping: items, by: \.conversationKey).values.map { thread in
+                let rank = group == .priority
+                    ? (thread.map(preferences.priority).max() ?? 0)
+                    : (preferences.isVIP(thread[0]) ? 1 : 0)
+                return (rank, thread)
             }
+            threads = ranked.sorted { a, b in
+                if a.0 != b.0 { return a.0 > b.0 }
+                if a.1[0].date != b.1[0].date { return a.1[0].date > b.1[0].date }
+                return a.1[0].id.uuidString < b.1[0].id.uuidString
+            }.map(\.1)
         }
     }
 }
@@ -110,8 +202,10 @@ struct InboxView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var heightClass
     @AppStorage("groupInboxByApp") private var byApp = false
+    @AppStorage("priorityInbox") private var prioritised = true
     @ViewState private var filter = InboxFilter.all
-    @ViewState private var query = ""
+    @ViewState private var search = AlertSearch()
+    @ViewState private var showingSearchOptions = false
     @ViewState private var searching = false
     @FocusState private var searchFocused: Bool
     @ViewState private var expanded: UUID?
@@ -123,32 +217,18 @@ struct InboxView: View {
     private var style: InboxStyle { InboxStyle(dark: scheme == .dark) }
     private var scrollDashboard: Bool { typeSize.isAccessibilitySize || heightClass == .compact }
 
-    private func visible(at now: Date) -> [InboxEntry] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let result = model.entries.filter { item in
-            if !term.isEmpty {
-                return [item.source.name, item.title, item.subtitle, item.body]
-                    .contains { $0.localizedStandardContains(term) }
-            }
-            if filter == .later { return item.isSnoozed(at: now) }
-            if filter == .all && item.isSnoozed(at: now) { return false }
-            switch filter {
-            case .vip: return model.preferences.isVIP(item)
-            case .saved: return item.saved
-            case .unread: return !item.read
-            default: return true
-            }
-        }
-        if filter == .later {
-            return result.sorted { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
-        }
-        return result
+    private var priorityActive: Bool { prioritised && !byApp && filter != .later }
+
+    private func nextChange(_ now: Date) -> Date? {
+        let dates = model.entries.compactMap(\.snoozedUntil) + Array(model.preferences.mutes.values)
+            + [model.preferences.teachingUntil, model.preferences.promotionsMutedUntil].compactMap { $0 }
+        return dates.filter { $0 > now }.min()
     }
 
     var body: some View {
         let now = Date()
-        let items = visible(at: now)
-        let next = model.entries.compactMap(\.snoozedUntil).filter { $0 > now }.min()
+        let items = search.results(in: model.entries, filter: filter, prefs: model.preferences, now: now)
+        let next = nextChange(now)
         VStack(spacing: 10) {
             titleBar(items).padding(.top, 8)
             if !searching && !scrollDashboard { dashboard(at: now) }
@@ -161,7 +241,16 @@ struct InboxView: View {
         .foregroundStyle(style.text)
         .buttonStyle(.plain)
         .safeAreaInset(edge: .bottom) { undoBar }
-        .onChange(of: query) { folded.removeAll() }
+        .sheet(isPresented: $showingSearchOptions) {
+            SearchOptions(search: $search)
+        }
+        .onChange(of: search) { folded.removeAll() }
+        .onChange(of: model.replyFilterRequested, initial: true) {
+            guard model.replyFilterRequested else { return }
+            stopSearching()
+            select(.reply)
+            model.replyFilterRequested = false
+        }
         .onChange(of: model.focus, initial: true) {
             guard let id = model.focus, let item = model.entries.first(where: { $0.id == id }) else { return }
             resetFilters()
@@ -184,16 +273,16 @@ struct InboxView: View {
 
     @ViewBuilder private func titleBar(_ items: [InboxEntry]) -> some View {
         if searching {
-            HStack(spacing: 10) {
+            HStack(spacing: 9) {
                 HStack {
                     Image(systemName: "magnifyingglass")
-                    TextField("Search all alerts", text: $query)
+                    TextField("Search alerts", text: $search.term)
                         .focused($searchFocused)
                         .onAppear { searchFocused = true }
                         .autocorrectionDisabled()
                         .onSubmit { searchFocused = false }
-                    if !query.isEmpty {
-                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    if !search.term.isEmpty {
+                        Button { search.term = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .accessibilityLabel("Clear search")
                     }
                 }
@@ -201,34 +290,61 @@ struct InboxView: View {
                 .background(style.surface, in: RoundedRectangle(cornerRadius: 16))
                 Button("Cancel") { stopSearching() }
             }.font(nunito(16))
+            HStack {
+                Menu {
+                    ForEach(InboxFilter.allCases, id: \.self) { tab in
+                        Button(tab.title) { select(tab) }
+                    }
+                } label: { Label(filter.title, systemImage: "chevron.down").frame(minHeight: 44) }
+                Spacer()
+                Button {
+                    searchFocused = false
+                    showingSearchOptions = true
+                } label: {
+                    Label(search.refinements == 0 ? "Filters" : "Filters (\(search.refinements))",
+                          systemImage: "line.3.horizontal.decrease.circle")
+                }
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(style.surface, in: Capsule())
+            }.font(nunito(16, "ExtraBold"))
         } else {
             HStack(spacing: 7) {
-                mascot("bell").resizable().scaledToFit().frame(width: 42, height: 42)
-                    .accessibilityHidden(true)
+                mascot("bell").resizable().scaledToFit().frame(width: 42, height: 42).accessibilityHidden(true)
                 Text("Inbox")
                     .font(nunito(32, "Black", relativeTo: .title)).tracking(-0.9)
                     .lineLimit(1).minimumScaleFactor(0.5)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("A-Worthy Inbox").accessibilityAddTraits(.isHeader)
-                circle("magnifyingglass", "Search all notifications") {
-                    resetFilters()
-                    searching = true
-                }
-                circle("checkmark.circle", "Mark filtered notifications as read") {
-                    toMark = items.filter { !$0.read }
-                }
-                .disabled(!items.contains { !$0.read })
+                circle("magnifyingglass", "Search notifications") { searching = true }
+                Menu {
+                    Button { briefing(lesson: false) } label: { Label("Daily briefing", systemImage: "sun.max") }
+                    if model.preferences.teachingStarted != nil {
+                        Button { briefing(lesson: true) } label: { Label("Class recap", systemImage: "graduationcap") }
+                    }
+                    Divider()
+                    Button { toMark = items.filter { !$0.read } } label: {
+                        Label("Mark filtered alerts as read", systemImage: "checkmark.circle")
+                    }.disabled(!items.contains { !$0.read })
+                } label: { roundIcon("list.bullet.clipboard") }
+                .menuStyle(.button).accessibilityLabel("Briefings and inbox actions")
                 circle("gearshape", "Notification health and settings") { model.showSetup = true }
             }
         }
     }
 
+    private func briefing(lesson: Bool) {
+        model.briefingLesson = lesson
+        model.showBriefing = true
+    }
+
+    private func roundIcon(_ icon: String) -> some View {
+        Image(systemName: icon).font(.system(size: 19, weight: .semibold))
+            .frame(width: 44, height: 44).background(style.surface, in: Circle())
+            .overlay(Circle().strokeBorder(style.text.opacity(0.10)))
+    }
+
     private func circle(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 19, weight: .semibold))
-                .frame(width: 44, height: 44).background(style.surface, in: Circle())
-                .overlay(Circle().strokeBorder(style.text.opacity(0.10)))
-        }.accessibilityLabel(label)
+        Button(action: action) { roundIcon(icon) }.accessibilityLabel(label)
     }
 
     private func dashboard(at now: Date) -> some View {
@@ -238,6 +354,7 @@ struct InboxView: View {
             HStack(spacing: 8) {
                 tile(.unread, entries.filter { !$0.read }.count, "envelope.fill", 0xc7e5ff, 0x203f62)
                 tile(.vip, entries.filter(model.preferences.isVIP).count, "star.fill", 0xffdf97, 0x57402a)
+                tile(.reply, entries.filter(\.needsReply).count, "arrowshape.turn.up.left.fill", 0xbbeedc, 0x173f3a)
                 tile(.saved, entries.filter(\.saved).count, "bookmark.fill", 0xded4ff, 0x453668)
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -247,9 +364,19 @@ struct InboxView: View {
                     filterButton(.all)
                     filterButton(.later, count: later)
                 }.padding(3).background(style.text.opacity(0.065), in: RoundedRectangle(cornerRadius: 16))
-                modeMenu
+                modeMenu(at: now)
             }
-            if model.preferences.mode != .all {
+            if model.preferences.isTeaching(at: now), let until = model.preferences.teachingUntil {
+                HStack {
+                    Label("VIPs only until \(until.formatted(date: .omitted, time: .shortened))", systemImage: "timer")
+                    Spacer()
+                    Button("End now") { model.endTeaching() }
+                        .padding(.horizontal, 10).frame(minHeight: 44)
+                        .background(style.surface, in: Capsule())
+                }
+                .font(nunito(15, "ExtraBold")).padding(.leading, 12).padding(.trailing, 4)
+                .background(ink(style.dark ? 0x1e3b5e : 0xd6edff), in: Capsule())
+            } else if model.preferences.mode != .all {
                 Text("Only VIPs and selected apps show banners. Other alerts stay in Inbox.")
                     .font(nunito(14, relativeTo: .footnote))
                     .multilineTextAlignment(.leading).foregroundStyle(style.secondary)
@@ -277,7 +404,7 @@ struct InboxView: View {
             .background(shape.fill(LinearGradient(colors: [bg, bg.opacity(0.54)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             .overlay(shape.strokeBorder(active ? style.selected : style.text.opacity(0.06), lineWidth: active ? 2.5 : 1))
         }
-        .accessibilityLabel("\(tab.rawValue), \(count)")
+        .accessibilityLabel("\(tab.title), \(count)")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
@@ -296,24 +423,23 @@ struct InboxView: View {
         }.accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    private var modeLabel: some View {
-        HStack(spacing: 6) {
-            Image(systemName: model.preferences.mode == .all ? "bell" : "bell.badge.fill")
-            Text(model.preferences.mode.label).font(nunito(15, "ExtraBold"))
-                .lineLimit(1).minimumScaleFactor(0.75)
-            Image(systemName: "chevron.down").font(.caption.bold())
-        }
-        .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 49)
-        .background(style.surface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(style.text.opacity(0.1)))
-    }
-
-    private var modeMenu: some View {
-        Menu {
-            Section("Show banners for") {
+    private func modeMenu(at now: Date) -> some View {
+        let current = model.preferences.effectiveMode(at: now)
+        return Menu {
+            Section("Teaching timer · VIP alerts only") {
+                Button("Teach for 60 minutes") { model.startTeaching(minutes: 60) }
+                Button("Teach for 90 minutes") { model.startTeaching(minutes: 90) }
+                if let until = model.preferences.teachingUntil, until > now {
+                    Button("End teaching now") { model.endTeaching() }
+                }
+                if model.preferences.teachingStarted != nil {
+                    Button("Class recap") { briefing(lesson: true) }
+                }
+            }
+            Section(model.preferences.isTeaching(at: now) ? "End timer and switch mode" : "Show banners for") {
                 ForEach(InboxMode.allCases, id: \.self) { mode in
                     Button { model.setMode(mode) } label: {
-                        if model.preferences.mode == mode { Label(mode.label, systemImage: "checkmark") }
+                        if !model.preferences.isTeaching(at: now) && current == mode { Label(mode.label, systemImage: "checkmark") }
                         else { Text(mode.label) }
                         if mode != .all {
                             Text(Source.allCases.filter(mode.allows).map(\.name).joined(separator: ", ") + " + VIPs")
@@ -321,9 +447,18 @@ struct InboxView: View {
                     }
                 }
             }
-        } label: { modeLabel }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: current == .all ? "bell" : "bell.badge.fill")
+                Text(current.label).font(nunito(15, "ExtraBold")).lineLimit(1).minimumScaleFactor(0.75)
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+            .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 49)
+            .background(style.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(style.text.opacity(0.1)))
+        }
         .menuStyle(.button)
-        .accessibilityLabel("Alert mode, \(model.preferences.mode.label)")
+        .accessibilityLabel("Alert mode and teaching timer, \(current.label)")
     }
 
     @ViewBuilder private func rows<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -341,6 +476,7 @@ struct InboxView: View {
     }
 
     private func group(for item: InboxEntry) -> InboxGroup {
+        if priorityActive { return .priority }
         let date = filter == .later ? (item.snoozedUntil ?? item.date) : item.date
         return byApp ? .app(item.source) : .day(Calendar.current.startOfDay(for: date))
     }
@@ -424,9 +560,15 @@ struct InboxView: View {
     }
 
     private func card(_ item: InboxEntry, now: Date, threadCount: Int, threadOpen: Bool, key: Conversation) -> some View {
-        InboxCard(entry: item, style: style, expanded: expanded == item.id, showDay: byApp || filter == .later,
+        InboxCard(entry: item, style: style, expanded: expanded == item.id, showDay: priorityActive || byApp || filter == .later,
                   vip: model.preferences.isVIP(item), sleeping: item.isSnoozed(at: now),
                   threadCount: threadCount, threadOpen: threadOpen,
+                  category: model.preferences.category(for: item),
+                  mutedUntil: model.preferences.mutes[item.conversationKey].flatMap { $0 > now ? $0 : nil },
+                  reply: { model.toggleReply(item) },
+                  categorise: { model.setCategory($0, for: item) },
+                  mute: { model.mute(item, until: $0) },
+                  readThread: { dismissed = nil; model.markConversationRead(item) },
                   toggle: { toggle(item) }, save: { model.toggleSaved(item) },
                   mark: { model.toggleRead(item) }, open: { model.open(item) },
                   remove: { remove(item) }, star: { model.toggleVIP(item) },
@@ -441,6 +583,9 @@ struct InboxView: View {
                 Button("Dismiss", systemImage: "xmark", role: .destructive) { remove(item) }
             }
             .swipeActions(edge: .leading) {
+                Button(item.needsReply ? "Done" : "Needs a reply", systemImage: item.needsReply ? "checkmark" : "arrowshape.turn.up.left") {
+                    model.toggleReply(item)
+                }.tint(.teal)
                 Button(item.read ? "Mark unread" : "Mark read", systemImage: item.read ? "envelope" : "envelope.open") {
                     model.toggleRead(item)
                 }.tint(.blue)
@@ -448,21 +593,35 @@ struct InboxView: View {
             #endif
     }
 
+    private func chooseOrder(app: Bool, priority: Bool) {
+        byApp = app
+        prioritised = priority
+        folded.removeAll()
+        opened.removeAll()
+        expanded = nil
+    }
+
     private var controls: some View {
-        Button {
-            byApp.toggle()
-            folded.removeAll()
-            opened.removeAll()
+        Menu {
+            Button("By date") { chooseOrder(app: false, priority: false) }
+            Button("By app") { chooseOrder(app: true, priority: false) }
+            if filter != .later {
+                Button { chooseOrder(app: false, priority: true) } label: {
+                    Label("Smart order", systemImage: "sparkles")
+                    Text("Rank conversations on this iPhone")
+                }
+            }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: "arrow.up.arrow.down")
-                Text(byApp ? "By app" : "By date")
+                Image(systemName: priorityActive ? "sparkles" : "arrow.up.arrow.down")
+                Text(priorityActive ? "Smart order" : (byApp ? "By app" : "By date"))
+                Image(systemName: "chevron.down").font(.caption.bold())
             }.font(nunito(15, "ExtraBold")).foregroundStyle(style.secondary).frame(minHeight: 44)
-        }.accessibilityHint(byApp ? "Group by date" : "Group by app")
+        }.menuStyle(.button).accessibilityHint("Change inbox order")
     }
 
     @ViewBuilder private var empty: some View {
-        let first = model.entries.isEmpty && query.isEmpty && filter == .all
+        let first = model.entries.isEmpty && !searching && filter == .all
         VStack(spacing: 14) {
             if first {
                 mascot("bell").resizable().scaledToFit().frame(width: 116, height: 116)
@@ -483,14 +642,14 @@ struct InboxView: View {
                         .font(nunito(17, "ExtraBold")).padding(.horizontal, 22).frame(minHeight: 50)
                         .foregroundStyle(style.onSelected).background(style.selected, in: Capsule())
                 }
-                Text("Alerts expire after seven days. Bookmarks stay until removed.")
+                Text("Saved alerts and those needing a reply stay here until you clear them.")
                     .font(nunito(14, relativeTo: .footnote)).foregroundStyle(style.secondary)
             } else {
-                Image(systemName: !query.isEmpty ? "magnifyingglass" : filter == .saved ? "bookmark" : "checkmark.circle")
+                Image(systemName: searching ? "magnifyingglass" : filter == .saved ? "bookmark" : "checkmark.circle")
                     .font(.largeTitle).foregroundStyle(style.secondary)
-                Text(!query.isEmpty ? "No matching alerts" : filter == .unread ? "All caught up" : "Nothing here yet")
+                Text(searching ? "No matching alerts" : filter == .unread ? "All caught up" : "Nothing here yet")
                     .font(nunito(23, "Black"))
-                if query.isEmpty { Text(filter.hint).font(nunito(16)).foregroundStyle(style.secondary) }
+                if !searching { Text(filter.hint).font(nunito(16)).foregroundStyle(style.secondary) }
                 Button("Show all notifications") { resetFilters() }.font(nunito(16, "ExtraBold"))
                     .padding(.horizontal, 16).frame(minHeight: 44)
                     .background(style.surface, in: Capsule())
@@ -499,7 +658,16 @@ struct InboxView: View {
     }
 
     @ViewBuilder private var undoBar: some View {
-        if let dismissed {
+        if dismissed == nil && model.undoReadCount > 0 {
+            HStack {
+                Text("\(model.undoReadCount) marked as read").font(nunito(16))
+                Spacer()
+                Button("Undo") { model.undoConversation() }
+                    .font(nunito(16, "Black")).frame(minWidth: 52, minHeight: 44)
+            }
+            .foregroundStyle(style.onSelected).padding(.horizontal, 18).padding(.vertical, 4)
+            .background(style.selected, in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 16)
+        } else if let dismissed {
             HStack {
                 Text("Alert dismissed").font(nunito(16))
                 Spacer()
@@ -539,7 +707,8 @@ struct InboxView: View {
     }
 
     private func stopSearching() {
-        query = ""
+        showingSearchOptions = false
+        search = AlertSearch()
         searchFocused = false
         searching = false
     }
@@ -559,6 +728,12 @@ private struct InboxCard: View {
     let sleeping: Bool
     let threadCount: Int
     let threadOpen: Bool
+    let category: InboxCategory
+    let mutedUntil: Date?
+    let reply: () -> Void
+    let categorise: (InboxCategory?) -> Void
+    let mute: (Date?) -> Void
+    let readThread: () -> Void
     let toggle: () -> Void
     let save: () -> Void
     let mark: () -> Void
@@ -569,9 +744,67 @@ private struct InboxCard: View {
     let toggleThread: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var tags: some View {
+        let hue = category.appearance
+        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 7))
+        return layout {
+            Menu {
+                Section("Category for this conversation") {
+                    Button("Automatic") { categorise(nil) }
+                    ForEach(InboxCategory.allCases, id: \.self) { choice in
+                        Button { categorise(choice) } label: {
+                            Label(choice.label, systemImage: choice.appearance.symbol)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: hue.symbol)
+                    Text(category.label).lineLimit(1).minimumScaleFactor(0.75)
+                    if entry.canVIP { Image(systemName: "chevron.down").font(.caption2.bold()) }
+                }
+                .foregroundStyle(ink(style.dark ? hue.start : hue.accent))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(style.surface, in: Capsule()).frame(minHeight: 44)
+            }.menuStyle(.button).disabled(!entry.canVIP).layoutPriority(1)
+            if entry.needsReply {
+                ViewThatFits(in: .horizontal) {
+                    Label("To reply", systemImage: "arrowshape.turn.up.left.fill")
+                    Image(systemName: "arrowshape.turn.up.left.fill")
+                }.accessibilityLabel("Needs a reply")
+            }
+            if let mutedUntil {
+                Image(systemName: "bell.slash.fill")
+                    .accessibilityLabel("Muted until \(mutedUntil.formatted())")
+            }
+        }
+        .font(nunito(14, "ExtraBold", relativeTo: .footnote))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 14)
+    }
+
+    private var conversationMenu: some View {
+        Menu {
+            Button("Mark whole conversation read", action: readThread)
+            if let mutedUntil {
+                Button("Unmute now") { mute(nil) }
+                Text("Muted until \(mutedUntil.formatted(date: .abbreviated, time: .shortened))")
+            }
+            Section("Mute this conversation") {
+                Button("For 1 hour") { mute(Date().addingTimeInterval(3600)) }
+                Button("For 8 hours") { mute(Date().addingTimeInterval(8 * 3600)) }
+                Button("For 24 hours") { mute(Date().addingTimeInterval(24 * 3600)) }
+            }
+        } label: {
+            Label("Conversation", systemImage: "ellipsis.circle")
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(style.surface, in: RoundedRectangle(cornerRadius: 14))
+        }.menuStyle(.button)
+    }
+
     private var summary: Text {
-        let title = entry.title
-        let detail = entry.subtitle == title ? "" : entry.subtitle
+        let title = entry.title == entry.source.name ? "" : entry.title
+        let detail = entry.subtitle == entry.title ? "" : entry.subtitle
         let subject = [title, detail].filter { !$0.isEmpty }.joined(separator: " · ")
         if subject.isEmpty { return Text(entry.body.isEmpty ? "New notification" : entry.body) }
         let lead = Text(subject).font(nunito(16, "ExtraBold"))
@@ -581,65 +814,64 @@ private struct InboxCard: View {
     }
 
     var body: some View {
-        let palette = entry.source.palette
+        let palette = category.appearance
         let tint = ink(style.dark ? palette.start : palette.accent)
         let start = ink(style.dark ? palette.shadow : palette.start)
         let end = ink(style.dark ? 0x242c42 : palette.end)
         let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
         VStack(spacing: 0) {
-            ZStack(alignment: .bottomTrailing) {
-                Button(action: toggle) {
-                    HStack(alignment: expanded ? .top : .center, spacing: 11) {
-                        if !typeSize.isAccessibilitySize {
-                            mascot(entry.source.rawValue).resizable().scaledToFit()
-                                .frame(width: 54, height: 54)
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .accessibilityHidden(true)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(entry.source.name).font(nunito(18, "Black", relativeTo: .headline))
-                                    .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
-                                if !entry.read {
-                                    Circle().fill(tint).frame(width: 8, height: 8).accessibilityLabel("Unread")
-                                }
-                                if vip {
-                                    Image(systemName: "star.fill").foregroundStyle(style.dark ? ink(0xffdf97) : ink(0x875000))
-                                        .accessibilityLabel("VIP")
-                                }
-                                Spacer(minLength: 2)
-                                if !typeSize.isAccessibilitySize && !sleeping && !showDay {
-                                    Text(entry.date.formatted(date: .omitted, time: .shortened))
-                                        .font(nunito(14, relativeTo: .footnote)).foregroundStyle(style.secondary)
-                                        .lineLimit(1).minimumScaleFactor(0.75)
-                                }
+            Button(action: toggle) {
+                HStack(alignment: expanded ? .top : .center, spacing: 11) {
+                    if !typeSize.isAccessibilitySize {
+                        mascot(entry.source.rawValue).resizable().scaledToFit()
+                            .frame(width: 54, height: 54)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(entry.source.name).font(nunito(18, "Black", relativeTo: .headline))
+                                .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
+                            if !entry.read {
+                                Circle().fill(tint).frame(width: 8, height: 8).accessibilityLabel("Unread")
                             }
-                            summary.font(nunito(16)).lineLimit(expanded ? nil : 2)
-                                .fixedSize(horizontal: false, vertical: true).privacySensitive()
-                                .padding(.trailing, 32)
-                            if sleeping, let date = entry.snoozedUntil {
-                                Label(date.formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
-                                    .font(nunito(14, "ExtraBold", relativeTo: .footnote)).padding(.trailing, 32)
+                            if vip {
+                                Image(systemName: "star.fill").foregroundStyle(style.dark ? ink(0xffdf97) : ink(0x875000))
+                                    .accessibilityLabel("VIP")
                             }
-                            if typeSize.isAccessibilitySize || (sleeping && expanded) || (showDay && !sleeping) {
-                                Text(entry.date.formatted(date: .abbreviated, time: .shortened))
+                            Spacer(minLength: 2)
+                            if !typeSize.isAccessibilitySize && !sleeping && !showDay {
+                                Text(entry.date.formatted(date: .omitted, time: .shortened))
                                     .font(nunito(14, relativeTo: .footnote)).foregroundStyle(style.secondary)
-                                    .padding(.trailing, 32)
+                                    .lineLimit(1).minimumScaleFactor(0.75)
                             }
+                        }
+                        summary.font(nunito(16)).lineLimit(expanded ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true).privacySensitive()
+                        if sleeping, let date = entry.snoozedUntil {
+                            Label(date.formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
+                                .font(nunito(14, "ExtraBold", relativeTo: .footnote))
+                        }
+                        if typeSize.isAccessibilitySize || (sleeping && expanded) || (showDay && !sleeping) {
+                            Text(entry.date.formatted(date: .abbreviated, time: .shortened))
+                                .font(nunito(14, relativeTo: .footnote)).foregroundStyle(style.secondary)
                         }
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 13)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .multilineTextAlignment(.leading).contentShape(Rectangle())
                 }
-                .accessibilityHint(expanded ? "Collapse notification" : "Show details and actions")
+                .padding(.horizontal, 14).padding(.top, 13).padding(.bottom, 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading).contentShape(Rectangle())
+            }
+            .accessibilityHint(expanded ? "Collapse notification" : "Show details and actions")
+            HStack(spacing: 4) {
+                tags
                 Button(action: save) {
                     Image(systemName: entry.saved ? "bookmark.fill" : "bookmark")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(entry.saved ? style.selected : style.secondary)
                         .frame(width: 44, height: 44)
                 }.accessibilityLabel(entry.saved ? "Remove bookmark" : "Save notification")
-            }
+            }.padding(.trailing, 5).padding(.bottom, 4)
             if expanded {
                 Divider().padding(.horizontal, 14)
                 VStack(spacing: 5) {
@@ -661,13 +893,21 @@ private struct InboxCard: View {
                         }.accessibilityLabel("Dismiss notification")
                     }
                     HStack(spacing: 5) {
+                        Button(action: reply) {
+                            Label(entry.needsReply ? "Reply done" : "Needs a reply", systemImage: entry.needsReply ? "checkmark.circle" : "arrowshape.turn.up.left")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(style.surface, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        if entry.canVIP { conversationMenu }
+                    }
+                    HStack(spacing: 5) {
                         if entry.canVIP {
                             Button(action: star) {
                                 Label(vip ? "VIP" : "Make VIP", systemImage: vip ? "star.fill" : "star")
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }
                             .accessibilityLabel(vip ? "Remove conversation from VIPs" : "Mark conversation as VIP")
-                            .accessibilityHint("VIP conversations show banners in every mode")
+                            .accessibilityHint("VIPs show banners in every mode unless muted")
                         }
                         if sleeping {
                             Button { snooze(nil) } label: {

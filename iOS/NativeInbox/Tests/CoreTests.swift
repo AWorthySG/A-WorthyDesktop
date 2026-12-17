@@ -19,6 +19,9 @@ struct CoreTests {
         try await checkModes()
         try await checkSnooze()
         try await checkDuplicates()
+        try checkCategories()
+        try await checkUpgradeAndReplies()
+        try await checkSessionsAndMutes()
     }
 
     static func checkPackets() throws {
@@ -270,5 +273,148 @@ struct CoreTests {
         }
         try check(try await delayed.load().count == 8, "stored once each")
         print("PASS  64 concurrent duplicate packets, short retry window, cold restart and clipped previews")
+    }
+
+    static func checkCategories() throws {
+        var prefs = InboxPreferences()
+        let fixtures: [(Source, String, InboxCategory)] = [
+            (.mail, "December invoice", .administration),
+            (.whatsapp, "Assignment due on Friday", .teaching),
+            (.messages, "明天几点上课？", .teaching),
+            (.mail, "GitHub pull request", .development),
+            (.instagram, "Someone liked your photo", .social),
+            (.rednote, "有人收藏了你的笔记", .social),
+            (.claude, "New result", .development),
+            (.mail, "Holiday SALE!", .promotions),
+            (.telegram, "优惠券", .promotions),
+            (.mail, "Wholesale classics", .other),
+            (.whatsapp, "Family dinner with Mum", .other)
+        ]
+        for (source, body, category) in fixtures {
+            let entry = InboxEntry(source: source, title: "Test", subtitle: "", body: body)
+            try check(prefs.category(for: entry) == category, "local classification of " + body)
+        }
+
+        let order: [InboxCategory] = [.family, .teaching, .administration, .development, .social, .other, .promotions]
+        try check(Set(order) == Set(InboxCategory.allCases), "all categories represented")
+        var entries = [InboxEntry]()
+        for category in order {
+            let entry = InboxEntry(source: .whatsapp, title: category.label, subtitle: "", body: "Holiday SALE!")
+            prefs.categoryRules[entry.conversationKey] = category
+            try check(prefs.category(for: entry) == category, "user category overrides keywords")
+            entries.append(entry)
+        }
+        let vip = InboxEntry(source: .whatsapp, title: "Example", subtitle: "", body: "Promotion")
+        prefs.vipKeys.insert(vip.conversationKey)
+        entries.insert(vip, at: 0)
+        let ranks = entries.map { prefs.priority(for: $0) }
+        try check(zip(ranks, ranks.dropFirst()).allSatisfy { $0 > $1 }, "VIP first and promotions last")
+        print("PASS  Local categories, explicit family rules, user overrides and VIP ordering")
+    }
+
+    static func checkUpgradeAndReplies() async throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: folder) }
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let now = Date(timeIntervalSinceReferenceDate: 820_000_000)
+        let sourceID = UUID()
+        let old: [String: Any] = [
+            "id": sourceID.uuidString, "source": "mail", "title": "Study group", "subtitle": "",
+            "body": "Sample", "read": false, "saved": false, "date": now.timeIntervalSinceReferenceDate,
+            "snoozedUntil": now.addingTimeInterval(60).timeIntervalSinceReferenceDate
+        ]
+        let oldPrefs: [String: Any] = ["mode": "personal", "vipKeys": ["mail:title:study group"]]
+        try JSONSerialization.data(withJSONObject: old)
+            .write(to: folder.appending(path: "\(now.timeIntervalSinceReferenceDate)_\(sourceID.uuidString).json"))
+        try JSONSerialization.data(withJSONObject: oldPrefs)
+            .write(to: folder.appending(path: "preferences.json"))
+        let store = InboxStore(directory: folder, now: { now })
+        let upgraded = try await store.preferences()
+        let oldEntry = try await store.entry(sourceID)
+        try check(oldEntry?.needsReply == false && oldEntry?.isSnoozed(at: now) == true, "v2 entry migration")
+        try check(upgraded == InboxPreferences(mode: .personal, vipKeys: ["mail:title:study group"]),
+                  "migration keeps mode and VIP with new settings defaulted")
+        try check(try await store.unreadBySource() == [.mail: 1], "cold badge breakdown")
+        try await store.setNeedsReply(sourceID, to: true)
+        try check(try await store.replyCount() == 1, "new reply flag counted")
+        let chat = InboxEntry(source: .telegram, title: "Example", subtitle: "", body: "Hi", date: now)
+        let notice = InboxEntry(source: .mail, title: "Elsewhere", subtitle: "", body: "Hi", date: now)
+        _ = try await store.accept(chat)
+        try await store.insert(notice)
+        try check(try await store.unreadBySource() == [.telegram: 1, .mail: 2], "per-app incremental insert")
+        try await store.setRead([sourceID], to: true)
+        try await store.remove(chat.id)
+        try check(try await store.unreadBySource() == [.mail: 1], "read and dismiss decrement only affected source")
+        try await store.setSaved(notice.id, to: true)
+        try await store.setNeedsReply(notice.id, to: true)
+        let later = InboxStore(directory: folder, now: { now.addingTimeInterval(90 * 86_400) })
+        try check(try await later.replyCount() == 2, "cold reply count includes read and saved entries")
+        try check(try await later.entry(sourceID)?.needsReply == true, "unresolved receipt persists across expiry")
+        try await later.setNeedsReply(sourceID, to: false)
+        try check(try await later.entry(sourceID) == nil, "resolved receipt follows normal expiry")
+        try await later.setNeedsReply(notice.id, to: false)
+        try check(try await later.entry(notice.id)?.saved == true, "resolved bookmark still saved")
+        try check(try await later.replyCount() == 0, "resolved items leave reply count")
+        try check(try await later.unreadBySource() == [.mail: 1], "cold recount after resolving")
+        print("PASS  v2 receipt and preference migration, per-app counts and independent reply retention")
+    }
+
+    static func checkSessionsAndMutes() async throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: folder) }
+        let start = Date(timeIntervalSinceReferenceDate: 820_000_000)
+        let end = start.addingTimeInterval(60 * 60)
+        let store = InboxStore(directory: folder, now: { start })
+        let chat = InboxEntry(source: .telegram, title: "Study group", subtitle: "", body: "Hello", date: start)
+        let vip = InboxEntry(source: .mail, title: "Office", subtitle: "", body: "Sale", date: start)
+        let promo = InboxEntry(source: .telegram, title: "Shop", subtitle: "", body: "Coupon", date: start)
+        try await store.setMode(.development)
+        try await store.toggleVIP(vip)
+        async let session: Void = store.editPreferences {
+            $0.teachingStarted = start
+            $0.teachingUntil = end
+            $0.categoryRules[chat.conversationKey] = .family
+            $0.morningBrief = true
+        }
+        async let preferences: Void = store.editPreferences {
+            $0.promotionsMutedUntil = end.addingTimeInterval(60)
+            $0.eveningBrief = true
+            $0.privacy = true
+        }
+        _ = try await (session, preferences)
+        let earlyEnd = start.addingTimeInterval(120)
+        let reopened = InboxStore(directory: folder, now: { earlyEnd })
+        let prefs = try await reopened.preferences()
+        try check(prefs.morningBrief && prefs.eveningBrief && prefs.privacy && prefs.category(for: chat) == .family,
+                  "independent settings edits persist")
+        try check(prefs.effectiveMode(at: start.addingTimeInterval(-1)) == .development, "session has not begun")
+        try check(prefs.effectiveMode(at: start) == .teaching && !prefs.allows(chat, at: start),
+                  "timed class holds ordinary alerts")
+        try check(prefs.isVIP(vip) && prefs.allows(vip, at: start) && !prefs.isMuted(vip, at: start),
+                  "VIP bypasses class, app profile and promotions mute")
+        try check(prefs.effectiveMode(at: end) == .development && prefs.allows(chat, at: end),
+                  "previous mode automatically resumes")
+        try check(prefs.isMuted(promo, at: end) && !prefs.allows(promo, at: end), "promo mute survives class")
+        try check(prefs.allows(promo, at: end.addingTimeInterval(60)), "promo mute expires")
+        try await reopened.editPreferences { $0.mutes[vip.conversationKey] = end }
+        let muted = try await reopened.preferences()
+        try check(!muted.allows(vip, at: start) && muted.allows(vip, at: end), "explicit mute wins until expiry")
+        try await reopened.setMode(.teaching)
+        let manual = try await reopened.preferences()
+        try check(manual.teachingStarted == start && manual.teachingUntil == earlyEnd && manual.allows(chat, at: earlyEnd),
+                  "manual mode ends class while preserving its elapsed interval")
+        try check(!manual.allows(vip, at: earlyEnd), "manual mode leaves explicit mutes untouched")
+        try await reopened.setMode(.personal)
+        try check(try await reopened.preferences().teachingUntil == earlyEnd, "completed recap remains available")
+        for date in [start.addingTimeInterval(-1), start, earlyEnd, earlyEnd.addingTimeInterval(1)] {
+            try await reopened.insert(InboxEntry(source: .mail, title: "Test", subtitle: "", body: "Body", date: date))
+        }
+        try check(try await reopened.sessionCount(from: start, through: earlyEnd) == 2, "both recap boundaries included")
+        try check(try await reopened.sessionCount(from: earlyEnd, through: start) == 0, "invalid interval")
+        let cold = InboxStore(directory: folder, now: { earlyEnd })
+        try check(try await cold.sessionCount(from: start, through: earlyEnd) == 2, "cold session count")
+        print("PASS  Atomic preference edits, timed class, mode restoration, mutes and VIP precedence")
     }
 }

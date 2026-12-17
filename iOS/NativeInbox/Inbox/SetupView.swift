@@ -33,6 +33,7 @@ struct SetupView: View {
     @SetupState private var activeSection = 0
 
     private var allowed: Bool { permission == .authorized || permission == .provisional }
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
     private var accent: Color {
         colorScheme == .dark ? Color(red: 0.36, green: 0.85, blue: 0.74) : Color(red: 0.05, green: 0.43, blue: 0.39)
@@ -42,16 +43,13 @@ struct SetupView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    statusCard
-                    Picker("Alert setup", selection: $activeSection) {
-                        Text("Health").tag(0)
-                        Text("Tests").tag(1)
-                        Text("Shortcuts").tag(2)
-                    }
-                    .pickerStyle(.segmented)
+                    sectionPicker
                     switch activeSection {
-                    case 0: healthSection
-                    case 1: testSection
+                    case 0:
+                        statusCard
+                        healthSection
+                    case 1: rulesSection
+                    case 2: testSection
                     default: shortcutsSection
                     }
                 }
@@ -79,6 +77,155 @@ struct SetupView: View {
         }
         .tint(accent)
         .font(.custom("Nunito-Bold", size: 16, relativeTo: .body))
+    }
+
+    @ViewBuilder private var sectionPicker: some View {
+        let picker = Picker("Settings", selection: $activeSection) {
+            Text("Health").tag(0)
+            Text("Rules").tag(1)
+            Text("Tests").tag(2)
+            Text("Shortcuts").tag(3)
+        }
+        if typeSize.isAccessibilitySize {
+            picker.pickerStyle(.menu).frame(minHeight: 44)
+        } else {
+            picker.pickerStyle(.segmented)
+        }
+    }
+
+    private func panel<Body: View>(_ title: String, _ icon: String, _ colour: Color,
+                                   @ViewBuilder contents: () -> Body) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: icon)
+                .font(.custom("Nunito-Black", size: 19, relativeTo: .headline))
+                .accessibilityAddTraits(.isHeader)
+            contents()
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [colour.opacity(0.15), colour.opacity(0.05)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func help(_ text: String) -> some View {
+        Text(text).font(.custom("Nunito-Bold", size: 15, relativeTo: .subheadline))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var rulesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            panel("Private previews", "lock.shield", .indigo) {
+                Toggle("Hide names and message text", isOn: Binding(
+                    get: { model.preferences.privacy }, set: { model.setPrivacy($0) }))
+                help("Keep details inside Inbox. This covers new A-Worthy alerts and upcoming snoozes. Alerts already delivered stay unchanged.")
+            }
+            panel("Daily briefing", "sun.horizon", .orange) {
+                briefToggle(morning: true)
+                briefToggle(morning: false)
+                help("Tap a reminder to review today’s inbox. Times follow your local clock.")
+                Divider()
+                Label("Needs reply · 6 pm", systemImage: "arrowshape.turn.up.left")
+                help("If any replies are outstanding, Inbox reminds you each day at 6 pm. Clear the flags once you’ve replied.")
+                if !allowed { accessHint }
+            }
+            TimelineView(.everyMinute) { _ in
+                let now = Date()
+                VStack(alignment: .leading, spacing: 14) {
+                    promotionRule(now)
+                    muteRules(now)
+                }
+            }
+            panel("Conversation categories", "tag", .blue) {
+                help("Assign a category on an alert to apply it to the same app and title. Reset to resume automatic sorting.")
+                ForEach(model.preferences.categoryRules.keys.sorted(), id: \.self) { key in
+                    if let category = model.preferences.categoryRules[key] {
+                        ruleRow(key, detail: category.label, action: "Reset") { model.clearCategory(key) }
+                    }
+                }
+            }
+            help("Manage VIP conversations under Shortcuts. These rules change future A-Worthy banners. Original app alerts can still appear with different settings.")
+        }
+    }
+
+    private var accessHint: some View {
+        Button("Check notification access", systemImage: "bell") { activeSection = 0 }
+            .buttonStyle(.bordered).frame(minHeight: 44)
+    }
+
+    private func briefToggle(morning: Bool) -> some View {
+        let selected = morning ? model.preferences.morningBrief : model.preferences.eveningBrief
+        return Toggle(morning ? "Morning · 8 am" : "Evening · 8 pm", isOn: Binding(
+            get: { selected }, set: { model.setBrief(morning: morning, enabled: $0) }))
+            .disabled(!allowed && !selected)
+    }
+
+    private func promotionRule(_ now: Date) -> some View {
+        panel("Promotions", "megaphone", .pink) {
+            help("Keep promotional alerts in Inbox without a banner. VIPs can still get through.")
+            if let end = model.preferences.promotionsMutedUntil, end > now {
+                Label("Muted until \(stamp(end))", systemImage: "bell.slash")
+                Button("Unmute promotions") { model.mutePromotions(until: nil) }
+                    .buttonStyle(.bordered).frame(minHeight: 44)
+            } else {
+                Menu {
+                    Button("For 1 hour") { model.mutePromotions(until: Date().addingTimeInterval(3600)) }
+                    Button("For 24 hours") { model.mutePromotions(until: Date().addingTimeInterval(86400)) }
+                    Button("For 7 days") { model.mutePromotions(until: Date().addingTimeInterval(7 * 86400)) }
+                } label: {
+                    Label("Mute promotions", systemImage: "bell.slash")
+                        .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+
+    private func muteRules(_ now: Date) -> some View {
+        let active = model.preferences.mutes.filter { $0.value > now }
+        return panel("Muted conversations", "bell.slash", .mint) {
+            if active.isEmpty {
+                help("No active mutes. Use the menu on an alert to quiet a conversation.")
+            } else {
+                help("An individual mute also silences VIP banners from that conversation.")
+                ForEach(active.keys.sorted(), id: \.self) { key in
+                    if let date = active[key] {
+                        ruleRow(key, detail: "Until " + stamp(date), action: "Unmute") { model.clearMute(key) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func ruleRow(_ key: String, detail: String, action: String,
+                         run: @escaping () -> Void) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let name = InboxPreferences.vipLabel(key)
+        return layout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                help(detail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action, action: run)
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                .accessibilityLabel("\(action) \(name)")
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var sourceSummary: some View {
+        let total = Source.allCases.count
+        let observed = Set(receipts.keys).union(countFailed ? [] : Array(latest.keys)).count
+        return panel("Source check", "waveform.path.ecg", .mint) {
+            Label("\(observed) of \(total) apps have sent previews", systemImage: "tray.and.arrow.down")
+            Label("\(samples.count) of \(total) samples in Notification Centre", systemImage: "bell.badge")
+            help("Live imports come from Shortcuts. Samples only check local alerts. A quiet app may simply have nothing new to send.")
+            if observed < total && allowed {
+                Button("Try sample alerts") { activeSection = 2 }
+                    .buttonStyle(.bordered).frame(minHeight: 44)
+            }
+        }
     }
 
     private var statusCard: some View {
@@ -133,6 +280,7 @@ struct SetupView: View {
 
     private var healthSection: some View {
         VStack(alignment: .leading, spacing: 15) {
+            sourceSummary
             renewal
             HStack {
                 Text("Live imports").font(.custom("Nunito-Black", size: 21, relativeTo: .title3))
@@ -142,9 +290,8 @@ struct SetupView: View {
             if !enabled {
                 Label("Forwarding is off. Turn on Accept previews under Shortcuts.", systemImage: "pause.circle")
             }
-            Text("Each row shows the latest preview received from Shortcuts. A banner request means iOS accepted it. Focus and preview settings can still hide it.")
-                .font(.subheadline).foregroundStyle(.secondary)
-            if let failure = receipts.compactMapValues(\.lastFailure).max(by: { $0.value < $1.value }) {
+            help("Held alerts stayed in Inbox because of a mode or rule. A banner request means iOS accepted it. Focus or preview settings can still hide it.")
+            if let failure = receipts.filter({ $0.value.outcome == .failed }).compactMapValues(\.lastFailure).max(by: { $0.value < $1.value }) {
                 Label("Last banner failure · \(failure.key.name) · \(stamp(failure.value)). Check notification settings and run a sample under Tests.",
                       systemImage: "exclamationmark.triangle")
                     .font(.subheadline).padding(12)
@@ -190,8 +337,11 @@ struct SetupView: View {
                     switch receipt.outcome {
                     case .imported: Label("Imported", systemImage: "tray.and.arrow.down")
                     case .requested: Label("Banner requested", systemImage: "bell.badge").foregroundStyle(accent)
-                    case .held: Label("Held by mode", systemImage: "bell.slash")
+                    case .held: Label("Held by mode or rule", systemImage: "bell.slash")
                     case .failed: Label("Imported · banner failed", systemImage: "exclamationmark.triangle")
+                    }
+                    if let failed = receipt.lastFailure, receipt.outcome != .failed {
+                        Text("Previous failure · " + stamp(failed)).foregroundStyle(.secondary)
                     }
                 } else if let date = latest[source], !countFailed {
                     Text(stamp(date)).foregroundStyle(.secondary)
@@ -233,6 +383,7 @@ struct SetupView: View {
 
     private var testSection: some View {
         VStack(alignment: .leading, spacing: 13) {
+            if !allowed { accessHint }
             HStack {
                 Image(selection.rawValue).resizable().scaledToFit().frame(width: 44, height: 44)
                 Picker("Test app", selection: $selection) {
@@ -283,11 +434,11 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("Accept previews from Shortcuts", isOn: $enabled)
                 .font(.custom("Nunito-ExtraBold", size: 17, relativeTo: .headline))
-            Text("Only the listed apps are accepted. The action can run while locked after the first unlock. Unsaved previews usually expire after seven days. Saved previews stay on this phone until you unsave or dismiss them.")
+            Text("Only the listed apps are accepted. The action can run while locked after the first unlock. Ordinary previews expire after seven days. Saved and Needs reply previews stay on this phone until you clear their flags or dismiss them.")
             Text("Choose All alerts on the dashboard to let every app through. Other modes keep lower-priority previews in the inbox without a banner. These controls affect only A-Worthy alerts.")
             Divider()
             Text("VIP conversations").font(.custom("Nunito-Black", size: 21, relativeTo: .title3))
-            Text("Star a conversation in the inbox to let it through every mode. A VIP rule matches the same app and notification title, even after previews expire.").foregroundStyle(.secondary)
+            Text("Star a conversation to let it through every mode unless you mute it directly. A VIP rule matches the app and title, even after previews expire.").foregroundStyle(.secondary)
             ForEach(model.preferences.vipKeys.sorted(), id: \.self) { key in
                 HStack {
                     Text(InboxPreferences.vipLabel(key)).frame(maxWidth: .infinity, alignment: .leading)

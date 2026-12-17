@@ -14,14 +14,14 @@ struct Banner: Sendable, Equatable {
     static let livePrefix = "inbox.live."
     static func sampleID(_ source: Source) -> String { "inbox.test." + source.rawValue }
 
-    init(_ e: InboxEntry, sample: Bool = false) {
+    init(_ e: InboxEntry, sample: Bool = false, privatePreview: Bool = false) {
         source = e.source
         id = sample ? Self.sampleID(e.source) : Self.livePrefix + e.id.uuidString
         group = "aw." + e.source.rawValue
         title = "A-Worthy · " + e.source.name
         let headings = [e.title, e.subtitle == e.title ? "" : e.subtitle].filter { !$0.isEmpty }
-        subtitle = headings.joined(separator: " · ")
-        body = e.body.isEmpty ? "New \(e.source.name) notification" : e.body
+        subtitle = privatePreview ? "" : headings.joined(separator: " · ")
+        body = privatePreview || e.body.isEmpty ? "New \(e.source.name) notification" : e.body
     }
 
     static func sample(_ source: Source) throws -> Banner {
@@ -89,12 +89,13 @@ extension Notification.Name {
 }
 
 enum DeliveryIssue: LocalizedError {
-    case disabled, permission, storage, scheduling
+    case disabled, permission, storage, scheduling, reminder
     var errorDescription: String? {
         switch self {
         case .disabled: "Open A-Worthy Inbox and enable Shortcuts in Alert setup."
         case .permission: "Preview saved. Enable notifications for A-Worthy Inbox in Settings."
         case .storage: "A-Worthy Inbox could not save the alert. Check device storage and unlock after restart."
+        case .reminder: "Saved, but the reminder could not be scheduled. Check notification access."
         case .scheduling: "Preview saved. Check the notification settings for A-Worthy Inbox."
         }
     }
@@ -136,7 +137,7 @@ enum Delivery {
             return
         }
         do {
-            try await post(Banner(entry))
+            try await post(Banner(entry, privatePreview: prefs.privacy))
             record(entry.source, entry.date, .requested)
         } catch {
             record(entry.source, entry.date, .failed)
@@ -156,10 +157,30 @@ enum Delivery {
 
     static func updateBadge() async {
         #if os(iOS)
+        await BadgeWriter.shared.update()
+        #endif
+    }
+
+    static func protectSnoozes() async throws {
+        #if os(iOS)
         let center = UNUserNotificationCenter.current()
-        guard await center.notificationSettings().badgeSetting == .enabled,
-              let unread = try? await InboxStore.shared.unreadCount() else { return }
-        try? await center.setBadgeCount(unread)
+        let reminders = await center.pendingNotificationRequests().filter { Banner.entryID($0.identifier) != nil }
+        // Remove unprotected copies first. A failed reschedule must not leave
+        // a pending alert containing the original private text.
+        center.removePendingNotificationRequests(withIdentifiers: reminders.map(\.identifier))
+        var failed = false
+        for reminder in reminders {
+            guard let id = Banner.entryID(reminder.identifier),
+                  let entry = try? await InboxStore.shared.entry(id),
+                  let date = entry.snoozedUntil, date > Date() else { continue }
+            do {
+                try await post(Banner(entry, privatePreview: true), after: max(1, date.timeIntervalSinceNow))
+            } catch {
+                failed = true
+                try? await InboxStore.shared.setSnooze(id, until: nil)
+            }
+        }
+        if failed { throw DeliveryIssue.scheduling }
         #endif
     }
 
@@ -172,11 +193,18 @@ enum Delivery {
         } catch {
             // A banner can fail after the preview has already been safely imported.
             if let issue = error as? DeliveryIssue, issue == .permission || issue == .scheduling {
-                await updateBadge()
+                await refreshAfterImport()
             }
             throw error
         }
+        await refreshAfterImport()
+    }
+
+    private static func refreshAfterImport() async {
         await updateBadge()
+        if (try? await InboxStore.shared.preferences().isTeaching()) == true {
+            _ = await SummaryScheduler.shared.refresh()
+        }
     }
 
     static func clearSamples() {
@@ -219,3 +247,21 @@ struct CapturePreviewIntent: AppIntent {
         return .result()
     }
 }
+
+#if os(iOS)
+private actor BadgeWriter {
+    static let shared = BadgeWriter()
+    private var revision = 0
+
+    func update() async {
+        revision += 1
+        let current = revision
+        let center = UNUserNotificationCenter.current()
+        let enabled = await center.notificationSettings().badgeSetting == .enabled
+        guard let counts = try? await InboxStore.shared.unreadBySource(), revision == current else { return }
+        let snapshot = CountSnapshot(Dictionary(uniqueKeysWithValues: counts.map { ($0.key.rawValue, $0.value) }))
+        snapshot.publish()
+        if enabled { try? await center.setBadgeCount(snapshot.total) }
+    }
+}
+#endif
