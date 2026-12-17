@@ -4,6 +4,12 @@ A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 o
 
 See [Workspace Docks and A-Worthy Shitbox](docs/workspace-docks.md) for the three layouts, reading sizes, app groups, photo previews and lesson filing.
 
+## iPhone companion
+
+[A-Worthy Inbox for iPhone](iOS/NativeInbox/README.md) is a separate Xcode project. It accepts previews through an opt-in Shortcuts action, attaches a source image to each local alert and includes a Lock Screen widget. The [setup guide](iOS/NativeInbox/README.md#prepare-a-checkout) explains how to run the interactive comparison and test all nine sources. Private artwork and device signing stay on the Mac.
+
+The [Home Screen kit](iOS/HomeScreens/README.md) covers four layouts and a shared Dock. The [legacy Scriptable version](iOS/Scriptable/README.md) is an optional fallback. Use a single forwarding path for each app to avoid duplicate alerts.
+
 ## What you can do with it
 
 | Feature | Where to find it |

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A-Worthy Inbox · Lock Screen preview</title>
+<style>
+@font-face{font-family:Nunito;src:url(../Inbox/Resources/Nunito.ttf)}
+
+*{box-sizing:border-box}
+body{margin:0;background:#fcf8f2;color:#182a46;font:16px/1.4 Nunito,system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:clamp(22px,7vh,74px) 18px}
+h1{font-size:clamp(28px,5.5vw,43px);font-weight:950;letter-spacing:-.04em;line-height:1.1;margin:16px 0 12px}
+p{font-weight:650;margin:0;color:#515d73}
+.tag{color:#1e665c;font-weight:900;letter-spacing:.1em;text-transform:uppercase;font-size:13px}
+nav{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;margin:26px 0}
+button{padding:10px 1px 8px;background:#fff;border-radius:17px;color:inherit;font:800 13px Nunito,system-ui;border:2px solid #eae6de;cursor:pointer;transition:background .15s}
+button:hover{background:#f2f7fb}
+button[aria-pressed=true]{background:#dff4ee;border-color:#1f6659;box-shadow:0 3px #1f6659}
+button img{width:48px;height:48px;display:block;margin:0 auto 4px}
+h2{font-size:18px;margin:0 0 8px;font-weight:900}
+.comparison{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+section{min-width:0}
+.wall{border-radius:26px;background:radial-gradient(ellipse at 20% 3%,#b48585,transparent 65%),radial-gradient(ellipse at 100% 90%,#456975,transparent 66%),linear-gradient(35deg,#3c4355,#655b7c);padding:44px 12px;display:grid;align-items:center;min-height:205px}
+.notice{color:white;border:1px solid #ffffff50;background:#17233350;box-shadow:0 5px 18px #19233430,0 1px 3px #ffffff22 inset;border-radius:25px;display:flex;gap:10px;padding:14px 13px;align-items:center;font:15px/1.28 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;letter-spacing:-.02em;max-width:395px;width:100%;margin:auto}
+.text{flex:1;min-width:0}
+.text>*{display:block}
+.text header{display:flex;align-items:baseline;gap:6px;justify-content:space-between}
+time{font-size:13px;color:#fffd}
+strong,b{font-weight:600}
+.bell{width:39px;border-radius:10px}
+.mascot{width:44px}
+footer{margin-top:22px;font-weight:650;font-size:14px;color:#515d73}
+@media(max-width:840px){
+nav{grid-template-columns:repeat(3,1fr);margin:15px 0 20px}
+button{display:flex;align-items:center;justify-content:center;padding:5px 0;gap:4px;font-size:12px}
+button img{width:31px;height:auto;margin:0}
+.comparison{grid-template-columns:1fr;gap:14px}
+.wall{min-height:0;padding:21px 9px}
+.notice{font-size:14px;gap:8px;padding:12px 10px}
+.mascot{width:39px}
+.bell{width:36px}
+main{max-width:510px;padding:20px 12px}
+h2{font-size:16px;margin-bottom:5px}
+}
+@media(max-width:370px){
+button{font-size:11px}
+button img{width:24px}
+.notice{font-size:13px}
+.mascot{width:32px}
+}
+
+</style>
+<main>
+<div class="tag">A-Worthy Inbox · Design preview</div>
+<h1>Lock Screen alerts</h1>
+<p>Pick an app to compare the same message with and without its mascot.</p>
+<nav aria-label="Choose a sample app">
+<button aria-pressed="true" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/telegram.png">Telegram</button>
+<button aria-pressed="false" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/whatsapp.png">WhatsApp</button>
+<button aria-pressed="false" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/messages.png">Messages</button>
+<button aria-pressed="false" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/mail.png">Mail</button>
+<button aria-pressed="false" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/facebook.png">Facebook</button>
+<button aria-pressed="false" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/instagram.png">Instagram</button>
+<button aria-pressed="false" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/chatgpt.png">ChatGPT</button>
+<button aria-pressed="false" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/claude.png">Claude</button>
+<button aria-pressed="false" type="button"><img alt="" src="../Inbox/Resources/NotificationArt/rednote.png">Rednote</button>
+</nav>
+<div class="comparison" aria-live="polite">
+<section>
+<h2>Current layout</h2>
+<div class="wall">
+<div class="notice"><img class="bell" alt="A-Worthy Inbox" src="../Inbox/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png">
+<div class="text"><header><b></b><time>now</time></header><strong></strong><span></span></div></div></div>
+</section>
+<section>
+<h2>With app mascot</h2>
+<div class="wall">
+<div class="notice"><img class="bell" alt="A-Worthy Inbox" src="../Inbox/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png">
+<div class="text"><header><b></b><time>now</time></header><strong></strong><span></span></div><img class="mascot" alt=""></div></div>
+</section></div>
+<footer>Illustration with sample messages. iOS controls thumbnail visibility, size and placement. This preview runs locally and leaves your iPhone unchanged.</footer>
+</main>
+<script>
+  const samples = [
+    ["Telegram", "Study group", "The revision notes are ready."],
+    ["WhatsApp", "Family chat", "See you at the playground!"],
+    ["Messages", "Sam", "I’m at the front gate."],
+    ["Mail", "Class schedule", "Your timetable is attached."],
+    ["Facebook", "Art club", "A new event starts on Friday."],
+    ["Instagram", "Mika", "Liked your photo."],
+    ["ChatGPT", "Response ready", "Your lesson plan is ready."],
+    ["Claude", "Task complete", "Your worksheet is ready."],
+    ["Rednote", "New activity", "Someone saved your post."],
+  ]
+  const buttons = Array.from(document.querySelectorAll('button'))
+  function show(i) {
+    const [app, who, body] = samples[i]
+    buttons.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)))
+    document.querySelectorAll('.text').forEach(el => {
+      el.querySelector('b').textContent = 'A-Worthy · ' + app
+      el.querySelector('strong').textContent = who
+      el.querySelector('span').textContent = body
+    })
+    const pict = document.querySelector('.mascot')
+    pict.src = buttons[i].querySelector('img').src
+    pict.alt = app + ' mascot'
+  }
+  buttons.forEach((b, i) => b.onclick = () => show(i))
+  show(0)
+</script>
+</html>

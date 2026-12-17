@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en-SG" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fff5e8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>A-Worthy Notification Centre</title>
+<!-- __LICENSE__ -->
+<style>__STYLES__</style>
+</head>
+<body>
+<div hidden>__ART__</div>
+<main id="inbox">
+  <header>
+    <div class="titleline">
+      <h1>Notifications</h1><button class="round iconbtn" data-act="theme" aria-label="Use dark mode"></button>
+      <button class="round iconbtn" data-act="search" aria-label="Search notifications" title="Search"><i data-icon="search"></i></button>
+      <button class="round iconbtn" data-act="readAll" aria-label="Mark all as read" title="Mark all as read"><i data-icon="double"></i></button>
+    </div>
+    <div class="find" hidden>
+      <label><i data-icon="search"></i><input id="query" autocomplete="off" spellcheck="false" placeholder="Search apps, names or text" aria-label="Search notifications" type="search"></label>
+      <button data-act="closeSearch">Cancel</button>
+    </div>
+    <div class="tabs" role="group" aria-label="Filter notifications">
+      <button data-tab="all" aria-pressed="true">All</button>
+      <button data-tab="unread" aria-pressed="false">Unread <span id="unread"></span></button>
+      <button data-tab="saved" aria-pressed="false"><i data-icon="save"></i>Saved</button>
+    </div>
+  </header>
+  <div id="feed" tabindex="0" aria-label="Notifications">
+    <div class="organise"><h3 id="sectionTitle"></h3><button data-act="refresh" aria-label="Refresh notifications"><i data-icon="reset"></i></button><button data-act="group" aria-expanded="false"><i data-icon="sort"></i><span id="orderLabel">By date</span><i data-icon="down"></i></button></div>
+
+    <div id="cards"></div>
+  </div>
+</main>
+<div id="toast" role="status" hidden></div>
+<div id="overlay" hidden><section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></section></div>
+<script>__SCRIPT__</script>
+</body>
+</html>

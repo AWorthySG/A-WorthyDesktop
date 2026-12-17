@@ -1,0 +1,124 @@
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Unread badges · A-Worthy iPhone Air</title>
+<style>
+@font-face{font-family:Nunito;src:url(../../Assets/Nunito/Nunito.ttf) format('truetype');font-weight:200 1000}
+*{box-sizing:border-box}html{color-scheme:light}body{margin:0;background:#fcf9f4;color:#1b2d49;font:700 18px/1.33 Nunito,system-ui;min-height:100svh;display:grid;align-items:center}
+main{width:min(100%,1100px);padding:30px 40px;margin:auto}
+header,.title,.tag,.legend,.apps,footer{display:flex;align-items:center;justify-content:space-between}
+header{padding-bottom:19px;border-bottom:1px solid #192c4720;gap:14px}
+h1,h2,p,h3{margin:0}h1{font-size:36px;font-weight:1000;letter-spacing:-1.45px;line-height:1.12}h2{font-size:29px;letter-spacing:-.8px;font-weight:970}
+.tag{font-size:19px;gap:6px;letter-spacing:-.5px;font-weight:950}.tag img{width:35px;height:38px;object-fit:contain}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px}
+.title{justify-content:flex-start;gap:12px;margin:20px 0 11px}.title span{background:#e3ebf8;color:#304a72;font-size:15px;border-radius:100px;padding:4px 13px;font-weight:850}
+section+section .title span{background:#cef2e3;color:#17583e}
+.phone{container-type:inline-size;background:radial-gradient(ellipse at 20% 25%,#fff4e0 1%,transparent 60%),radial-gradient(ellipse at 93% 85%,#dcd8ff,transparent 70%),linear-gradient(145deg,#ffdfdc 0%,#f5dbe7 55%,#d1e7ee);border:6px solid #182233;border-top:0;border-radius:10px 10px 58px 58px;box-shadow:0 8px 15px #192c4711,inset 0 1px 2px #ffffff88}
+.dock,.home{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-items:center;align-items:center;margin:0 3.6cqw;padding:0 1.3cqw}
+.home{padding-top:4.1cqw;text-align:center;font:550 3cqw/1.25 -apple-system,BlinkMacSystemFont,sans-serif;color:#1b2033}
+.mascot,#folder{display:block;position:relative;width:15.65cqw;aspect-ratio:1;border-radius:23%;background-position:center;background-size:cover;box-shadow:0 2px 5px #16284629,inset 0 1px 1px #ffffffa8}
+.home .mascot{margin-bottom:1cqw}
+.m0{background-color:#d1f59a}.m1{background-color:#8bc1ff}.m2{background-color:#96d6ff}.m3{background-color:#ffbfca}.m4{background-color:#d8bdfe}.m5{background-color:#ffdfc5}
+.dots{margin:4cqw auto;width:max-content;padding:1.25cqw 2cqw;display:flex;gap:1.85cqw;border-radius:30px;background:#172e502b}
+.dots i{background:#ffffff90;width:1.55cqw;aspect-ratio:1;border-radius:50%}.dots i:first-child{background:white}
+.dock{background:linear-gradient(145deg,#ffffff78,#ffffff65);border:1px solid #ffffffbe;box-shadow:inset 0 1px 2px #ffffff80,0 2px 9px #1a254511;border-radius:8.2cqw;padding-block:3.8cqw}
+.swipe{width:32%;margin:3.4cqw auto 2.2cqw;background:#161620;height:1cqw;border-radius:99px}
+button{border:0;cursor:pointer;font:inherit;color:inherit}
+#folder{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:.8cqw;padding:1.35cqw;background:linear-gradient(130deg,#ccd1e2,#afb6cd);box-shadow:inset 0 1px 2px #ffffffb0,0 2px 5px #16284623}
+.native{width:100%;display:block;border-radius:23%;background:linear-gradient(#59ef78,#0bbb3c);box-shadow:0 1px 2px #172d4933,inset 0 1px 1px #ffffffad}
+.n1{background:linear-gradient(white,#eef3ff)}.n2{background:linear-gradient(#64eb7b,#13c445)}.n3{background:linear-gradient(#1269f4,#42bdff)}
+.badge{background:#ff3734;color:white;font:500 4.3cqw/1 -apple-system,BlinkMacSystemFont,sans-serif;border-radius:100px;display:grid;place-items:center;position:absolute;min-width:6.3cqw;height:6.3cqw;padding:0 1.45cqw;right:-2.4cqw;top:-2.2cqw;box-shadow:0 1px 2px #b5444317}
+p{margin:17px 0 0;font-size:17px;color:#40536b;text-wrap:pretty}strong{color:#1b2d49;font-weight:950}
+.legend{margin-top:23px;background:linear-gradient(105deg,#e3f5ef,#ecf1fc);border-radius:26px;padding:21px 29px;gap:18px}
+.legend h3{font-size:23px;font-weight:950;letter-spacing:-.6px}.legend p{margin:3px 0 0;font-size:16px}.apps{gap:26px}
+.item{text-align:center;font-size:15px;font-weight:850;min-width:68px}
+.item>div{width:49px;position:relative;margin:0 auto 6px}.item .badge{font-size:15px;padding:0 5px;min-width:22px;height:22px;top:-6px;right:-7px}
+footer{margin-top:16px;color:#455570;font-size:15px;gap:10px}footer button,dialog button{border-radius:28px;background:#1d3452;color:white;padding:10px 19px;font-size:16px;font-weight:850}
+button:focus-visible{outline:3px solid #1e62cc;outline-offset:4px}button:hover{filter:brightness(.95)}
+dialog{width:min(400px,92vw);border:1px solid white;background:linear-gradient(150deg,#fff3e5,#f4dfed 47%,#cddffc);color:inherit;box-shadow:0 20px 120px #1011254d;border-radius:38px;text-align:center;padding:30px 23px}
+dialog::backdrop{background:#17274063;backdrop-filter:blur(5px)}
+dialog .apps{margin:17px 0;display:grid;padding:27px 9px;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 0;background:#fff8;border:1px solid #fff9;border-radius:34px}
+dialog .item>div{width:min(15vw,64px)}dialog .item{font-size:14px;min-width:0}dialog p{font-size:16px;margin:0 0 19px}
+@media(max-width:900px){main{padding:24px} .split{gap:24px} .legend{padding:22px}.apps{gap:15px} .legend h3{font-size:20px} .phone{border-radius:6px 6px 44px 44px}}
+@media(max-width:740px){main{max-width:515px;padding:20px 16px} .split{grid-template-columns:1fr;gap:0}h1{font-size:28px}.tag{font-size:15px}.tag img{width:22px;height:26px}header{align-items:start;flex-direction:column-reverse;gap:8px;padding-bottom:16px}.title{margin:14px 0 8px}h2{font-size:24px}p{margin-top:10px;font-size:16px}.legend,footer{flex-direction:column;text-align:center}.legend{padding:15px 4px;gap:22px}.apps{gap:0;width:100%;justify-content:space-evenly}.item{min-width:0;font-size:13px}.item>div{width:42px}.phone{border-width:4px}}
+@media print{footer button{display:none}}
+[hidden]{display:none!important}
+</style></head><body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0"><defs>
+<symbol id="glyph0" viewBox="0 0 100 100"><path fill="none" stroke="white" stroke-width="6" d="M17 84l5-17a34 34 0 1 1 12 12Z"/><path fill="white" d="M38 31q-12 4-5 19 9 17 26 19 10 1 11-10l-12-6-6 6q-8-4-13-13l5-5-4-10Z"/></symbol>
+<symbol id="glyph1" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="#009bea"/><path fill="white" d="M17 48 78 23q5-2 4 5l-9 49q-1 6-7 3L43 64q-3-2 0-5l24-22q2-3-2-1L34 56l-16-5q-4-1-1-3"/></symbol>
+<symbol id="glyph2" viewBox="0 0 100 100"><path fill="white" d="M30 74C-4 55 14 17 50 17 99 17 101 79 49 79l-8-1q-7 6-19 7 6-6 8-11Z"/></symbol>
+<symbol id="glyph3" viewBox="0 0 100 100"><rect x="12" y="24" width="76" height="52" rx="7" fill="white"/><path d="M12 27 50 58 88 27M12 73l26-25M88 73 62 48" fill="none" stroke="#1d91fa" stroke-width="3"/></symbol>
+</defs></svg>
+<main><header><h1>iPhone Air Dock</h1><div class="tag"><img data-logo="education-menu-bar-mark" hidden alt="">A-Worthy Education</div></header>
+<div class="split">
+<section>
+  <div class="title"><h2>Before</h2><span>Current</span></div>
+  <div class="phone">
+    <div class="home"><div>
+<img class="mascot m4" data-icon="camera" alt="Camera">Camera</div><div>
+<img class="mascot m5" data-icon="photos" alt="Photos">Photos</div></div>
+    <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="dock">
+<img class="mascot m0" data-icon="whatsapp" alt="WhatsApp">
+<img class="mascot m1" data-icon="telegram" alt="Telegram">
+<img class="mascot m2" data-icon="safari" alt="Safari">
+<img class="mascot m3" data-icon="mail" alt="Mail"></div>
+    <div class="swipe"></div>
+  </div>
+  <p>All four mascots open in one tap. No badges appear.</p>
+</section>
+<section>
+  <div class="title"><h2>After</h2><span>Proposed</span></div>
+  <div class="phone">
+    <div class="home"><div>
+<img class="mascot m4" data-icon="camera" alt="Camera">Camera</div><div>
+<img class="mascot m5" data-icon="photos" alt="Photos">Photos</div></div>
+    <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="dock">
+<img class="mascot m0" data-icon="whatsapp" alt="WhatsApp">
+<img class="mascot m1" data-icon="telegram" alt="Telegram">
+<img class="mascot m2" data-icon="safari" alt="Safari"><button id="folder" aria-label="Open Unread folder example" aria-haspopup="dialog">
+<svg class="native n0" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph0"/></svg>
+<svg class="native n1" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph1"/></svg>
+<svg class="native n2" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph2"/></svg>
+<svg class="native n3" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph3"/></svg><b class="badge" id="sum">10</b></button></div>
+    <div class="swipe"></div>
+  </div>
+  <p>The <strong>Unread</strong> folder shows one total. Mail takes two taps.</p>
+</section></div>
+<div class="legend"><div><h3>Inside the Unread folder</h3><p>Four app badges add up to 10 in this example.</p></div><div class="apps">
+<div class="item"><div>
+<svg class="native n0" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph0"/></svg><b class="badge">3</b></div>WhatsApp</div>
+<div class="item"><div>
+<svg class="native n1" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph1"/></svg><b class="badge">2</b></div>Telegram</div>
+<div class="item"><div>
+<svg class="native n2" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph2"/></svg><b class="badge">1</b></div>Messages</div>
+<div class="item"><div>
+<svg class="native n3" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph3"/></svg><b class="badge">4</b></div>Mail</div></div></div>
+<footer><span>Sample counts and wallpaper · The same Dock appears on every page.</span><button id="show" aria-haspopup="dialog">Open folder preview</button></footer></main>
+<script src="artwork.js"></script>
+<dialog aria-labelledby="title"><h2 id="title">Unread</h2><div class="apps">
+<div class="item"><div>
+<svg class="native n0" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph0"/></svg><b class="badge">3</b></div>WhatsApp</div>
+<div class="item"><div>
+<svg class="native n1" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph1"/></svg><b class="badge">2</b></div>Telegram</div>
+<div class="item"><div>
+<svg class="native n2" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph2"/></svg><b class="badge">1</b></div>Messages</div>
+<div class="item"><div>
+<svg class="native n3" aria-hidden="true" viewBox="0 0 100 100"><use href="#glyph3"/></svg><b class="badge">4</b></div>Mail</div></div><p>Each original app shows its own badge.<br>These numbers are examples.</p><button id="return">Back to comparison</button></dialog>
+
+<script>
+const dialog = document.querySelector('dialog');
+document.getElementById('return').onclick = () => dialog.close();
+for (const id of ['folder','show']) {
+  document.getElementById(id).onclick = () => dialog.showModal();
+}
+dialog.addEventListener('click', event => {
+  if (event.target !== dialog) return;
+  const r = dialog.getBoundingClientRect();
+  if (event.clientX < r.left || event.clientX > r.right ||
+      event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+});
+</script>
+</body>
+</html>
