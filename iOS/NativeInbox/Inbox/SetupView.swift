@@ -8,6 +8,7 @@ import UIKit
 private typealias SetupState<T> = SwiftUI.State<T>
 
 struct SetupView: View {
+    @ObservedObject var model: InboxModel = .shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
@@ -19,27 +20,37 @@ struct SetupView: View {
     @SetupState private var samples = Set<Source>()
     @SetupState private var queued = Set<Source>()
     @SetupState private var live = [Source: Int]()
+    @SetupState private var receipts = [Source: InboxHealth.Receipt]()
+    @SetupState private var latest = [Source: Date]()
+    @SetupState private var countFailed = false
+    @SetupState private var reminderScheduled = false
+    @SetupState private var badges = false
+    @SetupState private var badgeRequestFailed = false
+    @SetupState private var requestingBadges = false
+    @SetupState private var refreshID = 0
     @SetupState private var destinations = [String]()
     @SetupState private var preview = ""
     @SetupState private var activeSection = 0
 
     private var allowed: Bool { permission == .authorized || permission == .provisional }
-    private let accent = Color(red: 0.05, green: 0.46, blue: 0.43)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
+    private var accent: Color {
+        colorScheme == .dark ? Color(red: 0.36, green: 0.85, blue: 0.74) : Color(red: 0.05, green: 0.43, blue: 0.39)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    statusCard
-                    Picker("Alert setup", selection: $activeSection) {
-                        Text("Test alerts").tag(0)
-                        Text("Shortcuts").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    if activeSection == 0 {
-                        testSection
-                    } else {
-                        shortcutsSection
+                    sectionPicker
+                    switch activeSection {
+                    case 0:
+                        statusCard
+                        healthSection
+                    case 1: rulesSection
+                    case 2: testSection
+                    default: shortcutsSection
                     }
                 }
                 .padding(20)
@@ -51,12 +62,170 @@ struct SetupView: View {
             #endif
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task { await check() }
+            .refreshable { await check() }
+            .onReceive(NotificationCenter.default.publisher(for: InboxHealth.changed).receive(on: RunLoop.main)) { _ in
+                refreshID += 1
+            }
+            .task(id: refreshID) {
+                guard refreshID > 0 else { return }
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                await updateImports()
+            }
             .onChange(of: phase) { _, value in
                 if value == .active { Task { await check() } }
             }
         }
         .tint(accent)
         .font(.custom("Nunito-Bold", size: 16, relativeTo: .body))
+    }
+
+    @ViewBuilder private var sectionPicker: some View {
+        let picker = Picker("Settings", selection: $activeSection) {
+            Text("Health").tag(0)
+            Text("Rules").tag(1)
+            Text("Tests").tag(2)
+            Text("Shortcuts").tag(3)
+        }
+        if typeSize.isAccessibilitySize {
+            picker.pickerStyle(.menu).frame(minHeight: 44)
+        } else {
+            picker.pickerStyle(.segmented)
+        }
+    }
+
+    private func panel<Body: View>(_ title: String, _ icon: String, _ colour: Color,
+                                   @ViewBuilder contents: () -> Body) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: icon)
+                .font(.custom("Nunito-Black", size: 19, relativeTo: .headline))
+                .accessibilityAddTraits(.isHeader)
+            contents()
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [colour.opacity(0.15), colour.opacity(0.05)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func help(_ text: String) -> some View {
+        Text(text).font(.custom("Nunito-Bold", size: 15, relativeTo: .subheadline))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var rulesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            panel("Private previews", "lock.shield", .indigo) {
+                Toggle("Hide names and message text", isOn: Binding(
+                    get: { model.preferences.privacy }, set: { model.setPrivacy($0) }))
+                help("Keep details inside Inbox. This covers new A-Worthy alerts and upcoming snoozes. Alerts already delivered stay unchanged.")
+            }
+            panel("Daily briefing", "sun.horizon", .orange) {
+                briefToggle(morning: true)
+                briefToggle(morning: false)
+                help("Tap a reminder to review today’s inbox. Times follow your local clock.")
+                Divider()
+                Label("Needs reply · 6 pm", systemImage: "arrowshape.turn.up.left")
+                help("If any replies are outstanding, Inbox reminds you each day at 6 pm. Clear the flags once you’ve replied.")
+                if !allowed { accessHint }
+            }
+            TimelineView(.everyMinute) { _ in
+                let now = Date()
+                VStack(alignment: .leading, spacing: 14) {
+                    promotionRule(now)
+                    muteRules(now)
+                }
+            }
+            panel("Conversation categories", "tag", .blue) {
+                help("Assign a category on an alert to apply it to the same app and title. Reset to resume automatic sorting.")
+                ForEach(model.preferences.categoryRules.keys.sorted(), id: \.self) { key in
+                    if let category = model.preferences.categoryRules[key] {
+                        ruleRow(key, detail: category.label, action: "Reset") { model.clearCategory(key) }
+                    }
+                }
+            }
+            help("Manage VIP conversations under Shortcuts. These rules change future A-Worthy banners. Original app alerts can still appear with different settings.")
+        }
+    }
+
+    private var accessHint: some View {
+        Button("Check notification access", systemImage: "bell") { activeSection = 0 }
+            .buttonStyle(.bordered).frame(minHeight: 44)
+    }
+
+    private func briefToggle(morning: Bool) -> some View {
+        let selected = morning ? model.preferences.morningBrief : model.preferences.eveningBrief
+        return Toggle(morning ? "Morning · 8 am" : "Evening · 8 pm", isOn: Binding(
+            get: { selected }, set: { model.setBrief(morning: morning, enabled: $0) }))
+            .disabled(!allowed && !selected)
+    }
+
+    private func promotionRule(_ now: Date) -> some View {
+        panel("Promotions", "megaphone", .pink) {
+            help("Keep promotional alerts in Inbox without a banner. VIPs can still get through.")
+            if let end = model.preferences.promotionsMutedUntil, end > now {
+                Label("Muted until \(stamp(end))", systemImage: "bell.slash")
+                Button("Unmute promotions") { model.mutePromotions(until: nil) }
+                    .buttonStyle(.bordered).frame(minHeight: 44)
+            } else {
+                Menu {
+                    Button("For 1 hour") { model.mutePromotions(until: Date().addingTimeInterval(3600)) }
+                    Button("For 24 hours") { model.mutePromotions(until: Date().addingTimeInterval(86400)) }
+                    Button("For 7 days") { model.mutePromotions(until: Date().addingTimeInterval(7 * 86400)) }
+                } label: {
+                    Label("Mute promotions", systemImage: "bell.slash")
+                        .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+
+    private func muteRules(_ now: Date) -> some View {
+        let active = model.preferences.mutes.filter { $0.value > now }
+        return panel("Muted conversations", "bell.slash", .mint) {
+            if active.isEmpty {
+                help("No active mutes. Use the menu on an alert to quiet a conversation.")
+            } else {
+                help("An individual mute also silences VIP banners from that conversation.")
+                ForEach(active.keys.sorted(), id: \.self) { key in
+                    if let date = active[key] {
+                        ruleRow(key, detail: "Until " + stamp(date), action: "Unmute") { model.clearMute(key) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func ruleRow(_ key: String, detail: String, action: String,
+                         run: @escaping () -> Void) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let name = InboxPreferences.vipLabel(key)
+        return layout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                help(detail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action, action: run)
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                .accessibilityLabel("\(action) \(name)")
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var sourceSummary: some View {
+        let total = Source.allCases.count
+        let observed = Set(receipts.keys).union(countFailed ? [] : Array(latest.keys)).count
+        return panel("Source check", "waveform.path.ecg", .mint) {
+            Label("\(observed) of \(total) apps have sent previews", systemImage: "tray.and.arrow.down")
+            Label("\(samples.count) of \(total) samples in Notification Centre", systemImage: "bell.badge")
+            help("Live imports come from Shortcuts. Samples only check local alerts. A quiet app may simply have nothing new to send.")
+            if observed < total && allowed {
+                Button("Try sample alerts") { activeSection = 2 }
+                    .buttonStyle(.bordered).frame(minHeight: 44)
+            }
+        }
     }
 
     private var statusCard: some View {
@@ -74,18 +243,28 @@ struct SetupView: View {
                 Text(destinations.isEmpty ? "No visible alert locations selected" : destinations.joined(separator: " · "))
                     .font(.custom("Nunito-ExtraBold", size: 15, relativeTo: .subheadline))
                 Text(preview).font(.subheadline).foregroundStyle(.secondary)
+                if !badges {
+                    Text(badgeRequestFailed
+                         ? "Check Badges in Notification settings to show the unread count."
+                         : "Show the unread count on the A-Worthy Inbox icon.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    if !badgeRequestFailed {
+                        Button("Enable badges", systemImage: "app.badge") {
+                            Task { await requestAlerts() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(requestingBadges)
+                    }
+                }
             } else {
                 Text("Allow alerts to try the mascot on your Lock Screen. Tests use sample text and leave your existing alerts alone.")
             }
             if permission == .notDetermined {
                 Button("Allow notifications") {
-                    Task {
-                        do {
-                            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
-                        } catch { message = "Couldn’t request notification access. Try Settings." }
-                        await check()
-                    }
-                }.buttonStyle(.borderedProminent)
+                    Task { await requestAlerts() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(requestingBadges)
             } else {
                 #if os(iOS)
                 Button("Notification settings", systemImage: "gearshape") {
@@ -99,8 +278,112 @@ struct SetupView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
     }
 
+    private var healthSection: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            sourceSummary
+            renewal
+            HStack {
+                Text("Live imports").font(.custom("Nunito-Black", size: 21, relativeTo: .title3))
+                Spacer()
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await check() } }
+            }
+            if !enabled {
+                Label("Forwarding is off. Turn on Accept previews under Shortcuts.", systemImage: "pause.circle")
+            }
+            help("Held alerts stayed in Inbox because of a mode or rule. A banner request means iOS accepted it. Focus or preview settings can still hide it.")
+            if let failure = receipts.filter({ $0.value.outcome == .failed }).compactMapValues(\.lastFailure).max(by: { $0.value < $1.value }) {
+                Label("Last banner failure · \(failure.key.name) · \(stamp(failure.value)). Check notification settings and run a sample under Tests.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.subheadline).padding(12)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            }
+            if countFailed {
+                Text("Unlock your phone and refresh to load inbox counts.").foregroundStyle(.secondary)
+            }
+            VStack(spacing: 0) {
+                ForEach(Source.allCases, id: \.self) { source in
+                    if source != Source.allCases.first { Divider() }
+                    sourceHealth(source)
+                }
+            }
+            .padding(.horizontal, 12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            Text("Counts show the previews still in this inbox. The last import time stays visible after dismissal. Test alerts never count as imports.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func stamp(_ value: Date) -> String {
+        value.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func sourceHealth(_ source: Source) -> some View {
+        let receipt = receipts[source]
+        return HStack(spacing: 12) {
+            Image(source.rawValue).resizable().scaledToFit().frame(width: 44, height: 44)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(source.name).font(.custom("Nunito-ExtraBold", size: 17, relativeTo: .body))
+                    Spacer()
+                    if !countFailed {
+                        Text("\(live[source, default: 0]) in inbox")
+                            .font(.custom("Nunito-Bold", size: 14, relativeTo: .subheadline))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let receipt {
+                    Text(stamp(receipt.date)).foregroundStyle(.secondary)
+                    switch receipt.outcome {
+                    case .imported: Label("Imported", systemImage: "tray.and.arrow.down")
+                    case .requested: Label("Banner requested", systemImage: "bell.badge").foregroundStyle(accent)
+                    case .held: Label("Held by mode or rule", systemImage: "bell.slash")
+                    case .failed: Label("Imported · banner failed", systemImage: "exclamationmark.triangle")
+                    }
+                    if let failed = receipt.lastFailure, receipt.outcome != .failed {
+                        Text("Previous failure · " + stamp(failed)).foregroundStyle(.secondary)
+                    }
+                } else if let date = latest[source], !countFailed {
+                    Text(stamp(date)).foregroundStyle(.secondary)
+                    Text("Before banner tracking").foregroundStyle(.secondary)
+                } else {
+                    Text("No import recorded").foregroundStyle(.secondary)
+                }
+            }
+            .font(.custom("Nunito-Bold", size: 15, relativeTo: .subheadline))
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var renewal: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Build renewal", systemImage: "calendar.badge.clock")
+                .font(.custom("Nunito-ExtraBold", size: 18, relativeTo: .headline))
+            if let expiry = InboxHealth.expiry {
+                Text("Expires \(stamp(expiry))")
+                let reminder = InboxHealth.reminderDate(for: expiry)
+                if reminder <= Date() {
+                    Text("Renew now from Xcode on your Mac. Keep the same app ID and team to preserve this inbox.")
+                        .font(.custom("Nunito-ExtraBold", size: 16, relativeTo: .body))
+                } else if reminderScheduled && allowed {
+                    Text("Reminder scheduled for \(stamp(reminder))").foregroundStyle(.secondary)
+                } else {
+                    Text(allowed ? "Reminder unavailable. Refresh to try again." : "Allow notifications to get a reminder 48 hours before expiry.")
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("No signing expiry found. Check your build in Xcode.").foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
+    }
+
     private var testSection: some View {
         VStack(alignment: .leading, spacing: 13) {
+            if !allowed { accessHint }
             HStack {
                 Image(selection.rawValue).resizable().scaledToFit().frame(width: 44, height: 44)
                 Picker("Test app", selection: $selection) {
@@ -129,7 +412,6 @@ struct SetupView: View {
                     Image(source.rawValue).resizable().scaledToFit().frame(width: 34, height: 34)
                     VStack(alignment: .leading) {
                         Text(source.name)
-                        Text("\(live[source, default: 0]) in inbox").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if samples.contains(source) {
@@ -139,7 +421,7 @@ struct SetupView: View {
                     }
                 }.accessibilityElement(children: .combine)
             }
-            Text("Delivered means the sample and its matching mascot are in Notification Centre. Inbox counts show imports from Shortcuts.").font(.footnote).foregroundStyle(.secondary)
+            Text("Delivered means the sample and its matching mascot are in Notification Centre. Check Health for real imports from Shortcuts.").font(.footnote).foregroundStyle(.secondary)
             Button("Clear test alerts") {
                 Delivery.clearSamples()
                 message = "Test alerts cleared. Inbox items are unchanged."
@@ -152,14 +434,26 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("Accept previews from Shortcuts", isOn: $enabled)
                 .font(.custom("Nunito-ExtraBold", size: 17, relativeTo: .headline))
-            Text("Only the listed apps are accepted. This phone stores preview text locally for seven days, including saved items. The action can run while locked after the first unlock.")
+            Text("Only the listed apps are accepted. The action can run while locked after the first unlock. Ordinary previews expire after seven days. Saved and Needs reply previews stay on this phone until you clear their flags or dismiss them.")
+            Text("Choose All alerts on the dashboard to let every app through. Other modes keep lower-priority previews in the inbox without a banner. These controls affect only A-Worthy alerts.")
+            Divider()
+            Text("VIP conversations").font(.custom("Nunito-Black", size: 21, relativeTo: .title3))
+            Text("Star a conversation to let it through every mode unless you mute it directly. A VIP rule matches the app and title, even after previews expire.").foregroundStyle(.secondary)
+            ForEach(model.preferences.vipKeys.sorted(), id: \.self) { key in
+                HStack {
+                    Text(InboxPreferences.vipLabel(key)).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Remove") { model.removeVIP(key) }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Remove \(InboxPreferences.vipLabel(key)) from VIPs")
+                }
+            }
             Divider()
             Text("Connect one app first").font(.custom("Nunito-Black", size: 21, relativeTo: .title3))
             Text("Start with a test alert. In Shortcuts, pass the same text used by A-Worthy Previews to Add to A-Worthy Inbox.")
             Text("Bundle ID|AW2|Title|AW2|Subtitle|AW2|Body")
                 .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
             Text("Use the four variables from the notification. Keep the separators even when a field is empty.")
-            Text("Your free build lasts seven days. Keep Scriptable available as a backup. Two active senders can produce duplicate alerts.")
+            Text("Check Health for this build’s expiry. Use only one forwarding action for each app to avoid duplicate alerts.")
                 .foregroundStyle(.secondary)
         }
     }
@@ -179,7 +473,24 @@ struct SetupView: View {
         }
     }
 
+    // Existing 1.x installs requested only alerts. Ask for badge access on
+    // an explicit tap, then check the actual setting before reporting success.
+    @MainActor private func requestAlerts() async {
+        guard !requestingBadges else { return }
+        requestingBadges = true
+        defer { requestingBadges = false }
+        do {
+            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge])
+        } catch {
+            message = "Couldn’t request notification access. Try Settings."
+        }
+        await check()
+        badgeRequestFailed = !badges
+        if badges { await Delivery.updateBadge() }
+    }
+
     @MainActor private func check() async {
+        await InboxHealth.renewIfNeeded()
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         permission = settings.authorizationStatus
@@ -187,6 +498,8 @@ struct SetupView: View {
         if settings.lockScreenSetting == .enabled { locations.append("Lock Screen") }
         if settings.notificationCenterSetting == .enabled { locations.append("Notification Centre") }
         if settings.alertSetting == .enabled { locations.append("Banners") }
+        badges = settings.badgeSetting == .enabled
+        if badges { locations.append("Badges") }
         preview = switch settings.showPreviewsSetting {
         case .always: "Previews are visible while locked. Choose When Unlocked for privacy."
         case .whenAuthenticated: "Preview text appears after you unlock."
@@ -195,6 +508,9 @@ struct SetupView: View {
         }
         destinations = locations
         let pending = await center.pendingNotificationRequests()
+        reminderScheduled = InboxHealth.expiry.map { expiry in
+            pending.contains { InboxHealth.matches($0, expiry: expiry) }
+        } ?? false
         let shown = await center.deliveredNotifications()
         queued = Set(Source.allCases.filter { source in
             guard let sample = try? Banner.sample(source) else { return false }
@@ -204,11 +520,22 @@ struct SetupView: View {
             guard let sample = try? Banner.sample(source) else { return false }
             return shown.contains { sample.matches($0.request) }
         })
+        await updateImports()
+    }
+
+    @MainActor private func updateImports() async {
         do {
             let rows = try await InboxStore.shared.load()
-            live = Dictionary(grouping: rows, by: \.source).mapValues(\.count)
+            guard !Task.isCancelled else { return }
+            let groups = Dictionary(grouping: rows, by: \.source)
+            live = groups.mapValues(\.count)
+            latest = groups.compactMapValues { $0.first?.date }
+            countFailed = false
         } catch {
-            message = "Unlock your phone and refresh to load inbox counts."
+            countFailed = true
         }
+        receipts = Dictionary(uniqueKeysWithValues: Source.allCases.compactMap { source in
+            InboxHealth.receipt(source).map { (source, $0) }
+        })
     }
 }
