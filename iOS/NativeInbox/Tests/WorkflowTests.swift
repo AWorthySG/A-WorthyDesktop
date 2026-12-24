@@ -34,6 +34,7 @@ struct WorkflowTests {
         precondition(vip.conversationKey == first.conversationKey)
         let live = posted[0].request()
         precondition(live.content.categoryIdentifier == InboxAction.category)
+        precondition(InboxAction.notificationCategory.options.contains(.customDismissAction))
         precondition(InboxAction.notificationCategory.actions.allSatisfy { $0.options.contains(.authenticationRequired) })
         let sample = try Banner.sample(.mail).request()
         precondition(sample.content.categoryIdentifier.isEmpty)
@@ -88,5 +89,45 @@ struct WorkflowTests {
         try await waitFor { model.preferences.mode == .personal }
         precondition(model.preferences.vipKeys.isEmpty && badgeChanges > 0)
         print("PASS  Real receipt IDs only, badge updates, read, snooze, dismissal, undo, cancellation, rollback and modes")
+        try await checkClearing(in: root.appending(path: "clearing"))
+    }
+
+    @MainActor static func checkClearing(in directory: URL) async throws {
+        let store = InboxStore(directory: directory)
+        let stale = UUID()
+        let start = Date()
+        let read = InboxEntry(source: .mail, title: "Read", subtitle: "", body: "", read: true)
+        let live = InboxEntry(source: .telegram, title: "New", subtitle: "", body: "", saved: true, needsReply: true)
+        let unseen = InboxEntry(source: .mail, title: "Held", subtitle: "", body: "")
+        let later = InboxEntry(source: .telegram, title: "Later", subtitle: "", body: "",
+                               snoozedUntil: start.addingTimeInterval(3600))
+        let reminder = InboxEntry(source: .mail, title: "Due", subtitle: "", body: "", read: true,
+                                  snoozedUntil: start.addingTimeInterval(-5))
+        for entry in [read, live, unseen, later, reminder] { try await store.insert(entry) }
+        var cleared = Set<UUID>()
+        var badges = 0
+        let alerts = InboxAlerts(schedule: { _, _ in fatalError() }, remove: { ids, cancel in
+            precondition(!cancel)
+            cleared.formUnion(ids)
+        }, badge: { badges += 1 }, delivered: { [stale, read.id, live.id, reminder.id] })
+        let model = InboxModel(store: store, alerts: alerts)
+        await model.becameActive()
+        precondition(cleared == [read.id, stale] && badges == 1)
+        precondition(model.entries.filter { !$0.read }.count == 3)
+        await model.handle(.read, id: reminder.id)
+        precondition(cleared.contains(reminder.id))
+        await model.handle(.read, id: live.id)
+        let kept = try await store.entry(live.id)
+        precondition(kept?.saved == true && kept?.needsReply == true && kept?.read == true)
+        precondition(cleared.contains(live.id) && badges == 3)
+        let cutoff = Date()
+        let newest = InboxEntry(source: .telegram, title: "Concurrent", subtitle: "", body: "",
+                                date: cutoff.addingTimeInterval(1))
+        try await store.insert(newest)
+        try await store.setRead([live.id], to: false)
+        let acknowledged = try await store.acknowledge(.telegram, through: cutoff)
+        let remaining = try await store.load().filter { !$0.read }
+        precondition(acknowledged == [live.id] && Set(remaining.map(\.id)) == [later.id, unseen.id, newest.id])
+        print("PASS  Explicit dismissal, scoped stale cleanup, read snoozes, per-app acknowledgement and concurrent arrivals")
     }
 }

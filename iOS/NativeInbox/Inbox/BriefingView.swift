@@ -215,7 +215,7 @@ struct BriefingView: View {
     private func row(_ item: InboxEntry) -> some View {
         Button {
             dismiss()
-            model.follow(item.id)
+            Task { await model.follow(item.id) }
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(item.source.rawValue).resizable().scaledToFit().frame(width: 39, height: 39)

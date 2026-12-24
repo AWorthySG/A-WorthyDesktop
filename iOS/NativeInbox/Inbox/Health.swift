@@ -45,6 +45,19 @@ enum InboxHealth {
         if updated { NotificationCenter.default.post(name: changed, object: nil) }
     }
 
+    // Times start when Shortcuts hands us the preview. A snooze can reuse the original
+    // notification ID even after its due date, so exclude every such receipt.
+    static func deliveryLags(entries: [InboxEntry], delivered: [(UUID, Date)]) -> [TimeInterval] {
+        guard !delivered.isEmpty else { return [] }
+        var imports = [UUID: Date]()
+        for entry in entries where entry.snoozedUntil == nil { imports[entry.id] = entry.date }
+        return delivered.compactMap { id, date -> TimeInterval? in
+            guard let start = imports[id] else { return nil }
+            let seconds = date.timeIntervalSince(start)
+            return seconds.isFinite && seconds >= 0 ? seconds : nil
+        }.sorted()
+    }
+
     static let renewalID = "inbox.renewal"
     static let expiry: Date? = {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),

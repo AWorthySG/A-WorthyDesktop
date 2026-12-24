@@ -835,8 +835,7 @@ enum QuickApps {
                                     chromeAppNames: ["A Worthy Whiteboard", "A-Worthy Whiteboard"])),
         ("LMS", .application(bundleIDs: ["com.google.Chrome.app.glehcgipolpjgbnbphkpddlooebplenl"],
                              chromeAppNames: ["A Worthy Learning Platform"], fallback: "https://lms.a-worthy.com")),
-        ("Adventure", .application(bundleIDs: ["com.google.Chrome.app.bkjpalbohhapmgbcjilbjhnkmejojdam"],
-                                   chromeAppNames: ["A-Worthy Adventure"])),
+        ("Adventure", .application(bundleIDs: [AdventureWebApp.chromeID], chromeAppNames: [AdventureWebApp.name])),
         ("Lure Master", .application(bundleIDs: ["com.google.Chrome.app.jphfepaklgbnlpandijbcmcmpbleiann"],
                                      chromeAppNames: ["A-Worthy's Lure Master"])),
     ]
@@ -845,7 +844,7 @@ enum QuickApps {
     static let installed: [App] = catalogue.compactMap { resolve($0.name, $0.target) }
 
     static func resolve(_ name: String, _ target: Target,
-                        chromeAppsFolder: URL = URL.homeDirectory.appending(path: "Applications/Chrome Apps.localized"))
+                        applicationsFolder: URL = URL.homeDirectory.appending(path: "Applications"))
         -> App? {
         func website(_ address: String) -> App? {
             guard let url = URL(string: address) else { return nil }
@@ -857,7 +856,7 @@ enum QuickApps {
             return website(address)
         case .application(let bundleIDs, let chromeAppNames, let fallback):
             if let url = applicationURL(bundleIDs: bundleIDs, chromeAppNames: chromeAppNames,
-                                        chromeAppsFolder: chromeAppsFolder) {
+                                        applicationsFolder: applicationsFolder) {
                 return App(name: name, url: url, icon: NSWorkspace.shared.icon(forFile: url.path), isWebsite: false)
             }
             return fallback.flatMap(website)
@@ -865,11 +864,15 @@ enum QuickApps {
     }
 
     static func applicationURL(bundleIDs: [String], chromeAppNames: [String],
-                               chromeAppsFolder: URL = URL.homeDirectory.appending(path: "Applications/Chrome Apps.localized"))
+                               applicationsFolder: URL = URL.homeDirectory.appending(path: "Applications"))
         -> URL? {
+        if bundleIDs.contains(AdventureWebApp.chromeID), let safari = AdventureWebApp.safariURL(in: applicationsFolder) {
+            return safari
+        }
         if let url = bundleIDs.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
             return url
         }
+        let chromeAppsFolder = applicationsFolder.appending(path: "Chrome Apps.localized")
         return chromeAppNames.lazy.map { chromeAppsFolder.appending(path: $0 + ".app") }
             .first { FileManager.default.fileExists(atPath: $0.path) }
     }

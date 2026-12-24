@@ -39,6 +39,22 @@ public enum MascotSticker: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+/// Safari assigns a different bundle identifier to each installation of a web app.
+enum AdventureWebApp {
+    static let name = "A-Worthy Adventure"
+    static let chromeID = "com.google.Chrome.app.bkjpalbohhapmgbcjilbjhnkmejojdam"
+
+    static func safariURL(in applications: URL) -> URL? {
+        let url = applications.appending(path: "\(name).app", directoryHint: .isDirectory)
+        guard let bundle = Bundle(url: url), LauncherEntry.isSafariWebApp(bundle),
+              let manifest = bundle.object(forInfoDictionaryKey: "Manifest") as? [String: Any],
+              let address = manifest["start_url"] as? String, let start = URL(string: address),
+              start.scheme == "https", start.host == "adventure.a-worthy.com"
+        else { return nil }
+        return url
+    }
+}
+
 struct LauncherEntry: Codable, Identifiable, Equatable {
     let id: UUID
     let name: String
@@ -48,7 +64,11 @@ struct LauncherEntry: Codable, Identifiable, Equatable {
     var favorite = false
     var icon: Data?
 
-    func applicationURL() -> URL? {
+    func applicationURL(applicationsFolder: URL = URL.homeDirectory.appending(path: "Applications")) -> URL? {
+        // Keep the existing tile, artwork and favourites even if its Chrome bookmark is stale.
+        if bundleID == AdventureWebApp.chromeID, let safari = AdventureWebApp.safariURL(in: applicationsFolder) {
+            return safari
+        }
         var stale = false
         let resolved = try? URL(
             resolvingBookmarkData: bookmark,
@@ -71,9 +91,17 @@ struct LauncherEntry: Codable, Identifiable, Equatable {
         (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? AnyHashable
     }
 
+    static func isSafariWebApp(_ bundle: Bundle) -> Bool {
+        let template = bundle.object(forInfoDictionaryKey: "LSTemplateApplicationParameters") as? [String: Any]
+        return bundle.bundleIdentifier?.hasPrefix("com.apple.Safari.WebApp.") == true
+            && template?["CFBundleIdentifier"] as? String == "com.apple.Safari.WebApp"
+    }
+
     static func applicationIdentifier(_ url: URL) -> String? {
+        // Safari's Add to Dock templates can use AAPL instead of the usual APPL.
         guard url.isFileURL, url.pathExtension.lowercased() == "app", let bundle = Bundle(url: url),
-              bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "APPL"
+              let type = bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String,
+              type == "APPL" || (type == "AAPL" && isSafariWebApp(bundle))
         else { return nil }
         return bundle.bundleIdentifier
     }

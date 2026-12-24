@@ -111,7 +111,8 @@ enum InboxAction: String, CaseIterable {
         let actions = zip(allCases, ["Mark read", "Save", "In 15 minutes"]).map {
             UNNotificationAction(identifier: $0.0.rawValue, title: $0.1, options: [.authenticationRequired])
         }
-        return UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [], options: [])
+        return UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [],
+                                      options: [.customDismissAction])
     }
 }
 
@@ -131,7 +132,9 @@ enum Delivery {
             prefs = accepted
         } catch { throw DeliveryIssue.storage }
         record(entry.source, entry.date, .imported)
-        NotificationCenter.default.post(name: .inboxReceived, object: nil)
+        // Submit the live alert before the dashboard starts reloading the inbox.
+        // Held previews and failed requests still need to refresh the feed.
+        defer { NotificationCenter.default.post(name: .inboxReceived, object: nil) }
         guard prefs.allows(entry) else {
             record(entry.source, entry.date, .held)
             return
@@ -249,6 +252,36 @@ struct CapturePreviewIntent: AppIntent {
 }
 
 #if os(iOS)
+extension Source: AppEnum {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Inbox app" }
+    static var caseDisplayRepresentations: [Source: DisplayRepresentation] {
+        [.whatsapp: "WhatsApp", .telegram: "Telegram", .messages: "Messages", .mail: "Mail",
+         .facebook: "Facebook", .instagram: "Instagram", .chatgpt: "ChatGPT", .claude: "Claude",
+         .rednote: "Rednote"]
+    }
+}
+
+/// Optional action for a user-selected app. The forwarding automation carries no read receipts.
+struct AcknowledgePreviewsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Mark A-Worthy previews read"
+    static let description = IntentDescription("Clear this app’s current A-Worthy alerts and update the badge. Saved previews and future snoozes stay in Inbox.")
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
+    @Parameter(title: "App") var source: Source
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Mark \(\.$source) previews read in A-Worthy Inbox")
+    }
+
+    func perform() async throws -> some IntentResult {
+        let cutoff = Date()
+        let ids = try await InboxStore.shared.acknowledge(source, through: cutoff)
+        InboxAlerts.local.remove(ids, false)
+        NotificationCenter.default.post(name: .inboxReceived, object: nil)
+        await Delivery.updateBadge()
+        return .result()
+    }
+}
+
 private actor BadgeWriter {
     static let shared = BadgeWriter()
     private var revision = 0

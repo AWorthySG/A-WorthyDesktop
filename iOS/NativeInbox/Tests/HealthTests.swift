@@ -32,6 +32,25 @@ struct HealthTests {
         }
         print("PASS  Local health status for all sources, out-of-order completion and metadata-only diagnostics")
 
+        let first = InboxEntry(source: .telegram, title: "", subtitle: "", body: "", date: date)
+        let second = InboxEntry(source: .mail, title: "", subtitle: "", body: "", date: nextDate)
+        let snoozed = InboxEntry(source: .messages, title: "", subtitle: "", body: "", date: date,
+                                 snoozedUntil: date.addingTimeInterval(900))
+        let entries = [first, second, snoozed]
+        precondition(Health.deliveryLags(entries: entries, delivered: []).isEmpty)
+        let lags = Health.deliveryLags(entries: entries, delivered: [
+            (second.id, nextDate.addingTimeInterval(3)),
+            (snoozed.id, date.addingTimeInterval(901)),
+            (UUID(), date.addingTimeInterval(20)),
+            (first.id, date.addingTimeInterval(0.25))
+        ])
+        precondition(lags == [0.25, 3])
+        let skewed = Health.deliveryLags(entries: entries, delivered: [
+            (second.id, date), (first.id, date), (snoozed.id, nextDate)
+        ])
+        precondition(skewed == [0])
+        print("PASS  Import-to-delivery timing excludes snoozes, unmatched IDs and negative intervals")
+
         // A wrapped XML fixture contains no real signing information.
         let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.up))
         let expiry = now.addingTimeInterval(7 * 86400)

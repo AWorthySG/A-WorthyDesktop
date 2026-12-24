@@ -1,8 +1,16 @@
-# A-Worthy Inbox 3.0 for iPhone
+# A-Worthy Inbox 3.0.1 for iPhone
 
 The yellow bell identifies A-Worthy Inbox. Each new alert names the source app and includes its matching mascot as a thumbnail. The nine sources are WhatsApp, Telegram, Messages, Mail, Facebook, Instagram, ChatGPT, Claude and Rednote (小红书). iOS controls thumbnail visibility and placement. The optional Lock Screen widget opens the inbox without displaying message text or an unread count.
 
 The thumbnail comes from a local PNG in NotificationArt. The app can deliver text alone if the artwork is unavailable or iOS rejects the attachment. Existing notifications keep their original appearance. When updating an existing installation with the same bundle identifier, keep your current Shortcuts automation.
+
+## Delivery and clearing alerts
+
+Opening a preview or tapping a live alert marks that preview read and clears its A-Worthy notification. Explicit dismissals reported by iOS do the same. Letting a temporary banner fade or flicking it away does not count as reading it. In **Unread**, the expanded preview stays visible until you collapse it. Saved previews, reply flags and scheduled snoozes are preserved.
+
+**Settings → Notifications → A-Worthy Inbox** on iPhone controls delivery and banner style. Choose **Immediate Delivery** and **Temporary** for banners that disappear by themselves. In Inbox, open **Health → Delivery timing** and pull to refresh. The figures cover live previews still in Notification Centre, from import to recorded iOS delivery. They exclude waits before Shortcuts hands off a preview and any time before you notice the banner.
+
+The original apps do not send read receipts through this shortcut. To catch up manually, choose **Briefings and inbox actions → Mark filtered alerts as read**. The optional Shortcuts action **Mark A-Worthy previews read** takes one app and updates existing previews for that source, leaving future snoozes alone. Use it only when you want to acknowledge all current previews for that app. It never changes messages or unread flags in the original app.
 
 ## Using Inbox 3.0
 
@@ -61,7 +69,7 @@ Keep personal signing changes local. The installer can read `AW_PERSONAL_TEAM` f
 
 ## What stays free
 
-You can use your Apple Account in Xcode as a Personal Team. Apple issues a free development profile for seven days. The app can stay installed after that, but you need to rebuild and reinstall it before you can use it again. Use only one forwarding action per source to avoid duplicate notifications. The app has no subscription, remote push server or automatic renewal. See [Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account/).
+You can use your Apple Account in Xcode as a Personal Team. Apple issues a free development profile for seven days. Before the profile expires, rebuild and reinstall the app with Xcode or set up [automatic renewal with A-Worthy Desktop on your paired Mac](../../README.md#automatic-renewal-on-a-paired-mac). Use only one forwarding action per source to avoid duplicate notifications. The iPhone app has no subscription or remote push server. See [Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account/).
 
 ## First install on your own iPhone
 

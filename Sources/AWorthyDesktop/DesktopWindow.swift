@@ -22,7 +22,9 @@ struct DesktopWindow: View {
                 topBar
                 if snapshot {
                     contentColumn
-                        .frame(maxHeight: .infinity, alignment: .top)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                        .clipped()
                 } else {
                     ScrollView { contentColumn }
                 }
@@ -170,7 +172,7 @@ struct DesktopWindow: View {
         case .themes: themes
         case .surfaces: surfaces
         case .launcher: DesktopLauncherView(controller: model.features)
-        case .companion: CompanionPage(controller: model.features, design: design)
+        case .companion: CompanionPage(controller: model.features, renewal: model.inboxRenewal, design: design)
         case .recovery: recovery
         }
     }

@@ -19,6 +19,14 @@ struct UpgradeTests {
         try checkSummaries()
         try await checkConversation()
         try await checkRouting()
+        let viewed = InboxEntry(source: .telegram, title: "Viewed", subtitle: "", body: "", read: true)
+        let incoming = InboxEntry(source: .telegram, title: "New", subtitle: "", body: "")
+        let search = AlertSearch()
+        let rows = [viewed, incoming]
+        let visible = search.results(in: rows, filter: .unread, prefs: InboxPreferences(), now: Date(), expanded: viewed.id)
+        precondition(visible == rows)
+        precondition(search.results(in: rows, filter: .unread, prefs: InboxPreferences(), now: Date()) == [incoming])
+        print("PASS  Expanded previews remain visible in Unread until collapsed")
     }
 
     static func checkSummaries() throws {

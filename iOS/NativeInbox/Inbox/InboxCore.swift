@@ -567,6 +567,16 @@ actor InboxStore {
         try update(ids) { $0.read = value }
     }
 
+    // Used only by the explicit, per-app Shortcuts action. Never treat an
+    // unrelated app opening as a read receipt or consume future snoozes.
+    func acknowledge(_ source: Source, through cutoff: Date) throws -> Set<UUID> {
+        let ids = Set(try load().lazy.filter {
+            $0.source == source && $0.date <= cutoff && !$0.isSnoozed(at: cutoff)
+        }.map(\.id))
+        try setRead(ids, to: true)
+        return ids
+    }
+
     func setSaved(_ id: UUID, to value: Bool) throws {
         try update([id]) { $0.saved = value }
     }

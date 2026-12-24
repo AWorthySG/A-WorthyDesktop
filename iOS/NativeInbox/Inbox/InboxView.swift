@@ -73,7 +73,8 @@ struct AlertSearch: Equatable {
         [!sender.isEmpty, source != nil, category != nil, from != nil || through != nil].filter { $0 }.count
     }
 
-    func results(in entries: [InboxEntry], filter: InboxFilter, prefs: InboxPreferences, now: Date) -> [InboxEntry] {
+    func results(in entries: [InboxEntry], filter: InboxFilter, prefs: InboxPreferences, now: Date,
+                 expanded: UUID? = nil) -> [InboxEntry] {
         let query = term.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = sender.trimmingCharacters(in: .whitespacesAndNewlines)
         let start = from.map { Calendar.current.startOfDay(for: $0) } ?? .distantPast
@@ -86,7 +87,7 @@ struct AlertSearch: Equatable {
             case .all: if !includeSnoozes && item.isSnoozed(at: now) { return false }
             case .later: if !item.isSnoozed(at: now) { return false }
             case .vip: if !prefs.isVIP(item) { return false }
-            case .unread: if item.read { return false }
+            case .unread: if item.read && item.id != expanded { return false }
             case .saved: if !item.saved { return false }
             case .reply: if !item.needsReply { return false }
             }
@@ -227,7 +228,7 @@ struct InboxView: View {
 
     var body: some View {
         let now = Date()
-        let items = search.results(in: model.entries, filter: filter, prefs: model.preferences, now: now)
+        let items = search.results(in: model.entries, filter: filter, prefs: model.preferences, now: now, expanded: expanded)
         let next = nextChange(now)
         VStack(spacing: 10) {
             titleBar(items).padding(.top, 8)
@@ -688,6 +689,7 @@ struct InboxView: View {
 
     private func toggle(_ item: InboxEntry) {
         searchFocused = false
+        if expanded != item.id { model.markRead([item]) }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
             expanded = expanded == item.id ? nil : item.id
         }
@@ -862,7 +864,7 @@ private struct InboxCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .multilineTextAlignment(.leading).contentShape(Rectangle())
             }
-            .accessibilityHint(expanded ? "Collapse notification" : "Show details and actions")
+            .accessibilityHint(expanded ? "Collapse notification" : "Show details and mark this preview read")
             HStack(spacing: 4) {
                 tags
                 Button(action: save) {

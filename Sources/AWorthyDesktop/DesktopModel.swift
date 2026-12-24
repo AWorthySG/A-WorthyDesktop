@@ -99,6 +99,7 @@ final class DesktopModel: ObservableObject {
     @Published var desktopActionsUnlocked = false
     @Published var oneSpaceConfirmed = false
 
+    let inboxRenewal: InboxRenewalController
     let features: DesktopFeaturesController
     let bundledDirectory: URL?
     private let bundledStickerURLs: [String: URL]
@@ -116,6 +117,7 @@ final class DesktopModel: ObservableObject {
         self.root = root
         self.bundledDirectory = bundledDirectory
         self.isDemo = demo
+        inboxRenewal = InboxRenewalController(root: root, demo: demo)
         wallpaper = WallpaperAdapter(mediaDirectory: root.appendingPathComponent("Wallpapers"))
         guided = GuidedSettingsStore(directory: root.appendingPathComponent("Guided"))
         preferences = PreferenceAdapter(url: root.appendingPathComponent("appearance.json"))
