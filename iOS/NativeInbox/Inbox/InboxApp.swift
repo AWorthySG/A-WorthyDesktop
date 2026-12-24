@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UserNotifications
 #if os(iOS)
 import UIKit
@@ -34,7 +35,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             defer { done() }
             if let id = Banner.entryID(key) {
                 if action == UNNotificationDefaultActionIdentifier {
-                    InboxModel.shared.follow(id)
+                    await InboxModel.shared.follow(id)
+                } else if action == UNNotificationDismissActionIdentifier {
+                    // Acknowledge only the explicitly dismissed copy. Keep saved items and replies.
+                    await InboxModel.shared.handle(.read, id: id)
                 } else if let choice = InboxAction(rawValue: action) {
                     await InboxModel.shared.handle(choice, id: id)
                 }
@@ -130,6 +134,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             let categories = await center.notificationCategories()
             let actions = categories.first { $0.identifier == InboxAction.category }?.actions.count ?? 0
             let prefs = try? await InboxStore.shared.preferences()
+            let entries = (try? await InboxStore.shared.load()) ?? []
+            let lags = InboxHealth.deliveryLags(entries: entries, delivered: shown.compactMap { notice in
+                guard let id = Banner.entryID(notice.request.identifier) else { return nil }
+                return (id, notice.date)
+            })
             await Delivery.updateBadge()
             let totals = try? await InboxStore.shared.unreadBySource()
             let snapshot = CountSnapshot.read()
@@ -137,6 +146,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 CountSnapshot(Dictionary(uniqueKeysWithValues: counts.map { ($0.key.rawValue, $0.value) })).counts == snapshot?.counts
             } ?? false
             let output: [String: Any] = [
+                "scheduledDelivery": settings.scheduledDeliverySetting == .enabled,
+                "alertStyle": settings.alertStyle.rawValue,
+                "timedLiveAlerts": lags.count,
+                "maxImportToDeliverySeconds": lags.last ?? -1,
+                "delayedAtLeastOneMinute": lags.filter { $0 >= 60 }.count,
+                "explicitDismissal": categories.contains {
+                    $0.identifier == InboxAction.category && $0.options.contains(.customDismissAction)
+                },
                 "widgetCountsMatch": verifiedCounts,
                 "realSources": Source.allCases.filter { InboxHealth.receipt($0) != nil }.count,
                 "activeOrder": UserDefaults.standard.bool(forKey: "groupInboxByApp") ? "app" :
@@ -215,12 +232,13 @@ struct InboxApp: App {
                 )) {
                     Button("OK") { model.problem = nil }
                 } message: { Text(model.problem ?? "") }
-                .onReceive(NotificationCenter.default.publisher(for: .inboxReceived).receive(on: RunLoop.main)) { _ in
+                .onReceive(NotificationCenter.default.publisher(for: .inboxReceived)
+                    .throttle(for: .milliseconds(300), scheduler: RunLoop.main, latest: true)) { _ in
                     if phase == .active { model.refresh() }
                 }
                 .task(id: phase) {
                     guard phase == .active else { return }
-                    model.refresh()
+                    await model.becameActive()
                     await InboxHealth.renewIfNeeded()
                     _ = await SummaryScheduler.shared.refresh()
                 }

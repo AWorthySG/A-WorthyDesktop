@@ -10,6 +10,18 @@ See [Workspace Docks and A-Worthy Shitbox](docs/workspace-docks.md) for the thre
 
 The [Home Screen kit](iOS/HomeScreens/README.md) covers four layouts and a shared Dock. The [legacy Scriptable version](iOS/Scriptable/README.md) is an optional fallback. Use a single forwarding path for each app to avoid duplicate alerts.
 
+### Automatic renewal on a paired Mac
+
+Under **Companion → A-Worthy Inbox · iPhone Air**, Auto-renew shows the earliest verified expiry and next check. Close the manager window freely. Leave A-Worthy Desktop running and the Mac signed into Xcode. The first attempt starts 48 hours before the earlier of the two signing expiries, or when the Mac next wakes or starts Desktop. The phone must be reachable over Wi-Fi or USB. Unlock it if requested. An unsuccessful check retries every two hours. During the last day a Mac reminder offers another try. **Check now** verifies the phone immediately and performs a due renewal.
+
+The card appears after one-time pairing. To pair or replace the approved release, use the prepared personal project, its signed app bundle currently installed on the phone and the physical Air’s identifier from Xcode. From the repo root, run the following with those three values set.
+
+```sh
+/usr/bin/python3 -I -B Packaging/inbox_renewal.py --configure "$project" "$installedBuild" "$deviceID"
+```
+
+Reopen Desktop after pairing. The worker keeps a private snapshot, build identity and status under `~/Library/Application Support/A-Worthy Desktop/InboxRenewal`. It temporarily sets aside matching cached Xcode profiles during a build and restores them afterward. It checks signing, the paired device and both later expiration dates before installing. It verifies both profiles again on the iPhone. A change of installed version requires pairing the newer build. **Auto-renew** can be switched off without removing Inbox. An Apple sign-in, a trust prompt, an unavailable phone or an offline Mac can still interrupt renewal.
+
 ## What you can do with it
 
 | Feature | Where to find it |

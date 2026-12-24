@@ -12,6 +12,7 @@ struct InboxAlerts {
     var schedule: (InboxEntry, TimeInterval) async throws -> Void
     var remove: (Set<UUID>, Bool) -> Void
     var badge: () async -> Void
+    var delivered: () async -> Set<UUID> = { [] }
 
     static func identifiers(_ ids: Set<UUID>) -> [String] {
         ids.map { Banner.livePrefix + $0.uuidString }
@@ -26,7 +27,10 @@ struct InboxAlerts {
         let center = UNUserNotificationCenter.current()
         if cancelPending { center.removePendingNotificationRequests(withIdentifiers: names) }
         center.removeDeliveredNotifications(withIdentifiers: names)
-    }, badge: Delivery.updateBadge)
+    }, badge: Delivery.updateBadge, delivered: {
+        let shown = await UNUserNotificationCenter.current().deliveredNotifications()
+        return Set(shown.compactMap { Banner.entryID($0.request.identifier) })
+    })
     static let preview = InboxAlerts(schedule: { _, _ in }, remove: { _, _ in }, badge: {})
 }
 
@@ -76,6 +80,20 @@ struct InboxAlerts {
     }
 
     func refresh() { change { _ in } }
+
+    func becameActive() async {
+        // Snapshot iOS first so a newly arriving alert cannot be mistaken for an expired one.
+        // Absence from Notification Centre never proves that a message was read.
+        let shown = await alerts.delivered()
+        change({ _ in }, after: { [weak self] in
+            guard let self, !shown.isEmpty else { return }
+            let keep = Set(entries.lazy.filter { !$0.read || $0.snoozedUntil != nil }.map(\.id))
+            let stale = shown.subtracting(keep)
+            if !stale.isEmpty { alerts.remove(stale, false) }
+        })
+        await latestChange?.value
+    }
+
     func toggleSaved(_ e: InboxEntry) { change { try await $0.setSaved(e.id, to: !e.saved) } }
     func toggleVIP(_ e: InboxEntry) { change { try await $0.toggleVIP(e) } }
     func removeVIP(_ key: String) { change { try await $0.removeVIP(key) } }
@@ -216,7 +234,8 @@ struct InboxAlerts {
     }
 
     func markRead(_ items: [InboxEntry]) {
-        let ids = Set(items.filter { !$0.read }.map(\.id))
+        // A delivered snooze may belong to an already-read preview.
+        let ids = Set(items.map(\.id))
         guard !ids.isEmpty else { return }
         change { [alerts] store in
             try await store.setRead(ids, to: true)
@@ -246,7 +265,7 @@ struct InboxAlerts {
         }
     }
 
-    func follow(_ id: UUID) {
+    func follow(_ id: UUID) async {
         showSetup = false
         showBriefing = false
         change({ [alerts] store in
@@ -259,6 +278,7 @@ struct InboxAlerts {
                 self?.problem = "This alert has expired or was dismissed."
             }
         })
+        await latestChange?.value
     }
 
     func handle(_ action: InboxAction, id: UUID) async {

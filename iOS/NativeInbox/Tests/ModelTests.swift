@@ -20,7 +20,7 @@ struct ModelTests {
         model.refresh()
         try await until { model.entries == [first] }
         model.showSetup = true
-        model.follow(first.id)
+        await model.follow(first.id)
         try await until { model.entries.first?.read == true && model.focus == first.id }
         precondition(!model.showSetup)
         model.focus = nil
@@ -38,7 +38,7 @@ struct ModelTests {
         model.markRead([later])
         try await until { model.entries[0].read && !model.entries[1].read }
         model.dismiss(saved)
-        model.follow(saved.id)
+        await model.follow(saved.id)
         try await until { model.problem != nil }
         precondition(model.focus == nil && model.entries.count == 1)
         print("PASS  Banner focus, bookmarks, undo across arrivals, read state, dismissed alerts")

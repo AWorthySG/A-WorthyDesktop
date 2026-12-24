@@ -132,15 +132,16 @@ private func makeTestDirectory() throws -> URL {
     return directory
 }
 
-private func makeApplication(in directory: URL, id: String, name: String) throws -> URL {
+private func makeApplication(in directory: URL, id: String, name: String, info: [String: Any] = [:]) throws -> URL {
     let app = directory.appending(path: "\(name).app", directoryHint: .isDirectory)
     let contents = app.appending(path: "Contents", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-    let plist: [String: String] = [
+    var plist: [String: Any] = [
         "CFBundleIdentifier": id,
         "CFBundlePackageType": "APPL",
         "CFBundleDisplayName": name,
     ]
+    plist.merge(info) { _, new in new }
     let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
     try data.write(to: contents.appending(path: "Info.plist"))
     return app
@@ -375,21 +376,63 @@ private func makeSprite(at directory: URL) throws -> URL {
     // A Chrome web app is found by name when its bundle identifier is unknown.
     let folder = try makeTestDirectory()
     defer { try? FileManager.default.removeItem(at: folder) }
-    try FileManager.default.createDirectory(at: folder.appending(path: "Sample Board.app"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: folder.appending(path: "Chrome Apps.localized/Sample Board.app"),
+                                            withIntermediateDirectories: true)
     #expect(QuickApps.applicationURL(bundleIDs: ["com.example.missing"], chromeAppNames: ["Sample Board"],
-                                     chromeAppsFolder: folder)?.lastPathComponent == "Sample Board.app")
-    #expect(QuickApps.applicationURL(bundleIDs: [], chromeAppNames: ["Nope"], chromeAppsFolder: folder) == nil)
+                                     applicationsFolder: folder)?.lastPathComponent == "Sample Board.app")
+    #expect(QuickApps.applicationURL(bundleIDs: [], chromeAppNames: ["Nope"], applicationsFolder: folder) == nil)
 
     // An installed web app opens as the app; without it, the fallback website opens instead.
     let target = QuickApps.Target.application(bundleIDs: ["com.example.missing"], chromeAppNames: ["Sample Board"],
                                               fallback: "https://lms.example.com")
-    let app = try #require(QuickApps.resolve("LMS", target, chromeAppsFolder: folder))
+    let app = try #require(QuickApps.resolve("LMS", target, applicationsFolder: folder))
     #expect(!app.isWebsite && app.url.lastPathComponent == "Sample Board.app")
     let empty = try makeTestDirectory()
     defer { try? FileManager.default.removeItem(at: empty) }
-    let site = try #require(QuickApps.resolve("LMS", target, chromeAppsFolder: empty))
+    let site = try #require(QuickApps.resolve("LMS", target, applicationsFolder: empty))
     #expect(site.isWebsite && site.url.host == "lms.example.com")
-    #expect(QuickApps.resolve("Gone", .application(bundleIDs: [], chromeAppNames: ["Nope"]), chromeAppsFolder: empty) == nil)
+    #expect(QuickApps.resolve("Gone", .application(bundleIDs: [], chromeAppNames: ["Nope"]), applicationsFolder: empty) == nil)
+}
+
+@MainActor
+@Test func adventureUsesTheSameSafariAppForTopBarAndSavedLauncherTiles() throws {
+    let folder = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let chrome = try makeApplication(in: folder.appending(path: "Chrome Apps.localized"),
+                                     id: "com.google.Chrome.app.bkjpalbohhapmgbcjilbjhnkmejojdam",
+                                     name: "A-Worthy Adventure")
+    let old = LauncherEntry(id: UUID(), name: "Adventure", path: chrome.path,
+                            bundleID: try #require(LauncherEntry.applicationIdentifier(chrome)),
+                            bookmark: try chrome.bookmarkData(options: [.minimalBookmark]))
+    let fallback = try #require(old.applicationURL(applicationsFolder: folder))
+    let chromeIdentity = try #require(LauncherEntry.fileIdentity(chrome))
+    #expect(LauncherEntry.fileIdentity(fallback) == chromeIdentity)
+    let safariID = "com.apple.Safari.WebApp.\(UUID())"
+    let safari = try makeApplication(in: folder, id: safariID, name: "A-Worthy Adventure", info: [
+        "CFBundlePackageType": "AAPL",
+        "LSTemplateApplicationParameters": ["CFBundleIdentifier": "com.apple.Safari.WebApp"],
+        "Manifest": ["start_url": "https://adventure.a-worthy.com/"]
+    ])
+    let item = try #require(QuickApps.catalogue.first { $0.name == "Adventure" })
+    let app = try #require(QuickApps.resolve(item.name, item.target, applicationsFolder: folder))
+    #expect(!app.isWebsite && app.url.path == safari.path)
+    #expect(LauncherEntry.applicationIdentifier(safari) == safariID)
+    #expect(old.applicationURL(applicationsFolder: folder)?.path == safari.path)
+    try FileManager.default.removeItem(at: chrome)
+    #expect(old.applicationURL(applicationsFolder: folder)?.path == safari.path)
+}
+
+@Test func adventureRejectsUnrelatedAppsWithTheSameName() throws {
+    let folder = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    _ = try makeApplication(in: folder, id: "com.apple.Safari.WebApp.\(UUID())", name: "A-Worthy Adventure", info: [
+        "LSTemplateApplicationParameters": ["CFBundleIdentifier": "com.apple.Safari.WebApp"],
+        "Manifest": ["start_url": "https://adventure.a-worthy.com.example.org/"]
+    ])
+    #expect(AdventureWebApp.safariURL(in: folder) == nil)
+    let other = try makeApplication(in: folder, id: "com.example.unrelated", name: "Other",
+                                    info: ["CFBundlePackageType": "AAPL"])
+    #expect(LauncherEntry.applicationIdentifier(other) == nil)
 }
 
 @MainActor

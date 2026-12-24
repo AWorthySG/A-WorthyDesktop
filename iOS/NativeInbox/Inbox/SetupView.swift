@@ -23,6 +23,8 @@ struct SetupView: View {
     @SetupState private var receipts = [Source: InboxHealth.Receipt]()
     @SetupState private var latest = [Source: Date]()
     @SetupState private var countFailed = false
+    @SetupState private var scheduledSummary = false
+    @SetupState private var deliveryLags = [TimeInterval]()
     @SetupState private var reminderScheduled = false
     @SetupState private var badges = false
     @SetupState private var badgeRequestFailed = false
@@ -243,6 +245,14 @@ struct SetupView: View {
                 Text(destinations.isEmpty ? "No visible alert locations selected" : destinations.joined(separator: " · "))
                     .font(.custom("Nunito-ExtraBold", size: 15, relativeTo: .subheadline))
                 Text(preview).font(.subheadline).foregroundStyle(.secondary)
+                if scheduledSummary {
+                    Label("Scheduled Summary can delay alerts. Choose immediate delivery for A-Worthy Inbox in Notification settings.",
+                          systemImage: "clock.badge.exclamationmark")
+                        .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                }
+                #if os(iOS)
+                help("If banners stay on screen, choose Banner Style → Temporary in Notification settings.")
+                #endif
                 if !badges {
                     Text(badgeRequestFailed
                          ? "Check Badges in Notification settings to show the unread count."
@@ -281,6 +291,7 @@ struct SetupView: View {
     private var healthSection: some View {
         VStack(alignment: .leading, spacing: 15) {
             sourceSummary
+            deliveryTiming
             renewal
             HStack {
                 Text("Live imports").font(.custom("Nunito-Black", size: 21, relativeTo: .title3))
@@ -311,6 +322,26 @@ struct SetupView: View {
             Text("Counts show the previews still in this inbox. The last import time stays visible after dismissal. Test alerts never count as imports.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
+    }
+
+    private var deliveryTiming: some View {
+        panel("Delivery timing", "timer", .mint) {
+            if countFailed {
+                help("Unlock and refresh to check delivery times.")
+            } else if let longest = deliveryLags.last {
+                let n = deliveryLags.count
+                let median = (deliveryLags[(n - 1) / 2] + deliveryLags[n / 2]) / 2
+                Text(n == 1 ? "1 alert · \(elapsed(longest))" :
+                        "\(n) alerts · Median \(elapsed(median)) · Longest \(elapsed(longest))")
+            } else {
+                help("No matching alerts in Notification Centre. Refresh after a new alert, before clearing it.")
+            }
+            help("Only live alerts still in Notification Centre count. Timing runs from Inbox import to recorded iOS delivery. It excludes snoozes, earlier delays in Shortcuts and the time until you see a banner.")
+        }
+    }
+
+    private func elapsed(_ seconds: TimeInterval) -> String {
+        seconds < 0.1 ? "under 0.1 s" : seconds.formatted(.number.precision(.fractionLength(0...1))) + " s"
     }
 
     private func stamp(_ value: Date) -> String {
@@ -494,6 +525,7 @@ struct SetupView: View {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         permission = settings.authorizationStatus
+        scheduledSummary = settings.scheduledDeliverySetting == .enabled
         var locations = [String]()
         if settings.lockScreenSetting == .enabled { locations.append("Lock Screen") }
         if settings.notificationCenterSetting == .enabled { locations.append("Notification Centre") }
@@ -520,13 +552,18 @@ struct SetupView: View {
             guard let sample = try? Banner.sample(source) else { return false }
             return shown.contains { sample.matches($0.request) }
         })
-        await updateImports()
+        await updateImports(delivered: shown.compactMap { notification in
+            Banner.entryID(notification.request.identifier).map { ($0, notification.date) }
+        })
     }
 
-    @MainActor private func updateImports() async {
+    @MainActor private func updateImports(delivered: [(UUID, Date)]? = nil) async {
         do {
             let rows = try await InboxStore.shared.load()
             guard !Task.isCancelled else { return }
+            if let delivered {
+                deliveryLags = InboxHealth.deliveryLags(entries: rows, delivered: delivered)
+            }
             let groups = Dictionary(grouping: rows, by: \.source)
             live = groups.mapValues(\.count)
             latest = groups.compactMapValues { $0.first?.date }

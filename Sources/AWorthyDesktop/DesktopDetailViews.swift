@@ -93,6 +93,7 @@ struct GuidedSettingsView: View {
 
 struct CompanionPage: View {
     @ObservedObject var controller: DesktopFeaturesController
+    let renewal: InboxRenewalController
     @ViewState private var hasWindowAccess = false
     let design: ThemeStyle
 
@@ -112,6 +113,7 @@ struct CompanionPage: View {
                     }
                 }
             }
+            InboxRenewalView(controller: renewal, design: design)
             StickerCard(design: design) {
                 VStack(alignment: .leading, spacing: 11) {
                     CardTitle(title: "Menu bar", symbol: "menubar.rectangle", design: design, mascot: "mascot-settings")
