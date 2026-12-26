@@ -186,6 +186,9 @@ final class DesktopModel: ObservableObject {
         }
         desktopPictures?.onChange = { [weak self] in self?.refreshDesktopWallpapers() }
         refreshDesktopWallpapers()
+        if !demo {
+            DesktopHealthMonitor.start { [weak features] in features?.topBarVisible == true }
+        }
         // A copy with nothing turned on opens where everything can be turned on.
         if setupState.on.isEmpty { page = .setup }
     }
