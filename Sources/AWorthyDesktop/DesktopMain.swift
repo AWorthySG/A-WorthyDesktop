@@ -92,6 +92,8 @@ enum DesktopMain {
             AWorthyDesktopApplication.main()
             return
         }
+        // A command-line render or smoke test must never present the manager or take focus.
+        NSApplication.shared.setActivationPolicy(.prohibited)
         arguments.removeFirst()
         guard let storage = arguments.first else { throw CocoaError(.fileNoSuchFile) }
         let model = DesktopModel(root: URL(fileURLWithPath: storage, isDirectory: true), bundledDirectory: themeDirectory,
@@ -129,7 +131,9 @@ enum DesktopMain {
         if arguments.count == 4, let page = DesktopPage(rawValue: arguments[3]) { model.page = page }
         let scheme: ColorScheme = choice == .dark ? .dark : .light
         let scene = Group {
-            if arguments.count == 4 && arguments[3] == "Docks" {
+            if arguments.count == 4 && arguments[3] == "Shortcuts" {
+                LauncherRowsPreview(dark: choice == .dark)
+            } else if arguments.count == 4 && arguments[3] == "Docks" {
                 DockWorkspacePreview(dark: choice == .dark)
             } else {
                 DesktopWindow(model: model, snapshot: true).frame(width: 1070, height: 708)

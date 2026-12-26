@@ -9,6 +9,12 @@ public enum DesktopHealthMonitor {
     private static let summary = directory.appendingPathComponent("Desktop checks.md")
     private static var running: Task<Void, Never>?
     private static var history = DesktopHealthHistory()
+    private static var diagnostics = DesktopDiagnostics()
+    public static var stopWhenComplete: Bool {
+        get { !UserDefaults.standard.bool(forKey: "DesktopMonitorContinuous") }
+        set { UserDefaults.standard.set(!newValue, forKey: "DesktopMonitorContinuous") }
+    }
+    private static var dockEnabled: @MainActor () -> Bool = { true }
     private static var target: pid_t = getpid()
     private static var build = ""
     private static var launcherEnabled: @MainActor () -> Bool = { true }
@@ -17,7 +23,8 @@ public enum DesktopHealthMonitor {
 
     public static var isEnabled: Bool { FileManager.default.fileExists(atPath: flag.path) }
 
-    public static func start(launcherEnabled: @escaping @MainActor () -> Bool) {
+    public static func start(dockEnabled: @escaping @MainActor () -> Bool = { true }, launcherEnabled: @escaping @MainActor () -> Bool) {
+        self.dockEnabled = dockEnabled
         self.launcherEnabled = launcherEnabled
         watch(pid: getpid(), version: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
     }
@@ -55,6 +62,7 @@ public enum DesktopHealthMonitor {
 
     public static func reset() {
         history = DesktopHealthHistory()
+        diagnostics = DesktopDiagnostics()
         lastRows = []
         lastSave = .distantPast
         for file in [result, summary] { try? FileManager.default.removeItem(at: file) }
@@ -71,6 +79,7 @@ public enum DesktopHealthMonitor {
                     let sample = reading.sample
                     if now.timeIntervalSince(history.report.updated) >= 86400 {
                         history = DesktopHealthHistory()
+                        diagnostics = DesktopDiagnostics()
                     }
                     history.observe(sample, at: now)
                     if !launcherEnabled() {
@@ -80,6 +89,12 @@ public enum DesktopHealthMonitor {
                     history.report.memoryMB = reading.memoryMB
                     history.report.cpuPercent = reading.cpuPercent
                     history.report.renewalEnabled = reading.renewal
+                    diagnostics.record(in: &history.report, at: now, barsEnabled: launcherEnabled() && dockEnabled())
+                    if stopWhenComplete && history.report.complete {
+                        saveIfNeeded(now: now, force: true)
+                        setEnabled(false)
+                        return
+                    }
                     saveIfNeeded(now: now)
                     // Coalesce idle checks. Sample more often until the Dock has
                     // risen and hidden on this desktop, or while settling a switch.
@@ -94,7 +109,7 @@ public enum DesktopHealthMonitor {
         }
     }
 
-    private static func saveIfNeeded(now: Date) {
+    private static func saveIfNeeded(now: Date, force: Bool = false) {
         let report = history.report
         let statuses = report.rows.map { row in
             var item = row
@@ -102,7 +117,7 @@ public enum DesktopHealthMonitor {
             return item
         }
         let elapsed = now.timeIntervalSince(lastSave)
-        guard elapsed >= 60 || (elapsed >= 2 && lastRows != statuses) else { return }
+        guard force || elapsed >= 60 || (elapsed >= 2 && lastRows != statuses) else { return }
         do {
             try JSONEncoder().encode(report).write(to: result, options: .atomic)
             try Data(report.text.utf8).write(to: summary, options: .atomic)
@@ -133,6 +148,8 @@ extension DesktopHealthReport {
             lines.append("A-Worthy Desktop used \(String(format: "%.1f", cpuPercent))% CPU over the last sample and \(memoryMB) MB of memory.")
         }
         if let renewalEnabled { lines.append(renewalEnabled ? "Inbox renewal is configured." : "Inbox renewal is paused.") }
+        if complete { lines.append("All three desktop checklists passed.") }
+        lines.append(contentsOf: advice)
         return lines.joined(separator: "\n") + "\n"
     }
 }

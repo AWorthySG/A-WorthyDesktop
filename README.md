@@ -1,6 +1,8 @@
 # A-Worthy Desktop
 
-A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 or later. It brings the A-Worthy Education design system to a themed launcher, menu bar panel, widgets and an animated desktop companion. It also has a keyboard shortcut for the launcher, folder, document and website shortcuts, work modes, a Today agenda from Calendar and Reminders, and an option to open at login. Version 0.3.3 (17) combines the **Set up** page, separate workspace wallpapers and visible version number with the Inbox status bell and background renewal. The iPhone companion remains at 3.1 (8). **Restore original appearance** returns A-Worthy changes to their saved state and shows any manual restore steps.
+[Workspaces in 0.4.0](docs/workspaces.md) covers the launcher rows, privacy, window layouts, saved projects, Shitbox tools, local commands and quiet checks.
+
+A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 or later. It brings the A-Worthy Education design system to a themed launcher, menu bar panel, widgets and an animated desktop companion. It also has a keyboard shortcut for the launcher, folder, document and website shortcuts, work modes, a Today agenda from Calendar and Reminders, and an option to open at login. Version 0.4.0 (18) combines the **Set up** page, separate workspace wallpapers and visible version number with the Inbox status bell and background renewal. The iPhone companion remains at 3.1 (8). **Restore original appearance** returns A-Worthy changes to their saved state and shows any manual restore steps.
 
 Taking over this project? Start with the [handover section](#handover-for-the-next-developer-or-agent).
 
@@ -128,7 +130,7 @@ Last updated 26 December 2026. Update this section whenever you open, merge or c
 
 ### Where the work stands
 
-| Source | Included in 0.3.3 (17) |
+| Source | Included in 0.4.0 (18) |
 | --- | --- |
 | `wallpaper-per-desktop` · #65 · `73d5424` | Separate pictures for Teaching, Development and Administration |
 | `claude/peaceful-mccarthy-9x7tmp` · #66 · `74adcc1` | Set up, version display, installer and handover |
@@ -146,7 +148,7 @@ In **Set up → Desktop monitor**, use **Resume** to enable quiet checks, **Paus
 
 ### Remaining checks
 
-1. For a live upgrade, verify the existing app's path, signing identity and login item. Keep the login location stable using the in-place update above. Confirm the sidebar reports 0.3.3 (17).
+1. For a live upgrade, verify the existing app's path, signing identity and login item. Keep the login location stable using the in-place update above. Confirm the sidebar reports 0.4.0 (18).
 2. Check that the bell beside Wi-Fi opens **Companion**, shows the paired iPhone, and that the separate renewal service is healthy. Desktop setup should leave these settings unchanged.
 3. The live **Turn on** confirmation can restart the Dock or request access to calendars, notifications and reminders. Review the selected features first.
 4. To test actual wallpaper switching, choose a picture for each desktop and follow [Workspace docks](docs/workspace-docks.md#a-picture-for-each-desktop). Preview mode and automated tests use temporary data.

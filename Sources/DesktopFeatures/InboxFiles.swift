@@ -20,7 +20,7 @@ struct InboxFile: Identifiable, Hashable, Sendable {
     var name: String { url.lastPathComponent }
     static let documentTypes = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages",
                                 "numbers", "key", "rtf", "txt", "odt", "csv", "md"]
-    private static let partials = ["crdownload", "part", "download", "tmp", "partial"]
+    static let partials = ["crdownload", "part", "download", "tmp", "partial"]
     private static let photoExtensions: Set<String> = [
         "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "tif", "tiff", "avif",
         "raw", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"
@@ -196,6 +196,7 @@ struct InboxChange: Sendable {
         }
     }
 
+    let id = UUID()
     let kind: Kind
     let source: URL
     let destination: URL

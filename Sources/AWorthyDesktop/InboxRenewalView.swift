@@ -36,6 +36,8 @@ struct InboxRenewalView: View {
                             }.font(DesktopTypography.font(13, weight: 750))
                         }
                     }
+                    Toggle("Also show a pop-up for urgent renewal problems", isOn: $controller.urgentAlerts)
+                        .font(DesktopTypography.font(13, weight: 700))
                     Text("Renewal starts 48 hours before expiry. Keep your Mac signed in and your iPhone nearby on Wi-Fi or USB.")
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))

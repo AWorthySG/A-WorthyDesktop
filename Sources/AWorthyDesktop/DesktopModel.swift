@@ -51,6 +51,7 @@ enum DesktopPage: String, CaseIterable, Identifiable {
     case themes = "Themes"
     case surfaces = "Desktop surfaces"
     case launcher = "Launcher"
+    case workspaces = "Workspaces"
     case companion = "Companion"
     case recovery = "Restore"
 
@@ -62,6 +63,7 @@ enum DesktopPage: String, CaseIterable, Identifiable {
         case .themes: "paintpalette"
         case .surfaces: "macwindow"
         case .launcher: "square.grid.2x2"
+        case .workspaces: "rectangle.3.group"
         case .companion: "sparkles"
         case .recovery: "arrow.counterclockwise"
         }
@@ -74,6 +76,7 @@ enum DesktopPage: String, CaseIterable, Identifiable {
         case .themes: "mascot-subjects"
         case .surfaces: "mascot-home"
         case .launcher: "mascot-search"
+        case .workspaces: "mascot-resource_library"
         case .companion: "mascot-classes_groups"
         case .recovery: "mascot-topic_checklist"
         }
@@ -187,7 +190,7 @@ final class DesktopModel: ObservableObject {
         desktopPictures?.onChange = { [weak self] in self?.refreshDesktopWallpapers() }
         refreshDesktopWallpapers()
         if !demo {
-            DesktopHealthMonitor.start { [weak features] in features?.topBarVisible == true }
+            DesktopHealthMonitor.start(dockEnabled: { [weak features] in features?.dockVisible == true }) { [weak features] in features?.topBarVisible == true }
         }
         // A copy with nothing turned on opens where everything can be turned on.
         if setupState.on.isEmpty { page = .setup }

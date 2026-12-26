@@ -11,8 +11,10 @@ enum InboxLayout {
                height: max(minimumSize.height, min(680, available.height - TopBarLayout.height - 16)))
     }
 
-    static func listWidth(in width: CGFloat) -> CGFloat {
-        max(360, (width * 0.44).rounded(.down))
+    static func listWidth(in width: CGFloat, fraction: Double = 0.44) -> CGFloat {
+        let initial = max(360, (width * 0.44).rounded(.down))
+        let desired = fraction == 0.44 || !fraction.isFinite ? initial : width * fraction
+        return max(0, min(width - 406, max(260, desired)))
     }
 }
 
@@ -25,7 +27,12 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var working = false
     @Published private(set) var unavailable = ""
     @Published private(set) var notice = ""
-    @Published private(set) var lastChange: InboxChange?
+    let tools = InboxToolkit()
+    @Published private(set) var history: [InboxChange] = []
+    private var pendingCommand: InboxCommand?
+    var lastChange: InboxChange? { history.last }
+    func prepare(_ command: InboxCommand) { pendingCommand = command }
+    private var requestedDuplicates = false
     private(set) var student: URL?
     private(set) var materials: URL?
     private var window: NSWindow?
@@ -37,7 +44,10 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
     private var documents: [InboxFile] = []
 
     func show(student: URL?, materials: URL?, palette: DesktopFeaturesPalette, filter: InboxFile.Filter = .all) {
+        let command = pendingCommand
+        pendingCommand = nil
         if working { window?.makeKeyAndOrderFront(nil); return }
+        requestedDuplicates = command == .duplicates && !DesktopPrivacy.active
         self.student = student
         self.materials = materials
         notice = ""
@@ -51,7 +61,7 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         panel.isRestorable = false
         panel.delegate = self
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: InboxView(model: self, palette: palette, filter: filter))
+        panel.contentView = NSHostingView(rootView: InboxView(model: self, palette: palette, filter: filter, command: command))
         panel.contentMinSize = InboxLayout.minimumSize
         if window == nil {
             panel.center()
@@ -70,6 +80,8 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
     func hide() { window?.close() }
 
     func windowWillClose(_ notification: Notification) {
+        tools.stop()
+        requestedDuplicates = false
         generation = UUID()
         scan?.cancel()
         scan = nil
@@ -85,13 +97,51 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         files = []
     }
 
+    func clearNotice() { notice = "" }
+
     private func updateFiles() {
         // Match the existing recent-file limit in the combined view. The dedicated
         // Claude tab searches the entire tree, including older lesson materials.
         files = InboxFile.merge(local: local + claudeOutputs.files.prefix(100), indexed: documents)
     }
 
+    func stopExtras() {
+        requestedDuplicates = false
+        tools.stop()
+    }
+
+    func cancelDuplicates() {
+        requestedDuplicates = false
+        tools.resetCheck()
+    }
+
+    func findDuplicates() {
+        if scanning { requestedDuplicates = true }
+        else { tools.findDuplicates(in: local) }
+    }
+
+    func collect(_ urls: [URL]) {
+        Task {
+            let additions = await Task.detached(priority: .userInitiated) {
+                urls.compactMap { url -> InboxFile? in
+                    guard url.isFileURL, (url.host ?? "").isEmpty, !InboxFile.partials.contains(url.pathExtension.lowercased()),
+                          let meta = try? url.resourceValues(forKeys: [.isRegularFileKey, .isAliasFileKey, .isSymbolicLinkKey,
+                                                                      .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]),
+                          meta.isRegularFile == true, meta.isAliasFile != true, meta.isSymbolicLink != true else { return nil }
+                    return InboxFile(url: url, date: meta.contentModificationDate ?? .distantPast, source: .all,
+                        relativeFolder: url.deletingLastPathComponent().lastPathComponent,
+                        cloudOnly: meta.ubiquitousItemDownloadingStatus == .notDownloaded)
+                }
+            }.value
+            guard !DesktopPrivacy.active, window != nil else { return }
+            tools.shelf.add(additions)
+            notice = additions.count < urls.count ? "Only available regular files can be added to the shelf." : "Added to shelf."
+        }
+    }
+
     func refresh() {
+        tools.resetCheck()
+        if tools.chatFolder != nil { tools.refreshExports() }
         scan?.cancel()
         let token = UUID()
         generation = token
@@ -126,6 +176,10 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
             self.unavailable = result.unavailable.joined(separator: ", ")
             self.scanning = false
             self.scan = nil
+            if self.requestedDuplicates {
+                self.requestedDuplicates = false
+                self.findDuplicates()
+            }
         }
         index.refresh { [weak self] hits in
             guard let self, self.generation == token else { return }
@@ -172,6 +226,17 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         fileCopy(file, to: folder)
     }
 
+    func confirmFiling(_ file: InboxFile, to folder: URL) {
+        guard !DesktopPrivacy.active else { return }
+        let prompt = NSAlert()
+        prompt.messageText = "Copy “" + file.name + "” to this folder?"
+        prompt.informativeText = folder.path + "\nThe original stays in place. Existing files are never overwritten."
+        prompt.addButton(withTitle: "Copy")
+        prompt.addButton(withTitle: "Cancel")
+        guard prompt.runModal() == .alertFirstButtonReturn, !DesktopPrivacy.active else { return }
+        fileCopy(file, to: folder)
+    }
+
     func fileCopy(_ file: InboxFile, to folder: URL) {
         change { try InboxChange.copy(file.url, to: folder) }
     }
@@ -193,6 +258,10 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
 
     func undo() {
         guard let lastChange else { return }
+        undo(lastChange)
+    }
+
+    func undo(_ lastChange: InboxChange) {
         let prompt = NSAlert()
         prompt.messageText = lastChange.kind == .rename ? "Restore the previous name?" : "Move the copy to the Bin?"
         let path = (lastChange.destination.path as NSString).abbreviatingWithTildeInPath
@@ -202,10 +271,10 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         prompt.addButton(withTitle: "Undo " + lastChange.kind.rawValue)
         prompt.addButton(withTitle: "Cancel")
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        change { try lastChange.undo(); return nil }
+        change(undoing: lastChange) { try lastChange.undo(); return nil }
     }
 
-    private func change(_ operation: @escaping @Sendable () throws -> InboxChange?) {
+    private func change(undoing: InboxChange? = nil, _ operation: @escaping @Sendable () throws -> InboxChange?) {
         guard !working else { return }
         working = true
         notice = "Working…"
@@ -213,11 +282,15 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
             defer { working = false }
             do {
                 let completed = try await Task.detached(priority: .userInitiated, operation: operation).value
-                lastChange = completed
                 if let completed {
+                    history.append(completed)
+                    if history.count > 30 { history.removeFirst() }
+                    tools.applied(completed, undo: false)
                     notice = completed.kind == .rename ? "Renamed to \(completed.destination.lastPathComponent)"
                         : "Copied to \((completed.destination.path as NSString).abbreviatingWithTildeInPath)"
-                } else {
+                } else if let undoing {
+                    history.removeAll { $0.id == undoing.id }
+                    tools.applied(undoing, undo: true)
                     notice = "Change undone."
                 }
                 if window != nil { refresh() }
@@ -228,6 +301,7 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
 
 @MainActor
 private final class InboxViewState: ObservableObject {
+    @Published var command: InboxCommand?
     @Published var query = ""
     @Published var filter: InboxFile.Filter
     @Published var selection: Set<URL> = []
@@ -244,14 +318,17 @@ private final class InboxViewState: ObservableObject {
 
     func resetSearchGroups() { searchGroups = .init(expandAll: true) }
 
-    init(filter: InboxFile.Filter) {
+    init(filter: InboxFile.Filter, command: InboxCommand?) {
         self.filter = filter
+        self.command = command
+        self.query = command?.terms ?? ""
     }
 }
 
 /// Let each label use its own width so both end tabs remain visible at 810 pt.
 private struct InboxTabs: NSViewRepresentable {
     @Binding var filter: InboxFile.Filter
+    let custom: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator($filter) }
 
@@ -268,7 +345,7 @@ private struct InboxTabs: NSViewRepresentable {
     }
 
     func updateNSView(_ tabs: NSSegmentedControl, context: Context) {
-        tabs.selectedSegment = InboxFile.Filter.allCases.firstIndex(of: filter) ?? 0
+        tabs.selectedSegment = custom ? -1 : InboxFile.Filter.allCases.firstIndex(of: filter) ?? 0
     }
 
     @MainActor final class Coordinator: NSObject {
@@ -285,37 +362,83 @@ private struct InboxTabs: NSViewRepresentable {
 
 private struct InboxView: View {
     @ObservedObject var model: InboxPresentation
+    @ObservedObject var tools: InboxToolkit
+    @State private var hidden = DesktopPrivacy.active
+    @State private var splitStart: CGFloat?
+    @State private var resizing: Double?
+    @AppStorage("A-Worthy.Shitbox.listFraction") private var split = 0.44
     let palette: DesktopFeaturesPalette
     @StateObject private var state: InboxViewState
     @FocusState private var searching: Bool
 
-    init(model: InboxPresentation, palette: DesktopFeaturesPalette, filter: InboxFile.Filter) {
+    init(model: InboxPresentation, palette: DesktopFeaturesPalette, filter: InboxFile.Filter, command: InboxCommand?) {
+        self.tools = model.tools
         self.model = model
         self.palette = palette
-        _state = StateObject(wrappedValue: InboxViewState(filter: filter))
+        _state = StateObject(wrappedValue: InboxViewState(filter: filter, command: command))
     }
 
-    private var isClaude: Bool { state.filter == .claudeOutputs }
-    private var scanning: Bool { isClaude ? model.scanningClaude : model.scanning }
+    private var isClaude: Bool { state.command == nil && state.filter == .claudeOutputs }
+    private var isPhotos: Bool { state.command == nil && state.filter == .photos }
+    private var scanning: Bool {
+        switch state.command {
+        case .duplicates: model.scanning || tools.checking
+        case .outputs, .recent: model.scanningClaude || model.scanning || tools.loadingExports
+        default: isClaude ? model.scanningClaude : model.scanning
+        }
+    }
     private var unavailable: String {
         isClaude ? model.claudeOutputs.unavailable.joined(separator: ", ") : model.unavailable
     }
 
     var body: some View {
-        let listing = isClaude
-            ? InboxListing(subjects: model.claudeOutputs.subjects, search: state.query, expansion: state.expansion)
-            : InboxListing(files: model.files.filter { $0.matches(state.filter, search: state.query) })
+        Group {
+            if hidden {
+                ContentUnavailableView("Classroom privacy", systemImage: "eye.slash",
+                    description: Text("File names and previews are hidden until privacy mode ends."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else { content }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .desktopPrivacyChanged)) { _ in
+            hidden = DesktopPrivacy.active
+            if hidden { model.stopExtras() }
+            else { tools.refreshExports() }
+        }
+    }
+
+    private var listing: InboxListing {
+        guard let command = state.command else {
+            return isClaude
+                ? InboxListing(subjects: model.claudeOutputs.subjects, search: state.query, expansion: state.expansion)
+                : InboxListing(files: model.files.filter { $0.matches(state.filter, search: state.query) })
+        }
+        switch command {
+        case .duplicates:
+            return InboxListing(duplicates: tools.duplicates.groups, search: state.query)
+        case .shelf, .favourites:
+            let collection = command == .shelf ? tools.shelf : tools.favourites
+            let live = Dictionary(model.files.map { ($0.url.path, $0) }, uniquingKeysWith: { a, _ in a })
+            return InboxListing(files: collection.files.map { live[$0.url.path] ?? $0 }
+                .filter { $0.matches(.all, search: state.query) })
+        case .recent, .outputs:
+            let available = InboxFile.merge(local: model.claudeOutputs.files + tools.exports, indexed: model.files)
+            return InboxListing(files: command.recent(available, search: state.query))
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        let listing = self.listing
         let visible = listing.rows.compactMap(\.file)
         let selected = visible.filter { state.selection.contains($0.url) }
         VStack(spacing: 0) {
-            header(listing)
+            header(listing, selected: selected)
             Divider()
             GeometryReader { area in
                 HStack(spacing: 0) {
                     results(listing)
-                        .frame(width: InboxLayout.listWidth(in: area.size.width))
+                        .frame(width: InboxLayout.listWidth(in: area.size.width, fraction: resizing ?? split))
                         .frame(maxHeight: .infinity)
-                    Divider()
+                    resizeHandle(width: area.size.width)
                     detail(selected)
                         .frame(minWidth: 395, maxWidth: .infinity, maxHeight: .infinity)
                         .background(palette.focus.opacity(0.035))
@@ -336,8 +459,8 @@ private struct InboxView: View {
         .onExitCommand { model.hide() }
     }
 
-    private func header(_ listing: InboxListing) -> some View {
-        VStack(spacing: 14) {
+    private func header(_ listing: InboxListing, selected: [InboxFile]) -> some View {
+        VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Image(nsImage: DockStickers.shared["Shitbox"] ?? AWorthyIcon.image(.inbox, dark: palette.dark))
                     .resizable().scaledToFit().frame(width: 43, height: 43).accessibilityHidden(true)
@@ -353,11 +476,18 @@ private struct InboxView: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8).frame(width: 310)
                 .background(palette.focus.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
-                Button(action: model.refresh) { Image(systemName: "arrow.clockwise") }
+                Button {
+                    model.refresh()
+                    if state.command == .duplicates { model.findDuplicates() }
+                } label: { Image(systemName: "arrow.clockwise") }
                     .help("Refresh files (⌘R)").accessibilityLabel("Refresh files")
                     .keyboardShortcut("r").disabled(scanning || model.working)
             }
-            InboxTabs(filter: $state.filter).frame(maxWidth: .infinity)
+            InboxTabs(filter: Binding(get: { state.filter }, set: { filter in
+                if state.command != nil { setCommand(nil) }
+                state.filter = filter
+            }), custom: state.command != nil).frame(maxWidth: .infinity)
+            toolRow(selected)
             if isClaude {
                 HStack(spacing: 8) {
                     Label("iCloud Drive", systemImage: "icloud").foregroundStyle(.secondary)
@@ -381,7 +511,8 @@ private struct InboxView: View {
     @ViewBuilder
     private func results(_ listing: InboxListing) -> some View {
         if listing.rows.isEmpty {
-            if scanning { ProgressView("Collecting files…") }
+            if scanning { ProgressView(tools.checking ? "Comparing downloaded files…" : "Collecting files…") }
+            else if let command = state.command { emptyTool(command) }
             else if isClaude && model.claudeOutputs.files.isEmpty {
                 if unavailable.isEmpty {
                     ContentUnavailableView("No Claude outputs yet", systemImage: "folder",
@@ -391,7 +522,7 @@ private struct InboxView: View {
                         description: Text("Check that A-Worthy Claude Outputs is available in iCloud Drive, then press ⌘R."))
                 }
             }
-            else if state.filter == .photos && state.query.isEmpty {
+            else if isPhotos && state.query.isEmpty {
                 ContentUnavailableView("No photos yet", systemImage: "photo.on.rectangle",
                     description: Text("Save an image in Pictures or Downloads, then refresh with ⌘R."))
             } else {
@@ -399,7 +530,7 @@ private struct InboxView: View {
                     description: Text(state.query.isEmpty ? "Try another category or refresh." : "Try a shorter file name."))
             }
         } else {
-            InboxFileList(rows: listing.rows, selection: $state.selection, model: model, photos: state.filter == .photos,
+            InboxFileList(rows: listing.rows, selection: $state.selection, model: model, photos: isPhotos,
                           grouped: isClaude, dark: palette.dark) { key in
                 state.expansion.toggle(key)
             }
@@ -425,7 +556,13 @@ private struct InboxView: View {
 
     @ViewBuilder
     private func detail(_ selected: [InboxFile]) -> some View {
-        if selected.count > 1 {
+        if selected.contains(where: { $0.url.hasDirectoryPath }) {
+            VStack(spacing: 14) {
+                Image(systemName: "folder.fill").font(.system(size: 46)).foregroundStyle(palette.focus)
+                Text(selected.count > 1 ? "Select a single folder to open it." : selected[0].name)
+                if selected.count == 1 { Button("Open folder") { model.open(selected[0]) } }
+            }
+        } else if selected.count > 1 {
             VStack(spacing: 16) {
                 Image(systemName: "doc.on.doc").font(.system(size: 42)).foregroundStyle(palette.focus)
                 Text("\(selected.count) files selected").font(TopBarTypography.font(20, weight: 900))
@@ -436,7 +573,9 @@ private struct InboxView: View {
             .padding(20).disabled(model.working)
         } else if let item = selected.first {
             VStack(spacing: 10) {
-                if item.cloudOnly {
+                if item.source == .all && item.date == .distantPast {
+                    Text("Pinned file · Open to view").foregroundStyle(.secondary).frame(maxHeight: .infinity)
+                } else if item.cloudOnly {
                     ContentUnavailableView("Stored in iCloud", systemImage: "icloud.and.arrow.down",
                         description: Text("Open the file to download it, then press ⌘R to preview it here."))
                 } else {
@@ -452,11 +591,18 @@ private struct InboxView: View {
                 }
                 HStack {
                     Menu {
+                        if let target = suggestion(item) {
+                            Button("Suggested · " + target.lastPathComponent + "…") { model.confirmFiling(item, to: target) }
+                            Divider()
+                        }
+                        ForEach(tools.folders, id: \.self) { folder in
+                            Button("★ " + folder.lastPathComponent + "…") { model.confirmFiling(item, to: folder) }
+                        }
                         if let student = model.student {
-                            Button("Student · \((student.path as NSString).abbreviatingWithTildeInPath)") { model.fileCopy(item, to: student) }
+                            Button("Student · \((student.path as NSString).abbreviatingWithTildeInPath)") { model.confirmFiling(item, to: student) }
                         }
                         if let materials = model.materials {
-                            Button("Materials · \((materials.path as NSString).abbreviatingWithTildeInPath)") { model.fileCopy(item, to: materials) }
+                            Button("Materials · \((materials.path as NSString).abbreviatingWithTildeInPath)") { model.confirmFiling(item, to: materials) }
                         }
                         Button("Choose Folder…") { model.chooseFolder(for: item) }
                     } label: { Label("Copy to folder", systemImage: "folder.badge.plus") }
@@ -467,12 +613,19 @@ private struct InboxView: View {
                 }
             }
             .disabled(model.working).padding(.horizontal, 16).padding(.vertical, 12)
+        } else if state.command == .shelf && !tools.shelf.files.isEmpty {
+            VStack(spacing: 12) {
+                Text("Drag the entire shelf").font(TopBarTypography.font(18, weight: 900))
+                dragHandle(tools.shelf.files)
+                Button("Clear shelf", action: { tools.shelf = InboxCollection() })
+                Text("The originals stay in place.").foregroundStyle(.secondary)
+            }.padding()
         } else if isClaude {
             ContentUnavailableView("Choose a subject, then a date", systemImage: "folder",
                 description: Text("Select a file to preview or drag it. Search opens matching groups automatically."))
         } else {
-            ContentUnavailableView(state.filter == .photos ? "Choose a photo" : "Choose a file",
-                systemImage: state.filter == .photos ? "photo.on.rectangle" : "doc.text.magnifyingglass",
+            ContentUnavailableView(isPhotos ? "Choose a photo" : "Choose a file",
+                systemImage: isPhotos ? "photo.on.rectangle" : "doc.text.magnifyingglass",
                 description: Text("Drag to a folder or app. Use ⌘-click or Shift-click to select several files."))
         }
     }
@@ -481,7 +634,10 @@ private struct InboxView: View {
         HStack(spacing: 12) {
             if model.working || scanning { ProgressView().controlSize(.small) }
             if model.notice.isEmpty {
-                if state.filter == .photos {
+                if let command = state.command {
+                    Text(command.title + " · " + String(count)).foregroundStyle(palette.focus)
+                    Text(toolSummary(command)).foregroundStyle(.secondary).lineLimit(2)
+                } else if isPhotos {
                     Text(count == 1 ? "1 photo" : "\(count) photos").foregroundStyle(palette.focus)
                     Text("Pictures, Desktop, Downloads, Telegram, Claude Outputs and screenshots")
                         .foregroundStyle(.secondary).lineLimit(2)
@@ -500,12 +656,170 @@ private struct InboxView: View {
                     .help("Check Files and Folders access for " + unavailable)
             }
             if let latest = model.lastChange {
-                Button("Undo " + latest.kind.rawValue, action: model.undo)
+                Button("Undo " + latest.kind.rawValue, action: { model.undo() })
                     .disabled(model.working)
                     .help(latest.kind == .rename ? "Restore the previous name" : "Move only the unchanged copy to the Bin")
             }
         }
         .font(TopBarTypography.font(13, weight: 760))
         .padding(.horizontal, 18).frame(minHeight: 46)
+    }
+}
+
+private extension InboxView {
+    func suggestion(_ file: InboxFile) -> URL? {
+        InboxFiling.suggestion(for: file, destinations: [model.student, model.materials].compactMap { $0 }
+            + tools.folders + InboxFiling.subjectFolders(model.claudeOutputs.subjects))
+    }
+
+    func setCommand(_ next: InboxCommand?) {
+        if state.command == .duplicates { model.cancelDuplicates() }
+        model.clearNotice()
+        state.selection = []
+        state.query = next?.terms ?? ""
+        state.command = next
+        if next == .duplicates { model.findDuplicates() }
+    }
+
+    func toolButton(_ command: InboxCommand, name: String, icon: String) -> some View {
+        let selected = state.command == command
+        return Button { setCommand(selected ? nil : command) } label: {
+            Label(name, systemImage: icon)
+                .foregroundStyle(selected ? palette.focus : Color.primary)
+                .padding(.horizontal, 7).padding(.vertical, 5)
+                .background(palette.focus.opacity(selected ? 0.14 : 0.045), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    func toolRow(_ selected: [InboxFile]) -> some View {
+        HStack(spacing: 6) {
+            toolButton(.shelf, name: "Shelf \(tools.shelf.files.count)", icon: "tray.full")
+                .overlay {
+                    ShelfDropZone(receive: model.collect) {
+                        guard !model.working else { return }
+                        setCommand(state.command == .shelf ? nil : .shelf)
+                    }
+                }
+                .help("Drop files here to collect them, or click to see the shelf.")
+            toolButton(.favourites, name: "Favourites", icon: "star")
+            toolButton(.outputs(daysAgo: 0, claudeOnly: false, search: ""), name: "Today’s outputs", icon: "calendar")
+            toolButton(.duplicates, name: "Duplicates", icon: "doc.on.doc")
+                .help("Compare up to 100 files each from Downloads and Telegram. No files will be deleted.")
+            Menu {
+                Button("Pin files or folders…") { tools.pickPins() }
+                Button("Choose ChatGPT outputs folder…") { tools.pickChatFolder() }
+                if let folder = tools.chatFolder {
+                    Button("Forget outputs folder · " + folder.lastPathComponent) { tools.clearChatFolder() }
+                }
+                Button("Reset preview width") { split = 0.44 }
+                Divider()
+                Button("Yesterday’s outputs") { setCommand(.outputs(daysAgo: 1, claudeOnly: false, search: "")) }
+                Button("All recent files from today") { setCommand(.recent(daysAgo: 0, search: "")) }
+                if !tools.shelf.files.isEmpty {
+                    Button("Clear shelf") { tools.shelf = InboxCollection() }
+                }
+                Divider()
+                Section("Filing history · Undo an action") {
+                    if model.history.isEmpty { Text("No changes yet") }
+                    ForEach(model.history.reversed(), id: \.id) { change in
+                        Button(change.kind.rawValue + " · " + change.destination.lastPathComponent + "…") {
+                            model.undo(change)
+                        }
+                    }
+                }
+            } label: { Label("Tools", systemImage: "ellipsis.circle") }
+            .fixedSize()
+            Spacer(minLength: 0)
+            if !selected.isEmpty {
+                let pinned = selected.allSatisfy(tools.favourites.contains)
+                Button { tools.updatePins(selected, remove: pinned) } label: {
+                    Image(systemName: pinned ? "star.fill" : "star").foregroundStyle(palette.focus)
+                }.help(pinned ? "Unpin selection" : "Pin selection to Favourites")
+                    .accessibilityLabel(pinned ? "Unpin selection" : "Pin selection")
+                if !selected.contains(where: { $0.url.hasDirectoryPath }) {
+                    let onShelf = selected.allSatisfy(tools.shelf.contains)
+                    Button(onShelf ? "Remove" : "+ Shelf") {
+                        if onShelf { tools.shelf.remove(selected) } else { tools.shelf.add(selected) }
+                    }.help(onShelf ? "Remove from shelf. Originals stay in place." : "Add to shelf")
+                }
+            }
+        }
+        .disabled(model.working)
+        .font(TopBarTypography.font(13, weight: 800))
+        .lineLimit(1)
+    }
+
+    func resizeHandle(width: CGFloat) -> some View {
+        ZStack {
+            Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1)
+            Capsule().fill(palette.focus.opacity(0.65)).frame(width: 4, height: 32)
+        }
+        .frame(width: 10).frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { drag in
+            let start = splitStart ?? InboxLayout.listWidth(in: width, fraction: split)
+            splitStart = start
+            let newWidth = start + drag.translation.width
+            let factor = InboxLayout.listWidth(in: width, fraction: newWidth / max(width, 1)) / max(width, 1)
+            resizing = factor
+        }.onEnded { _ in
+            if let resizing { split = resizing }
+            resizing = nil
+            splitStart = nil
+        })
+        .onTapGesture(count: 2) { split = 0.44 }
+        .help("Drag to resize the preview. Double-click to reset.")
+        .accessibilityElement()
+        .accessibilityLabel("File list width")
+        .accessibilityValue("\(Int(InboxLayout.listWidth(in: width, fraction: split))) points")
+        .accessibilityAdjustableAction { direction in
+            split = InboxLayout.listWidth(in: width, fraction: split + (direction == .increment ? 0.04 : -0.04)) / max(1, width)
+        }
+    }
+
+    @ViewBuilder
+    func emptyTool(_ command: InboxCommand) -> some View {
+        if !state.query.isEmpty {
+            ContentUnavailableView("No matches", systemImage: "magnifyingglass", description: Text("Try a shorter search."))
+        } else {
+            switch command {
+            case .shelf:
+                ContentUnavailableView("Your shelf is empty", systemImage: "tray",
+                    description: Text("Drag files onto Shelf above, or select files in any tab and click + Shelf."))
+            case .favourites:
+                VStack(spacing: 12) {
+                    Image(systemName: "star").font(.largeTitle)
+                    Text("Keep useful files and folders here.")
+                    Button("Pin files or folders…") { tools.pickPins() }
+                }
+            case .duplicates:
+                ContentUnavailableView("No matching copies", systemImage: "doc.on.doc",
+                    description: Text("Click refresh to check the latest local downloads."))
+            case .outputs:
+                VStack(spacing: 12) {
+                    Image(systemName: "calendar").font(.largeTitle)
+                    Text("No saved outputs for this day.")
+                    Button("Choose ChatGPT folder…") { tools.pickChatFolder() }
+                }
+            case .recent:
+                ContentUnavailableView("No recent files for this day", systemImage: "calendar")
+            }
+        }
+    }
+
+    func toolSummary(_ command: InboxCommand) -> String {
+        switch command {
+        case .outputs:
+            if tools.exportWarning { return "ChatGPT folder unavailable. Check access or choose another folder in Tools." }
+            if tools.chatFolder == nil { return "Claude and labelled downloads · Choose a ChatGPT folder in Tools." }
+            return "Saved outputs · ChatGPT folder · " + (tools.chatFolder?.lastPathComponent ?? "")
+        case .recent: return "Recent sources · Singapore time"
+        case .duplicates:
+            return "\(tools.duplicates.examined) checked · \(tools.duplicates.skipped) skipped · Downloads and Telegram"
+        case .favourites: return "Pin files and folders in Tools or select a file and click the star."
+        case .shelf: return "Temporary collection · Originals stay in place."
+        }
     }
 }

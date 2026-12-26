@@ -117,6 +117,8 @@ final class DesktopPanelVisibility: NSObject {
         return .show
     }
 
+    func repair() { refresh(reposition: true) }
+
     private func refresh(reposition: Bool = false) {
         windowCheck?.cancel()
         windowCheck = nil

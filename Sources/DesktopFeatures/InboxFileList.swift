@@ -149,8 +149,31 @@ struct InboxFileList: NSViewRepresentable {
                 menu.addItem(withTitle: "Open", action: #selector(openFile), keyEquivalent: "").target = self
                 menu.addItem(withTitle: "Copy", action: #selector(copyFile), keyEquivalent: "").target = self
             }
+            if let model {
+                if !selectedFiles.contains(where: { $0.url.hasDirectoryPath }) {
+                    let allOnShelf = selectedFiles.allSatisfy(model.tools.shelf.contains)
+                    menu.addItem(withTitle: allOnShelf ? "Remove from Shelf" : "Add to Shelf",
+                                 action: #selector(toggleShelf), keyEquivalent: "").target = self
+                }
+                let pinned = selectedFiles.allSatisfy(model.tools.favourites.contains)
+                menu.addItem(withTitle: pinned ? "Unpin from Favourites" : "Pin to Favourites",
+                             action: #selector(togglePins), keyEquivalent: "").target = self
+            }
             menu.addItem(withTitle: "Show in Finder", action: #selector(revealFiles), keyEquivalent: "").target = self
             return menu
+        }
+
+        @objc private func toggleShelf() {
+            guard let model, !DesktopPrivacy.active else { return }
+            let files = selectedFiles
+            if files.allSatisfy(model.tools.shelf.contains) { model.tools.shelf.remove(files) }
+            else { model.tools.shelf.add(files) }
+        }
+
+        @objc private func togglePins() {
+            guard let model, !DesktopPrivacy.active else { return }
+            let files = selectedFiles
+            model.tools.updatePins(files, remove: files.allSatisfy(model.tools.favourites.contains))
         }
 
         @objc fileprivate func openFile() { if let single { model?.open(single) } }
@@ -206,7 +229,10 @@ private final class FileCell: NSTableCellView {
         }
         imageView?.image = NSWorkspace.shared.icon(for: UTType(filenameExtension: file.url.pathExtension) ?? .data)
         textField?.stringValue = file.name
-        if grouped {
+        if file.url.hasDirectoryPath || (file.date == .distantPast && file.source == .all) {
+            imageView?.image = NSWorkspace.shared.icon(for: file.url.hasDirectoryPath ? .folder : .data)
+            detail.stringValue = (file.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+        } else if grouped {
             let location = file.cloudOnly ? "In iCloud" : "On this Mac"
             let type = file.url.pathExtension.uppercased()
             detail.stringValue = [type, location].filter { !$0.isEmpty }.joined(separator: "  ·  ")

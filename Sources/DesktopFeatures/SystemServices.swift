@@ -277,7 +277,7 @@ final class LessonNotifier: NSObject, UNUserNotificationCenterDelegate {
     func post(_ event: AgendaEvent, folder: URL?) {
         guard let center else { return }
         let content = UNMutableNotificationContent()
-        content.title = event.title
+        content.title = DesktopPrivacy.active ? "Next lesson" : event.title
         content.body = "Starts at " + event.start.formatted(date: .omitted, time: .shortened)
             + (event.joinURL == nil ? "" : ". Choose Join to open the lesson link.")
         content.sound = .default

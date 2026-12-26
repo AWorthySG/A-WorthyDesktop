@@ -83,6 +83,7 @@ final class LauncherPhoto: NSObject {
             panel = window
         }
         guard let panel else { return }
+        panel.contentView?.needsDisplay = true
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         DesktopPanelVisibility.showOnDesktop(panel)
     }
@@ -103,6 +104,16 @@ final class PhotoColumn: NSView {
     required init?(coder: NSCoder) { nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        if DesktopPrivacy.active {
+            let gradient = NSGradient(starting: NSColor(srgbRed: 1, green: 0.9, blue: 0.86, alpha: 1),
+                                      ending: NSColor(srgbRed: 0.84, green: 0.93, blue: 1, alpha: 1))
+            gradient?.draw(in: bounds, angle: -90)
+            let text = NSAttributedString(string: "A-Worthy Education", attributes: [
+                .foregroundColor: NSColor(srgbRed: 0.14, green: 0.19, blue: 0.3, alpha: 1),
+                .font: NSFont(name: "Nunito-ExtraBold", size: 25) ?? .boldSystemFont(ofSize: 25)])
+            text.draw(at: NSPoint(x: bounds.midX - text.size().width / 2, y: bounds.midY))
+            return
+        }
         let scale = bounds.width / source.width
         guard scale > 0 else { return }
         let height = source.height * scale

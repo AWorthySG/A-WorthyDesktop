@@ -6,6 +6,10 @@ import SwiftUI
 struct DesktopMonitorCard: View {
     let design: ThemeStyle
     let isDemo: Bool
+    @ObservedObject var features: DesktopFeaturesController
+    @ObservedObject var renewal: InboxRenewalIndicator
+    @State private var stopWhenComplete = DesktopHealthMonitor.stopWhenComplete
+    @State private var attempted = false
     @State private var visible = false
     @State private var enabled: Bool?
     @State private var summary: DesktopHealthReport?
@@ -24,7 +28,8 @@ struct DesktopMonitorCard: View {
                     if isDemo {
                         Text("Preview")
                     } else if let enabled {
-                        Button(enabled ? "Pause" : "Resume", systemImage: enabled ? "pause" : "play.fill") {
+                        Button(enabled ? "Pause" : (summary?.complete == true ? "Run again" : "Resume"), systemImage: enabled ? "pause" : "play.fill") {
+                            if !enabled && summary?.complete == true { DesktopHealthMonitor.reset() }
                             DesktopHealthMonitor.setEnabled(!enabled)
                             refresh()
                         }
@@ -34,6 +39,13 @@ struct DesktopMonitorCard: View {
                 }
                 Text("Checks run as you work. A-Worthy leaves your pointer, windows and desktops in place.")
                     .fixedSize(horizontal: false, vertical: true)
+                if !isDemo {
+                    Toggle("Stop checking after all three desktops pass", isOn: $stopWhenComplete)
+                        .onChange(of: stopWhenComplete) { DesktopHealthMonitor.stopWhenComplete = stopWhenComplete }
+                    if !features.topBarVisible || !features.dockVisible || !features.dockAutoHide {
+                        Text("The full checklist needs both bars enabled and the Dock set to auto-hide. Disabled features stay pending.")
+                    }
+                }
                 table
                 HStack(spacing: 16) {
                     legend(true)
@@ -47,6 +59,24 @@ struct DesktopMonitorCard: View {
                         .font(DesktopTypography.font(13, weight: 750))
                         .foregroundStyle(design.color("text"))
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(summary?.advice ?? [], id: \.self) { line in
+                    Label(line, systemImage: "exclamationmark.triangle").foregroundStyle(design.color("accent-ink"))
+                }
+                if !isDemo, let warning = renewal.snapshot?.quietWarning {
+                    Label(warning, systemImage: "iphone").foregroundStyle(design.color("accent-ink"))
+                }
+                if !isDemo {
+                    HStack {
+                        Button("Repair bars", systemImage: "wrench.and.screwdriver") {
+                            features.repairPanels()
+                            attempted = true
+                        }
+                        .buttonStyle(StickerButton(design: design))
+                        .disabled(!features.topBarVisible && !features.dockVisible)
+                        Text(attempted ? "Rechecked the enabled bars. The Dock still follows your auto-hide setting."
+                                       : "Reattach the enabled bars without restarting macOS Dock.")
+                    }
                 }
                 footer
             }
@@ -122,7 +152,7 @@ struct DesktopMonitorCard: View {
     private var footer: some View {
         HStack {
             if enabled == false {
-                Text("Checks paused")
+                Text(summary?.complete == true ? "All checks passed · monitoring stopped" : "Checks paused")
             } else if let date = summary?.updated {
                 Text("Updated " + date.formatted(date: .abbreviated, time: .shortened))
             } else if !isDemo {

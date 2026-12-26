@@ -388,7 +388,7 @@ final class DockModel: ObservableObject {
     }
 
     func badge(for entry: DockLayout.Entry) -> String? {
-        teaching ? nil : bundleID(for: entry).flatMap { badges[$0] }
+        teaching || DesktopPrivacy.active ? nil : bundleID(for: entry).flatMap { badges[$0] }
     }
 
     func warning(for entry: DockLayout.Entry) -> String? {
@@ -407,7 +407,7 @@ final class DockModel: ObservableObject {
     }
 
     func recentFiles(for entry: DockLayout.Entry) -> [URL] {
-        bundleID(for: entry).flatMap { recent[$0] } ?? []
+        DesktopPrivacy.active ? [] : (bundleID(for: entry).flatMap { recent[$0] } ?? [])
     }
 
     func showUnreadCounts() {
@@ -421,9 +421,22 @@ final class DockModel: ObservableObject {
     }
 
     /// On: hides every app except the lesson apps and opens the teaching folder. Off: shows the hidden apps again.
+    private var temporaryLength = false
+    func beginLesson(minutes: Int?) {
+        guard !teaching else { return }
+        if let minutes { temporaryLength = true; lessonMinutes = minutes }
+        toggleTeaching()
+    }
+
     func toggleTeaching() {
+        DesktopPrivacy.shared.lesson(!teaching)
         if teaching {
             teaching = false
+            if temporaryLength {
+                temporaryLength = false
+                let previous = UserDefaults.standard.integer(forKey: "DockLessonMinutes")
+                lessonMinutes = previous > 0 ? previous : nil
+            }
             for id in hiddenForTeaching {
                 NSRunningApplication.runningApplications(withBundleIdentifier: id).forEach { $0.unhide() }
             }
@@ -444,7 +457,7 @@ final class DockModel: ObservableObject {
             lessonStudentFolder = lessonFolderProvider?()
             openLessonApps()
             scheduleChime()
-            if let folder = lessonStudentFolder ?? materialsFolder, FileManager.default.fileExists(atPath: folder.path) {
+            if !DesktopPrivacy.active, let folder = lessonStudentFolder ?? materialsFolder, FileManager.default.fileExists(atPath: folder.path) {
                 NSWorkspace.shared.open(folder)
             }
         }
@@ -458,6 +471,7 @@ final class DockModel: ObservableObject {
     }
 
     func setLessonLength(_ minutes: Int?) {
+        temporaryLength = false
         lessonMinutes = minutes
         UserDefaults.standard.set(minutes ?? 0, forKey: "DockLessonMinutes")
         scheduleChime()
@@ -567,6 +581,7 @@ final class DockModel: ObservableObject {
     /// Clicking a tile: Finder, Safari and Chrome list their open windows, like a stack, and so does any
     /// other app with two or more windows open on this desktop. Anything else opens.
     func click(_ entry: DockLayout.Entry) {
+        guard !DesktopPrivacy.active else { return open(entry) }
         guard let id = bundleID(for: entry), let app = applicationURL(for: entry) else { return open(entry) }
         let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) ?? app
         let listing = FinderStack.windowListingApps.contains(id)
@@ -665,7 +680,7 @@ final class DockModel: ObservableObject {
     var showsDownloadsTile: Bool { !folders.contains { DownloadsWatch.isDownloads($0.url) } }
 
     func downloadsBadge(for folder: URL) -> String? {
-        DownloadsWatch.isDownloads(folder) ? DownloadsBadge.text(newDownloads) : nil
+        !DesktopPrivacy.active && DownloadsWatch.isDownloads(folder) ? DownloadsBadge.text(newDownloads) : nil
     }
 
     func open(_ folder: DockLayout.Pin) {
@@ -677,8 +692,14 @@ final class DockModel: ObservableObject {
         showStack(at: folder.url)
     }
 
-    func showScreenshots() { ScreenshotStack.show() }
+    func showScreenshots() {
+        if DesktopPrivacy.active { showShield() } else { ScreenshotStack.show() }
+    }
+    private func showShield() {
+        showInbox(palette: .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua,.darkAqua]) == .darkAqua))
+    }
     func showStack(at folder: URL) {
+        guard !DesktopPrivacy.active else { return showShield() }
         if DownloadsWatch.isDownloads(folder) {
             downloadScan?.cancel()
             downloadScan = nil
@@ -775,11 +796,13 @@ struct DockBar: View {
     /// The height the macOS Dock holds at the bottom of the screen; the casing covers all of it.
     var reservedHeight: CGFloat = 0
     var previewLayout: DockWorkspace?
+    @ObservedObject private var appearance = SmartLauncherPreferences.shared
+    private var readingSize: DockReadingSize { appearance.compact ? .standard : model.workspaces.size }
     private var activeLayout: DockWorkspace { previewLayout ?? model.workspaces.layout }
 
     /// As big as fits across the screen, from 44 up to 96 points, so captions stay easy to read.
     private var iconSize: CGFloat {
-        if activeLayout != .classic { return model.workspaces.size.width }
+        if activeLayout != .classic { return readingSize.width }
         let count = CGFloat(model.pinnedGroups.count + model.extras.count + model.folders.count + 2
                             + (model.lessonStudentFolder == nil ? 0 : 1) + model.webPins.count
                             + (model.showsDownloadsTile ? 1 : 0))
@@ -794,7 +817,7 @@ struct DockBar: View {
         } else {
             workspaceDock
                 .environment(\.dockProof, previewLayout != nil)
-                .environment(\.workspaceSize, model.workspaces.size)
+                .environment(\.workspaceSize, readingSize)
                 .environment(\.workspaceZoom, 1 + CGFloat(model.workspaces.magnification) / 100)
         }
     }
@@ -830,7 +853,11 @@ struct DockBar: View {
         .background {
             let casing = RoundedRectangle(cornerRadius: 22, style: .continuous)
             casing.fill(palette.shadow).offset(x: 2, y: 3)
-            casing.fill(Color(nsColor: palette.surface))
+            if appearance.gradients && previewLayout == nil {
+                TimelineView(.periodic(from: .now, by: 900)) { context in
+                    casing.fill(appearance.gradient(for: activeLayout, date: context.date, dark: palette.dark))
+                }
+            } else { casing.fill(Color(nsColor: palette.surface)) }
             casing.strokeBorder(palette.outline, lineWidth: 2)
         }
         .contextMenu {
@@ -947,7 +974,7 @@ struct DockBar: View {
     private func teachingTile(caption: String, phase: LessonTimer.Phase?, offer: Bool = false) -> some View {
         var name = model.teaching
             ? "Stop teaching, lesson timer \(caption)" + (phase == .over ? " over time" : "")
-            : offer ? "\(model.offeredLesson?.title ?? "A lesson") is starting. Start teaching mode" : "Teaching mode"
+            : offer ? "\((DesktopPrivacy.active ? nil : model.offeredLesson?.title) ?? "A lesson") is starting. Start teaching mode" : "Teaching mode"
         if let low = model.lowBattery { name += ", battery low at \(low)%, plug in before the lesson" }
         let sticker = DockStickers.shared["Teach"]
         return DockTile(image: sticker ?? AWorthyIcon.image(.teach(live: model.teaching), dark: palette.dark),
@@ -958,7 +985,7 @@ struct DockBar: View {
                         palette: palette, iconSize: iconSize,
                         showNames: model.alwaysShowNames || model.teaching || offer, open: { model.toggleTeaching() }, drop: nil) {
             if offer, let lesson = model.offeredLesson {
-                Text("\(lesson.title) is starting")
+                Text(DesktopPrivacy.active ? "A lesson is starting" : "\(lesson.title) is starting")
                 Button("Not Now") { model.dismissOffer() }
                 Divider()
             }
@@ -994,7 +1021,7 @@ struct DockBar: View {
             Divider()
             Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
             if let folder = model.lessonStudentFolder ?? model.materialsFolder {
-                Text("Opens \(folder.lastPathComponent)")
+                Text(DesktopPrivacy.active ? "Class folder" : "Opens \(folder.lastPathComponent)")
             }
         }
     }
@@ -1008,10 +1035,11 @@ struct DockBar: View {
 
     /// The student folder of the lesson being taught, pinned while teaching.
     private func studentTile(_ folder: URL) -> some View {
-        DockTile(image: model.icon(at: folder), name: "Student folder: " + folder.lastPathComponent,
-                 caption: folder.lastPathComponent, running: true, palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
+        let label = DesktopPrivacy.active ? "Class" : folder.lastPathComponent
+        return DockTile(image: model.icon(at: folder), name: "Student folder " + label,
+                 caption: label, running: true, palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.showStack(at: folder) }, drop: .folder(folder)) {
-            Button("Open \(folder.lastPathComponent)") { model.open(file: folder) }
+            Button("Open \(label)") { model.open(file: folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
         }
     }
@@ -1055,10 +1083,11 @@ struct DockBar: View {
     }
 
     private func folderTile(_ folder: DockLayout.Pin) -> some View {
-        DockTile(image: model.icon(for: folder), name: folder.name, caption: folder.name,
+        let label = DesktopPrivacy.active ? "Folder" : folder.name
+        return DockTile(image: model.icon(for: folder), name: label, caption: label,
                  running: false, badge: model.downloadsBadge(for: folder.url), palette: palette, iconSize: iconSize, showNames: model.alwaysShowNames,
                  open: { model.showStack(folder) }, drop: .folder(folder.url)) {
-            Button("Open \(folder.name)") { model.open(folder) }
+            Button("Open \(label)") { model.open(folder) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
             Divider()
             Button("Remove from Dock") { model.remove(folder) }
@@ -1367,6 +1396,7 @@ final class DockPresentation: NSObject {
             reposition()
         }
     }
+    private var styleUpdates: AnyCancellable?
     private var revealed = true
     private var pointerTimer: Timer?
     private var hiddenForFullScreen = false
@@ -1401,6 +1431,9 @@ final class DockPresentation: NSObject {
         self.panel = panel
         // Resize when apps start or quit.
         changes = model.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.reposition() }
+        }
+        styleUpdates = SmartLauncherPreferences.shared.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.reposition() }
         }
         model.start()
@@ -1584,7 +1617,7 @@ enum SystemDock {
 private extension DockBar {
     var tools: [WorkspaceTool] { previewLayout?.tools ?? model.workspaces.orderedTools }
     var bin: DockLayout.Entry? { model.pinned.first(where: model.isBin) }
-    var capacity: Int { model.workspaces.size.capacity(screenWidth: screenWidth, hasBin: bin != nil) }
+    var capacity: Int { readingSize.capacity(screenWidth: screenWidth, hasBin: bin != nil) }
 
     @ViewBuilder var workspaceDock: some View {
         if previewLayout != nil { workspaceStrip }
@@ -1608,7 +1641,11 @@ private extension DockBar {
         .background {
             let casing = RoundedRectangle(cornerRadius: 26)
             casing.fill(palette.shadow).offset(x: 2, y: 3)
-            casing.fill(Color(nsColor: palette.surface))
+            if appearance.gradients && previewLayout == nil {
+                TimelineView(.periodic(from: .now, by: 900)) { context in
+                    casing.fill(appearance.gradient(for: activeLayout, date: context.date, dark: palette.dark))
+                }
+            } else { casing.fill(Color(nsColor: palette.surface)) }
             casing.strokeBorder(palette.outline, lineWidth: 2)
         }
         .padding(.top, 20)
@@ -1728,14 +1765,14 @@ private extension DockBar {
     var classTile: some View {
         let folder = model.lessonStudentFolder ?? model.materialsFolder
         return DockTile(image: model.workspaceImage(.classFolder, dark: palette.dark),
-                        name: folder.map { "Class folder · " + $0.lastPathComponent } ?? "Choose a class folder",
+                        name: DesktopPrivacy.active ? "Class folder" : (folder.map { "Class folder · " + $0.lastPathComponent } ?? "Choose a class folder"),
                         caption: "Class", running: false, palette: palette, iconSize: iconSize,
                         open: {
             model.moreOpen = false
             if let folder { model.open(file: folder) } else { model.chooseTeachingFolder() }
         }, drop: folder.map { .folder($0, inboxOnly: true) }) {
             if let folder {
-                Button("Open " + folder.lastPathComponent) { model.open(file: folder) }
+                Button(DesktopPrivacy.active ? "Open class folder" : "Open " + folder.lastPathComponent) { model.open(file: folder) }
                 Button("Show Newest Materials") { model.showStack(at: folder) }
             }
             Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
@@ -1761,7 +1798,7 @@ private extension DockBar {
         } else {
             moreButton.popover(isPresented: $model.moreOpen, arrowEdge: .top) {
                 moreContents
-                    .environment(\.workspaceSize, model.workspaces.size)
+                    .environment(\.workspaceSize, readingSize)
                     .environment(\.workspaceZoom, 1 + CGFloat(model.workspaces.magnification) / 100)
             }
         }

@@ -182,6 +182,7 @@ struct DesktopWindow: View {
         case .themes: themes
         case .surfaces: surfaces
         case .launcher: DesktopLauncherView(controller: model.features)
+        case .workspaces: WorkspacePage(controller: model.features, design: design, demo: model.isDemo)
         case .companion: CompanionPage(controller: model.features, renewal: model.inboxRenewal, design: design)
         case .recovery: recovery
         }

@@ -18,6 +18,9 @@ public struct DesktopHealthReport: Codable, Equatable, Sendable {
     public internal(set) var cpuPercent: Double?
     public internal(set) var memoryMB: Int?
     public internal(set) var renewalEnabled: Bool?
+    var highCPU: Bool?
+    var highMemory: Bool?
+    var incidents: [Int]?
     var build = ""
 }
 
