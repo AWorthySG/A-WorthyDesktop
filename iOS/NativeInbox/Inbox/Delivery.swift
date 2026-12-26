@@ -11,12 +11,15 @@ struct Banner: Sendable, Equatable {
     let subtitle: String
     let body: String
 
-    static let livePrefix = "inbox.live."
+    // Keep the old identifier for snoozes so a new snooze still replaces one
+    // scheduled by an earlier build. A late live post can never overwrite it.
+    static let reminderPrefix = "inbox.live."
+    static let livePrefix = "inbox.now."
     static func sampleID(_ source: Source) -> String { "inbox.test." + source.rawValue }
 
-    init(_ e: InboxEntry, sample: Bool = false, privatePreview: Bool = false) {
+    init(_ e: InboxEntry, sample: Bool = false, privatePreview: Bool = false, reminder: Bool = false) {
         source = e.source
-        id = sample ? Self.sampleID(e.source) : Self.livePrefix + e.id.uuidString
+        id = sample ? Self.sampleID(e.source) : (reminder ? Self.reminderPrefix : Self.livePrefix) + e.id.uuidString
         group = "aw." + e.source.rawValue
         title = "A-Worthy · " + e.source.name
         let headings = [e.title, e.subtitle == e.title ? "" : e.subtitle].filter { !$0.isEmpty }
@@ -30,8 +33,9 @@ struct Banner: Sendable, Equatable {
     }
 
     static func entryID(_ identifier: String) -> UUID? {
-        guard identifier.hasPrefix(livePrefix) else { return nil }
-        return UUID(uuidString: String(identifier.dropFirst(livePrefix.count)))
+        let prefix = identifier.hasPrefix(livePrefix) ? livePrefix : reminderPrefix
+        guard identifier.hasPrefix(prefix) else { return nil }
+        return UUID(uuidString: String(identifier.dropFirst(prefix.count)))
     }
 
     // iOS copies attachments from the bundle. This keeps the artwork available
@@ -123,6 +127,7 @@ enum Delivery {
     // Samples never use this path. Only accepted Shortcuts packets affect live health.
     static func receive(_ text: String, enabled: Bool, store: InboxStore,
                         record: (Source, Date, InboxHealth.Outcome) -> Void = { _, _, _ in },
+                        retract: (String) -> Void = withdrawLive,
                         post: (Banner) async throws -> Void) async throws {
         guard enabled else { throw DeliveryIssue.disabled }
         let entry = try InboxEntry.parse(text)
@@ -140,12 +145,42 @@ enum Delivery {
             return
         }
         do {
-            try await post(Banner(entry, privatePreview: prefs.privacy))
+            let banner = Banner(entry, privatePreview: prefs.privacy)
+            try await post(banner)
+            // A Shortcuts clear, dismissal or snooze can finish while add() is
+            // suspended. Reconcile just this live request, never the whole app.
+            if (try? await store.shouldPresentLive(entry)) == false { retract(banner.id) }
             record(entry.source, entry.date, .requested)
         } catch {
             record(entry.source, entry.date, .failed)
             throw error
         }
+    }
+
+    private static func withdrawLive(_ id: String) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+    }
+
+    static func deliveredReceipts() async -> [(UUID, Date)] {
+        let shown = await UNUserNotificationCenter.current().deliveredNotifications()
+        return shown.compactMap { note in
+            Banner.entryID(note.request.identifier).map { ($0, note.date) }
+        }
+    }
+
+    static func acknowledge(_ source: Source, through cutoff: Date, store: InboxStore,
+                            defaults: UserDefaults = .standard,
+                            delivered: () async -> [(UUID, Date)] = deliveredReceipts,
+                            remove: (Set<UUID>) -> Void) async throws {
+        // Snapshot delivery times before removing the alerts. The cutoff pre-dates
+        // that await so arrivals during the lookup remain unread.
+        let shown = await delivered()
+        let rows = try await store.acknowledge(source, through: cutoff)
+        remove(Set(rows.map(\.id)))
+        InboxHealth.observeDeliveries(entries: rows, delivered: shown, defaults: defaults)
+        InboxHealth.recordClear(source, at: cutoff, count: rows.lazy.filter { !$0.read }.count, defaults: defaults)
     }
 
     static func post(_ banner: Banner, after delay: TimeInterval? = nil) async throws {
@@ -167,7 +202,9 @@ enum Delivery {
     static func protectSnoozes() async throws {
         #if os(iOS)
         let center = UNUserNotificationCenter.current()
-        let reminders = await center.pendingNotificationRequests().filter { Banner.entryID($0.identifier) != nil }
+        let reminders = await center.pendingNotificationRequests().filter {
+            $0.identifier.hasPrefix(Banner.reminderPrefix) && Banner.entryID($0.identifier) != nil
+        }
         // Remove unprotected copies first. A failed reschedule must not leave
         // a pending alert containing the original private text.
         center.removePendingNotificationRequests(withIdentifiers: reminders.map(\.identifier))
@@ -177,7 +214,7 @@ enum Delivery {
                   let entry = try? await InboxStore.shared.entry(id),
                   let date = entry.snoozedUntil, date > Date() else { continue }
             do {
-                try await post(Banner(entry, privatePreview: true), after: max(1, date.timeIntervalSinceNow))
+                try await post(Banner(entry, privatePreview: true, reminder: true), after: max(1, date.timeIntervalSinceNow))
             } catch {
                 failed = true
                 try? await InboxStore.shared.setSnooze(id, until: nil)
@@ -273,9 +310,9 @@ struct AcknowledgePreviewsIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        let cutoff = Date()
-        let ids = try await InboxStore.shared.acknowledge(source, through: cutoff)
-        InboxAlerts.local.remove(ids, false)
+        try await Delivery.acknowledge(source, through: Date(), store: .shared) { ids in
+            InboxAlerts.local.remove(ids, false)
+        }
         NotificationCenter.default.post(name: .inboxReceived, object: nil)
         await Delivery.updateBadge()
         return .result()

@@ -541,6 +541,15 @@ actor InboxStore {
         return prefs
     }
 
+    // Posting to iOS suspends the caller. Recheck only the exact receipt, even on a
+    // cold launch where rebuilding the complete index would slow every alert.
+    func shouldPresentLive(_ entry: InboxEntry) throws -> Bool {
+        let path = url(for: entry)
+        guard FileManager.default.fileExists(atPath: path.path),
+              let current = try read(path, id: entry.id) else { return false }
+        return !current.read && current.snoozedUntil == nil && Self.expiry(of: current) > now()
+    }
+
     func insert(_ e: InboxEntry) throws {
         let existing = try path(for: e.id)
         guard Self.expiry(of: e) > now(), e.date.timeIntervalSinceReferenceDate.isFinite,
@@ -569,12 +578,14 @@ actor InboxStore {
 
     // Used only by the explicit, per-app Shortcuts action. Never treat an
     // unrelated app opening as a read receipt or consume future snoozes.
-    func acknowledge(_ source: Source, through cutoff: Date) throws -> Set<UUID> {
-        let ids = Set(try load().lazy.filter {
+    func acknowledge(_ source: Source, through cutoff: Date) throws -> [InboxEntry] {
+        let entries = try load().filter {
             $0.source == source && $0.date <= cutoff && !$0.isSnoozed(at: cutoff)
-        }.map(\.id))
-        try setRead(ids, to: true)
-        return ids
+        }
+        // Already-read entries can still have a delivered reminder. Return them for
+        // cleanup, but only rewrite and count newly acknowledged previews.
+        try setRead(Set(entries.lazy.filter { !$0.read }.map(\.id)), to: true)
+        return entries
     }
 
     func setSaved(_ id: UUID, to value: Bool) throws {

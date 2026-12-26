@@ -51,6 +51,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$ext/Contents/MacOS" "
 install -m 755 "$bin/AWorthyDesktop" "$app/Contents/MacOS/AWorthyDesktop"
 install -m 755 "$bin/AWorthyWidget" "$ext/Contents/MacOS/AWorthyWidget"
 install -m 644 Packaging/inbox_renewal.py "$app/Contents/Resources/inbox_renewal.py"
+install -m 644 Packaging/inbox_service.py "$app/Contents/Resources/inbox_service.py"
 cp Packaging/App-Info.plist "$app/Contents/Info.plist"
 cp Packaging/Widget-Info.plist "$ext/Contents/Info.plist"
 for destination in "$app" "$ext"; do

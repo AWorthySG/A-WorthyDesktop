@@ -22,6 +22,8 @@ struct SetupView: View {
     @SetupState private var live = [Source: Int]()
     @SetupState private var receipts = [Source: InboxHealth.Receipt]()
     @SetupState private var latest = [Source: Date]()
+    @SetupState private var clears = [Source: InboxHealth.Clear]()
+    @SetupState private var deliveries = [Source: InboxHealth.DeliveryTime]()
     @SetupState private var countFailed = false
     @SetupState private var scheduledSummary = false
     @SetupState private var deliveryLags = [TimeInterval]()
@@ -294,14 +296,15 @@ struct SetupView: View {
             deliveryTiming
             renewal
             HStack {
-                Text("Live imports").font(.custom("Nunito-Black", size: 21, relativeTo: .title3))
+                Text("App health").font(.custom("Nunito-Black", size: 21, relativeTo: .title3))
                 Spacer()
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await check() } }
             }
             if !enabled {
                 Label("Forwarding is off. Turn on Accept previews under Shortcuts.", systemImage: "pause.circle")
             }
-            help("Held alerts stayed in Inbox because of a mode or rule. A banner request means iOS accepted it. Focus or preview settings can still hide it.")
+            help("Last measured shows the most recent delivery we could confirm, even after clearing. Auto-clear counts newly read previews when your app shortcut runs. Zero means it ran with nothing new to clear.")
+            help("A mode or rule can hold an alert. A banner request means iOS accepted it. Focus or preview settings can still hide it.")
             if let failure = receipts.filter({ $0.value.outcome == .failed }).compactMapValues(\.lastFailure).max(by: { $0.value < $1.value }) {
                 Label("Last banner failure · \(failure.key.name) · \(stamp(failure.value)). Check notification settings and run a sample under Tests.",
                       systemImage: "exclamationmark.triangle")
@@ -336,7 +339,7 @@ struct SetupView: View {
             } else {
                 help("No matching alerts in Notification Centre. Refresh after a new alert, before clearing it.")
             }
-            help("Only live alerts still in Notification Centre count. Timing runs from Inbox import to recorded iOS delivery. It excludes snoozes, earlier delays in Shortcuts and the time until you see a banner.")
+            help("This summary covers current alerts in Notification Centre. Timing runs from Inbox import to iOS delivery. It excludes snoozes, earlier delays in Shortcuts and the time until you see a banner.")
         }
     }
 
@@ -350,11 +353,14 @@ struct SetupView: View {
 
     private func sourceHealth(_ source: Source) -> some View {
         let receipt = receipts[source]
-        return HStack(spacing: 12) {
+        return HStack(alignment: .top, spacing: 12) {
             Image(source.rawValue).resizable().scaledToFit().frame(width: 44, height: 44)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                layout {
                     Text(source.name).font(.custom("Nunito-ExtraBold", size: 17, relativeTo: .body))
                     Spacer()
                     if !countFailed {
@@ -364,7 +370,7 @@ struct SetupView: View {
                     }
                 }
                 if let receipt {
-                    Text(stamp(receipt.date)).foregroundStyle(.secondary)
+                    Text("Last import · " + stamp(receipt.date)).foregroundStyle(.secondary)
                     switch receipt.outcome {
                     case .imported: Label("Imported", systemImage: "tray.and.arrow.down")
                     case .requested: Label("Banner requested", systemImage: "bell.badge").foregroundStyle(accent)
@@ -379,6 +385,17 @@ struct SetupView: View {
                     Text("Before banner tracking").foregroundStyle(.secondary)
                 } else {
                     Text("No import recorded").foregroundStyle(.secondary)
+                }
+                if let timing = deliveries[source] {
+                    Label("Last measured · \(elapsed(timing.seconds)) · \(stamp(timing.date))", systemImage: "timer")
+                } else {
+                    Label("No delivery measured yet", systemImage: "timer").foregroundStyle(.secondary)
+                }
+                if let clear = clears[source] {
+                    Label("Auto-clear · \(clear.count) newly read · \(stamp(clear.date))", systemImage: "checkmark.circle")
+                        .foregroundStyle(accent)
+                } else {
+                    Label("No auto-clear recorded", systemImage: "clock").foregroundStyle(.secondary)
                 }
             }
             .font(.custom("Nunito-Bold", size: 15, relativeTo: .subheadline))
@@ -395,12 +412,12 @@ struct SetupView: View {
                 Text("Expires \(stamp(expiry))")
                 let reminder = InboxHealth.reminderDate(for: expiry)
                 if reminder <= Date() {
-                    Text("Renew now from Xcode on your Mac. Keep the same app ID and team to preserve this inbox.")
+                    Text("Connect your iPhone and check renewal in A-Worthy Desktop. For manual renewal, use the same app ID and team in Xcode.")
                         .font(.custom("Nunito-ExtraBold", size: 16, relativeTo: .body))
                 } else if reminderScheduled && allowed {
                     Text("Reminder scheduled for \(stamp(reminder))").foregroundStyle(.secondary)
                 } else {
-                    Text(allowed ? "Reminder unavailable. Refresh to try again." : "Allow notifications to get a reminder 48 hours before expiry.")
+                    Text(allowed ? "Reminder unavailable. Refresh to try again." : "Allow notifications to get a reminder before expiry.")
                         .foregroundStyle(.secondary)
                 }
             } else {
@@ -561,9 +578,10 @@ struct SetupView: View {
         do {
             let rows = try await InboxStore.shared.load()
             guard !Task.isCancelled else { return }
-            if let delivered {
-                deliveryLags = InboxHealth.deliveryLags(entries: rows, delivered: delivered)
-            }
+            let shown: [(UUID, Date)]
+            if let delivered { shown = delivered } else { shown = await Delivery.deliveredReceipts() }
+            guard !Task.isCancelled else { return }
+            deliveryLags = InboxHealth.observeDeliveries(entries: rows, delivered: shown)
             let groups = Dictionary(grouping: rows, by: \.source)
             live = groups.mapValues(\.count)
             latest = groups.compactMapValues { $0.first?.date }
@@ -571,6 +589,12 @@ struct SetupView: View {
         } catch {
             countFailed = true
         }
+        clears = Dictionary(uniqueKeysWithValues: Source.allCases.compactMap { source in
+            InboxHealth.lastClear(source).map { (source, $0) }
+        })
+        deliveries = Dictionary(uniqueKeysWithValues: Source.allCases.compactMap { source in
+            InboxHealth.lastDelivery(source).map { (source, $0) }
+        })
         receipts = Dictionary(uniqueKeysWithValues: Source.allCases.compactMap { source in
             InboxHealth.receipt(source).map { (source, $0) }
         })

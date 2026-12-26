@@ -300,13 +300,14 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     var applications: [LauncherEntry] { settings.current.applications }
 
     public init(storageURL: URL? = nil, spriteURL: URL? = nil, demoMode: Bool = false,
-                stickerURLs: [String: URL] = [:]) {
+                stickerURLs: [String: URL] = [:], renewal: InboxRenewalIndicator? = nil) {
         self.demoMode = demoMode
         self.storageURL = storageURL ?? (demoMode ? nil : URL.applicationSupportDirectory
             .appending(path: "A-Worthy Desktop", directoryHint: .isDirectory)
             .appending(path: "desktop-features.json"))
         mascot = MascotPresentation(spriteURL: spriteURL)
-        topBar = TopBarPresentation(settingsDirectory: demoMode ? nil : self.storageURL?.deletingLastPathComponent())
+        topBar = TopBarPresentation(settingsDirectory: demoMode ? nil : self.storageURL?.deletingLastPathComponent(),
+                                     renewal: renewal)
         super.init()
         if !demoMode {
             panelVisibility = DesktopPanelVisibility { [weak self] hidden in

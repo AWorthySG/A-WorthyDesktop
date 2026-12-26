@@ -7,6 +7,7 @@ for script in scripts/*.sh tests/audit-macos-tests.sh; do /bin/bash -n "$script"
 /bin/bash tests/audit-macos-tests.sh
 
 /usr/bin/python3 -I -B tests/test_inbox_renewal.py
+/usr/bin/python3 -I -B tests/test_inbox_service.py
 
 developer=$(/usr/bin/xcode-select -p)
 plugin="$developer/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib"

@@ -129,7 +129,8 @@ final class DesktopModel: ObservableObject {
             storageURL: root.appendingPathComponent("features.json"),
             spriteURL: sprite,
             demoMode: demo,
-            stickerURLs: stickers
+            stickerURLs: stickers,
+            renewal: inboxRenewal.isConfigured ? inboxRenewal.indicator : nil
         )
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
@@ -144,19 +145,14 @@ final class DesktopModel: ObservableObject {
         } catch {
             status = error.localizedDescription
         }
-        features.onOpenManager = { [weak self] in
-            self?.page = .themes
-            NSApp.activate()
-            if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" || $0.title == "A-Worthy Desktop" }),
-               window.isVisible || window.isMiniaturized {
-                window.makeKeyAndOrderFront(nil)
-            } else if let open = self?.openManagerWindow {
-                open()
-            } else if let url = URL(string: "aworthydesktop://themes") {
-                // The window has not appeared since launch, so SwiftUI has not handed over a way to open it;
-                // the app's own link opens it on the Themes page.
-                NSWorkspace.shared.open(url)
-            }
+        features.onOpenManager = { [weak self] in self?.showManager(.themes) }
+        if inboxRenewal.isConfigured {
+            inboxRenewal.indicator.configure(
+                bell: inboxRenewal.bell,
+                probe: { [weak self] in self?.inboxRenewal.probe() },
+                check: { [weak self] in self?.inboxRenewal.checkNow() },
+                openCompanion: { [weak self] in self?.showManager(.companion) }
+            )
         }
         features.onModeAppearance = { [weak self] appearance in
             switch appearance {
@@ -177,6 +173,20 @@ final class DesktopModel: ObservableObject {
 
     /// Set by the window scene so the top bar and menu bar item can reopen a closed manager window.
     var openManagerWindow: (() -> Void)?
+
+    private func showManager(_ page: DesktopPage) {
+        self.page = page
+        NSApp.activate()
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" || $0.title == "A-Worthy Desktop" }),
+           window.isVisible || window.isMiniaturized {
+            window.makeKeyAndOrderFront(nil)
+        } else if let open = openManagerWindow {
+            open()
+        } else if let url = URL(string: page == .themes ? "aworthydesktop://themes" : "aworthydesktop://companion") {
+            // Opening our own window via its URL keeps the requested page during early startup.
+            NSWorkspace.shared.open(url)
+        }
+    }
 
     func clearStatus() { status = nil }
 

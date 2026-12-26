@@ -12,7 +12,11 @@ The [Home Screen kit](iOS/HomeScreens/README.md) covers four layouts and a share
 
 ### Automatic renewal on a paired Mac
 
-Under **Companion → A-Worthy Inbox · iPhone Air**, Auto-renew shows the earliest verified expiry and next check. Close the manager window freely. Leave A-Worthy Desktop running and the Mac signed into Xcode. The first attempt starts 48 hours before the earlier of the two signing expiries, or when the Mac next wakes or starts Desktop. The phone must be reachable over Wi-Fi or USB. Unlock it if requested. An unsuccessful check retries every two hours. During the last day a Mac reminder offers another try. **Check now** verifies the phone immediately and performs a due renewal.
+Click the bell beside Wi-Fi to see the paired iPhone Air’s last contact, expiry and next check. Opening the panel requests a brief reachability check. **Check now** verifies the app and widget on that phone and only installs a renewal when due. A green check indicates a successful renewal check. A clock means another attempt is pending. An exclamation mark means the schedule needs attention.
+
+In **Companion → A-Worthy Inbox · iPhone Air**, choose **Enable background renewal** to keep checking even when Desktop quits. The per-user job runs while signed in to the Mac. Leave Xcode signed in and the iPhone reachable over Wi-Fi or USB. The Mac starts trying 48 hours before the earlier of the app and widget expiries. If unreachable, it checks for a connection every two minutes while renewal is due. A failed reconnection or locked install waits ten minutes before another connection attempt. Full retries run every two hours. The worker does not contact the phone during ordinary idle checks. Unlock the phone or sign in if prompted.
+
+Switch off **Auto-renew** to pause both the Desktop and background workers. To remove just the background job, run `/usr/bin/python3 -I -B Packaging/inbox_service.py --remove` from this checkout. The job uses a private copy of the bundled worker, refreshed when Desktop runs, and a per-user LaunchAgent named `sg.aworthy.desktop.inbox-renewal`. No administrator login is required.
 
 The card appears after one-time pairing. To pair or replace the approved release, use the prepared personal project, its signed app bundle currently installed on the phone and the physical Air’s identifier from Xcode. From the repo root, run the following with those three values set.
 

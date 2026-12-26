@@ -70,7 +70,11 @@ struct WorkflowTests {
         precondition(removed == [vip.id, first.id] && reminders.count == 1)
         let unread = try await store.unreadCount()
         precondition(unread == 2)
-        let only = InboxAlerts.identifiers([vip.id])
+        let only = InboxAlerts.identifiers([vip.id], includeReminders: false)
+        let reminder = Banner(vip, reminder: true)
+        precondition(reminder.id == "inbox.live." + vip.id.uuidString)
+        precondition(Banner.entryID(reminder.id) == vip.id && !only.contains(reminder.id))
+        precondition(Set(InboxAlerts.identifiers([vip.id])) == [live.identifier, reminder.id])
         precondition(only == [live.identifier] && !only.contains(sample.identifier) && !only.contains(InboxHealth.renewalID))
         model.dismiss(sleepy)
         try await waitFor { model.entries.count == 2 }
@@ -90,6 +94,7 @@ struct WorkflowTests {
         precondition(model.preferences.vipKeys.isEmpty && badgeChanges > 0)
         print("PASS  Real receipt IDs only, badge updates, read, snooze, dismissal, undo, cancellation, rollback and modes")
         try await checkClearing(in: root.appending(path: "clearing"))
+        try await checkRaces(in: root.appending(path: "races"))
     }
 
     @MainActor static func checkClearing(in directory: URL) async throws {
@@ -127,7 +132,54 @@ struct WorkflowTests {
         try await store.setRead([live.id], to: false)
         let acknowledged = try await store.acknowledge(.telegram, through: cutoff)
         let remaining = try await store.load().filter { !$0.read }
-        precondition(acknowledged == [live.id] && Set(remaining.map(\.id)) == [later.id, unseen.id, newest.id])
+        precondition(acknowledged.map(\.id) == [live.id] && Set(remaining.map(\.id)) == [later.id, unseen.id, newest.id])
         print("PASS  Explicit dismissal, scoped stale cleanup, read snoozes, per-app acknowledgement and concurrent arrivals")
+    }
+
+    static func checkRaces(in directory: URL) async throws {
+        let store = InboxStore(directory: directory)
+        let suite = "aw.inbox.races." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefix = Source.whatsapp.bundleID + "|AW2|Sample|AW2||AW2|"
+        var retracted = [String]()
+        var sent = [String]()
+        var withdrawn = Set<UUID>()
+        var newest: InboxEntry!
+        // The app opens while the old banner is being posted. A newer arrival
+        // during the delivery lookup must survive the same acknowledgement.
+        try await Delivery.receive(prefix + "read", enabled: true, store: store,
+                                   retract: { retracted.append($0) }) { banner in
+            sent.append(banner.id)
+            let cutoff = Date()
+            newest = InboxEntry(source: .whatsapp, title: "New", subtitle: "", body: "",
+                                date: cutoff.addingTimeInterval(1))
+            try await Delivery.acknowledge(.whatsapp, through: cutoff, store: store, defaults: defaults,
+                delivered: { try! await store.insert(newest); return [] },
+                remove: { withdrawn = $0 })
+        }
+        precondition(retracted == sent && withdrawn == [Banner.entryID(sent[0])!])
+        precondition(InboxHealth.lastClear(.whatsapp, defaults: defaults)?.count == 1)
+        let survivor = try await store.entry(newest.id)
+        precondition(survivor?.read == false)
+        try await Delivery.acknowledge(.whatsapp, through: Date(), store: store, defaults: defaults,
+            delivered: { [] }, remove: { precondition($0 == withdrawn) })
+        precondition(InboxHealth.lastClear(.whatsapp, defaults: defaults)?.count == 0)
+        // Late posts after a dismissal and after snoozing cannot resurrect the original.
+        for op in ["dismiss", "snooze"] {
+            try await Delivery.receive(prefix + op, enabled: true, store: store,
+                                       retract: { retracted.append($0) }) { banner in
+                sent.append(banner.id)
+                let id = Banner.entryID(banner.id)!
+                if op == "dismiss" { try await store.remove(id) }
+                else { try await store.setSnooze(id, until: Date().addingTimeInterval(300)) }
+            }
+        }
+        precondition(retracted == sent)
+        let snoozed = try await store.entry(Banner.entryID(sent.last!)!)!
+        precondition(snoozed.isSnoozed() && !retracted.contains(Banner(snoozed, reminder: true).id))
+        try await Delivery.receive(prefix + "keep", enabled: true, store: store,
+                                   retract: { _ in fatalError("Fresh notification withdrawn") }) { _ in }
+        print("PASS  Interrupted live posts, dismissals, snoozes, later arrivals and accurate zero clears")
     }
 }
