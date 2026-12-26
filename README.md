@@ -37,6 +37,7 @@ Reopen Desktop after pairing. The worker keeps a private snapshot, build identit
 | Menu bar item with the launcher and Today list | **Companion › Show A-Worthy in the menu bar** |
 | Open at login, with no manager window | **Companion › Open A-Worthy Desktop when I log in** |
 | Themed wallpaper and folder icons, with backups | **Desktop** (unlock desktop controls first) |
+| A picture for each of desktops 1 to 3, changed when you open the desktop and put back when you turn it off | **Desktop › A picture for each desktop** (unlock desktop controls first) |
 | Custom launcher icons for apps | An app's menu in the launcher › **Choose Launcher Icon…** or **Use Theme Icon** |
 | Join button for lessons with a Zoom, Meet, Teams, Lessonspace, Webex or Whereby link | Top bar, Today list and launcher, from 15 minutes before a lesson |
 | Switch work mode with your calendar: Teaching in lessons, Marking for "marking" events, Personal otherwise | **Companion › Lessons** |

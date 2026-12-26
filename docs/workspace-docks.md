@@ -9,7 +9,7 @@ In **Companion → Menu bar**, turn on **Use the A-Worthy dock**. Under **Dock l
 | 3 | Administration | WhatsApp, Telegram, Mail, Calendar, Drive, Reminders, Finder, Safari |
 | Other | Classic | Your existing pins, running apps, stacks and folders |
 
-The custom Dock follows the active Space. Moving between desktops leaves existing windows, timers, wallpaper, calendar preferences and launcher favourites alone. **Teach** still starts or ends a timed session and can hide unrelated windows. Selecting the Teaching layout alone does neither. GitHub and Drive open on the web.
+The custom Dock follows the active Space. Moving between desktops leaves existing windows, timers, calendar preferences and launcher favourites alone. It leaves the wallpaper alone too, unless you turn on **A picture for each desktop**. **Teach** still starts or ends a timed session and can hide unrelated windows. Selecting the Teaching layout alone does neither. GitHub and Drive open on the web.
 
 The launcher strip and A-Worthy menu bar item use the caption-free Education logo, including on a login launch with the manager closed. The mark adapts to light and dark appearances. The 60-point strip has 44-point buttons with 40-point app stickers. Press Control–Option–1 through Control–Option–6 to use those shortcuts in the order shown. On a narrower display the strip shortens labels, stacks the date above the time, or groups the app shortcuts in **Apps**. It keeps the same button size after a restart.
 
@@ -45,6 +45,23 @@ ChatGPT opens in the browser when only the Codex app is installed, even if that 
 - **More** holds additional pinned apps, running apps, websites, folders and any shortcuts that would not fit. **New group** lets you name an app group, choose a mascot and select apps. Use the group's menu to edit or delete it.
 - To swap two tools, enable **Allow drag to rearrange** in the layout menu, drag one shortcut onto the other, then turn it off to lock the result. The order is saved separately for each layout. Shitbox, More and the Bin stay at the end. **Reset this layout’s order** restores the default order.
 - Pick a specific layout to keep it on all desktops. Choose **Follow desktops** to resume switching. **Classic** brings back the previous A-Worthy layout without restoring or rewriting macOS settings.
+
+### A picture for each desktop
+
+In **Desktop surfaces**, enable desktop controls and find **A picture for each desktop**. Choose a still PNG, JPEG or single-image HEIC for Desktop 1 (Teaching), Desktop 2 (Development) or Desktop 3 (Administration), then turn on **Change the picture when I switch desktops**. A desktop without a chosen picture keeps its own. So does every other desktop.
+
+1. In **System Settings › Wallpaper**, turn off **Show on all Spaces**. With it on, macOS gives every desktop the same picture, and the picture changes each time you switch.
+2. Open each desktop once. macOS lets an app set the picture of the active desktop only, so A-Worthy changes a desktop the first time you open it. After that macOS remembers the picture for that desktop.
+3. To change a picture, choose another one in the card. To stop, turn the switch off and open each desktop once more.
+
+Before the first change on a desktop, A-Worthy saves the earlier picture, its scaling and a private copy of the file. After you turn the switch off, remove a desktop's picture or use **Restore original appearance**, that desktop gets its earlier picture back the next time you open it. The card and the **Restore** page list the desktops that are still waiting. If you choose a different picture in System Settings while the switch is off, A-Worthy leaves your choice alone.
+
+- The picture follows the desktop number, not the Dock layout you pick by hand. It works whether or not the A-Worthy dock is on.
+- A-Worthy changes nothing while a second display is connected, or while a desktop shows a moving or system wallpaper that it could not put back. The card says which desktop it left alone and why.
+- While the switch is on, a picture you set by hand in System Settings is replaced the next time you open that desktop. Your picture becomes the one A-Worthy puts back later.
+- If you reorder desktops in Mission Control, the pictures follow the new numbers as you open each desktop.
+- The single themed wallpaper and this feature do not run together. Restore one before you use the other.
+- The framed launcher photo belongs to one wallpaper. It hides on a desktop that shows a different picture.
 
 ### Mascot artwork
 

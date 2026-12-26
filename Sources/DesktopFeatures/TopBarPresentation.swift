@@ -132,6 +132,12 @@ final class TopBarPresentation: NSObject {
         reposition()
     }
 
+    /// The picture can differ from one desktop to the next. Check that the framed photo still belongs on it.
+    func refreshDesktopPhoto() {
+        guard !hiddenForFullScreen, let panel else { return }
+        desktopPhoto?.update(panel)
+    }
+
     func hide() {
         desktopPhoto?.update(nil)
         windowPlacement.update(nil)

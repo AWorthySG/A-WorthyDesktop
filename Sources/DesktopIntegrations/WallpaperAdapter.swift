@@ -161,7 +161,8 @@ private struct WallpaperSnapshot: Codable {
     let options: WallpaperOptions
 }
 
-private struct WallpaperOptions: Codable {
+/// Shared with `DesktopWallpaperSwitcher`, which keeps the options of each desktop's earlier picture.
+struct WallpaperOptions: Codable {
     let scaling: UInt?
     let clipping: Bool?
     let rgba: [Double]?

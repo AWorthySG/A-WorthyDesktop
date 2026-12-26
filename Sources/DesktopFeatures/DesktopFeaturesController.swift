@@ -201,6 +201,24 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     private let dock = DockPresentation()
     private var panelVisibility: DesktopPanelVisibility?
     var workspacePreferences: WorkspacePreferences { dock.workspaceModel.workspaces }
+    private let desktopWatcher = DesktopSpaceObserver()
+
+    /// Reports the Mission Control number of each ordinary desktop as it becomes active, whether or
+    /// not the A-Worthy dock is on. Nothing is reported while macOS leaves the number unclear.
+    public func watchDesktops(_ onChange: @escaping @MainActor (Int) -> Void) {
+        guard !demoMode else { return }
+        desktopWatcher.start { number in
+            if let number { onChange(number) }
+        }
+    }
+
+    public func stopWatchingDesktops() { desktopWatcher.stop() }
+
+    /// The active ordinary desktop's Mission Control number, when macOS reports it clearly.
+    public var currentDesktop: Int? { demoMode ? nil : DesktopSpaceObserver.currentDesktop() }
+
+    /// Call after the desktop picture may have changed, so the framed launcher photo follows it.
+    public func desktopPictureChanged() { topBar.refreshDesktopPhoto() }
 
     public func showInbox() {
         guard !demoMode else { return }

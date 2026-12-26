@@ -8,6 +8,80 @@ import SwiftUI
 
 private typealias ViewState<Value> = SwiftUI.State<Value>
 
+/// A still picture for each of the three workspace desktops.
+struct DesktopWallpapersView: View {
+    @ObservedObject var model: DesktopModel
+    let design: ThemeStyle
+
+    private var locked: Bool { model.isDemo || !model.desktopActionsUnlocked }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardTitle(title: "A picture for each desktop", symbol: "rectangle.3.group", design: design, mascot: "mascot-home")
+            Text("Choose a still picture for Teaching, Development and Administration. A-Worthy changes a desktop’s picture when you open that desktop, and keeps the earlier picture so it can come back.")
+                .font(DesktopTypography.font(13))
+                .foregroundStyle(design.color("text-sec"))
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(DesktopWallpapers.numbers), id: \.self) { desktop in
+                row(desktop)
+            }
+            Toggle("Change the picture when I switch desktops", isOn: Binding(
+                get: { model.desktopWallpapers.enabled },
+                set: { model.setDesktopWallpapers($0) }
+            ))
+            .font(DesktopTypography.font(12, weight: 700))
+            .disabled(locked)
+            Text("In System Settings › Wallpaper, turn off Show on all Spaces. With it on, macOS gives every desktop the same picture. Pictures change while one display is connected. Other desktops keep their own picture.")
+                .font(DesktopTypography.font(12, weight: 650))
+                .foregroundStyle(design.color("text-sec"))
+                .fixedSize(horizontal: false, vertical: true)
+            if let note = model.desktopWallpaperNote {
+                Label(note, systemImage: "exclamationmark.circle")
+                    .font(DesktopTypography.font(12, weight: 700))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(model.desktopWallpapers.awaitingReturn, id: \.self) { desktop in
+                Label("Desktop \(desktop) gets its earlier picture back when you next open it.",
+                      systemImage: "clock.arrow.circlepath")
+                    .font(DesktopTypography.font(12, weight: 700))
+            }
+        }
+    }
+
+    private func row(_ desktop: Int) -> some View {
+        let picture = model.desktopWallpapers.picture(for: desktop).map { URL(fileURLWithPath: $0) }
+        let shape = RoundedRectangle(cornerRadius: 8)
+        return HStack(spacing: 12) {
+            Group {
+                if let image = MascotImageCache.shared.image(picture) {
+                    Image(nsImage: image).resizable().scaledToFill()
+                } else {
+                    design.color("bg-muted")
+                }
+            }
+            .frame(width: 96, height: 60)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(design.color("ink").opacity(0.12), lineWidth: 1))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Desktop \(desktop) · \(DockWorkspace.automatic(desktop: desktop).rawValue)")
+                    .font(DesktopTypography.font(14, weight: 850))
+                Text(picture == nil ? "No picture chosen. This desktop keeps its own." : "Picture chosen.")
+                    .font(DesktopTypography.font(12, weight: 650))
+                    .foregroundStyle(design.color("text-sec"))
+            }
+            Spacer()
+            Button(picture == nil ? "Choose picture" : "Change picture") { model.chooseDesktopPicture(desktop) }
+                .buttonStyle(StickerButton(design: design))
+            if picture != nil {
+                Button("Remove") { model.removeDesktopPicture(desktop) }
+                    .buttonStyle(StickerButton(design: design))
+            }
+        }
+        .disabled(locked)
+    }
+}
+
 struct GuidedSettingsView: View {
     @ObservedObject var model: DesktopModel
     let design: ThemeStyle
