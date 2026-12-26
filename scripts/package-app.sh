@@ -53,6 +53,11 @@ install -m 755 "$bin/AWorthyWidget" "$ext/Contents/MacOS/AWorthyWidget"
 install -m 644 Packaging/inbox_renewal.py "$app/Contents/Resources/inbox_renewal.py"
 cp Packaging/App-Info.plist "$app/Contents/Info.plist"
 cp Packaging/Widget-Info.plist "$ext/Contents/Info.plist"
+# Shown on the Set up page. "-edited" marks a build made with uncommitted changes.
+if commit=$(git rev-parse --short HEAD 2>/dev/null); then
+    git diff --quiet HEAD -- || commit="$commit-edited"
+    plutil -insert AWorthyCommit -string "$commit" "$app/Contents/Info.plist"
+fi
 for destination in "$app" "$ext"; do
     cp Assets/Nunito/Nunito.ttf Assets/Nunito/OFL.txt "$destination/Contents/Resources/"
 done

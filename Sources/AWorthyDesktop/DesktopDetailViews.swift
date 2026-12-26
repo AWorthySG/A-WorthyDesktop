@@ -12,8 +12,10 @@ private typealias ViewState<Value> = SwiftUI.State<Value>
 struct DesktopWallpapersView: View {
     @ObservedObject var model: DesktopModel
     let design: ThemeStyle
+    /// Set on the Set up page while the pictures are off. Shows the choices without the switch.
+    var choosingOnly = false
 
-    private var locked: Bool { model.isDemo || !model.desktopActionsUnlocked }
+    private var locked: Bool { model.isDemo || !(model.desktopActionsUnlocked || choosingOnly) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -25,12 +27,14 @@ struct DesktopWallpapersView: View {
             ForEach(Array(DesktopWallpapers.numbers), id: \.self) { desktop in
                 row(desktop)
             }
-            Toggle("Change the picture when I switch desktops", isOn: Binding(
-                get: { model.desktopWallpapers.enabled },
-                set: { model.setDesktopWallpapers($0) }
-            ))
-            .font(DesktopTypography.font(12, weight: 700))
-            .disabled(locked)
+            if !choosingOnly {
+                Toggle("Change the picture when I switch desktops", isOn: Binding(
+                    get: { model.desktopWallpapers.enabled },
+                    set: { model.setDesktopWallpapers($0) }
+                ))
+                .font(DesktopTypography.font(12, weight: 700))
+                .disabled(locked)
+            }
             Text("In System Settings › Wallpaper, turn off Show on all Spaces. With it on, macOS gives every desktop the same picture. Pictures change while one display is connected. Other desktops keep their own picture.")
                 .font(DesktopTypography.font(12, weight: 650))
                 .foregroundStyle(design.color("text-sec"))

@@ -144,7 +144,16 @@ struct DesktopWindow: View {
             }
             .foregroundStyle(design.color("text-sec"))
             .padding(.horizontal, 9)
-            .padding(.bottom, 19)
+            .padding(.bottom, model.version == nil ? 19 : 0)
+            if let version = model.version {
+                Text(version.label)
+                    .font(DesktopTypography.font(12, weight: 600))
+                    .foregroundStyle(design.color("text-sec"))
+                    .help(version.detail + "\n" + Bundle.main.bundleURL.path)
+                    .padding(.horizontal, 9)
+                    .padding(.top, -17)
+                    .padding(.bottom, 19)
+            }
         }
         .padding(.horizontal, 14)
         .frame(width: 204)
@@ -169,6 +178,7 @@ struct DesktopWindow: View {
 
     @ViewBuilder private var pageContent: some View {
         switch model.page {
+        case .setup: DesktopSetupView(model: model, controller: model.features, design: design)
         case .themes: themes
         case .surfaces: surfaces
         case .launcher: DesktopLauncherView(controller: model.features)

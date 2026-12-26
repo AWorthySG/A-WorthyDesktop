@@ -1,6 +1,8 @@
 # A-Worthy Desktop
 
-A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 or later. It brings the A-Worthy Education design system to a themed launcher, menu bar panel, widgets and an animated desktop companion. Version 0.2.0 adds a keyboard shortcut for the launcher, folder, document and website shortcuts, work modes, a Today agenda from Calendar and Reminders, and an option to open at login. **Restore original appearance** returns A-Worthy changes to their saved state and shows any manual restore steps.
+A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 or later. It brings the A-Worthy Education design system to a themed launcher, menu bar panel, widgets and an animated desktop companion. It also has a keyboard shortcut for the launcher, folder, document and website shortcuts, work modes, a Today agenda from Calendar and Reminders, and an option to open at login. Version 0.3.0 adds a **Set up** page that turns the main features on together, and shows the version number in the sidebar. **Restore original appearance** returns A-Worthy changes to their saved state and shows any manual restore steps.
+
+Taking over this project? Start with the [handover section](#handover-for-the-next-developer-or-agent).
 
 See [Workspace Docks and A-Worthy Shitbox](docs/workspace-docks.md) for the three layouts, reading sizes, app groups, photo previews and lesson filing.
 
@@ -26,6 +28,8 @@ Reopen Desktop after pairing. The worker keeps a private snapshot, build identit
 
 | Feature | Where to find it |
 | --- | --- |
+| Turn on the dock, top bar, lessons and desktop pictures together | **Set up** |
+| See which version is open and where it is stored | The foot of the sidebar, and **Set up › This copy of the app** |
 | Launcher for apps, folders, documents and websites, with search | The launcher's **Add** menu |
 | Spotlight search in the launcher: every app and file (names and contents, including iCloud and Google Drive), calculator, dictionary and web, with a Quick Look preview. Return opens, ⌘Return shows in Finder | Type in the launcher's search field |
 | Launcher shortcut from any app (⌥ Space, ⌃⌥ Space or ⌘⇧ Space) | **Companion › Every desktop, every day** |
@@ -81,7 +85,19 @@ The icons are the stickers with their background and "A-Worthy Education" captio
 
 ### Install and check
 
-`package-app.sh` writes `dist/A-Worthy Desktop.app`. Quit the running copy, replace the installed app with it and open it again. Crash reports appear in `~/Library/Logs/DiagnosticReports` as `AWorthyDesktop-*.ips`.
+Quit A-Worthy Desktop with ⌘Q, then run:
+
+```sh
+./scripts/install-app.sh
+```
+
+The script builds the app, runs its smoke test and installs it as `/Applications/A-Worthy Desktop.app`. It moves the earlier copy to `~/Library/Application Support/A-Worthy Desktop Backups`. If the app is running or a check fails, it stops and leaves the installed copy in place. It does not open the new copy.
+
+If you keep an old copy outside Applications, add `--retire "/path/to/A-Worthy Desktop.app"` to move it into the backups folder as well. To install an app you have already packaged, add `--app "/path/to/A-Worthy Desktop.app"`.
+
+To go back to an earlier version, quit the app, move the installed copy away, then move the backup to `/Applications` and rename it `A-Worthy Desktop.app`.
+
+`package-app.sh` builds without installing and writes `dist/A-Worthy Desktop.app`. Crash reports appear in `~/Library/Logs/DiagnosticReports` as `AWorthyDesktop-*.ips`.
 
 To check the manager window without screen recording permission, render it to a PNG:
 
@@ -90,11 +106,70 @@ app='dist/A-Worthy Desktop.app/Contents/MacOS/AWorthyDesktop'
 "$app" --render-preview "$(mktemp -d)" preview.png light Themes
 ```
 
-Pages are `Themes`, `"Desktop surfaces"`, `Launcher`, `Companion` and `Restore`; appearance is `light` or `dark`.
+Pages are `"Set up"`, `Themes`, `"Desktop surfaces"`, `Launcher`, `Companion` and `Restore`; appearance is `light` or `dark`.
 
 The desktop logo sits in the left quarter of each display, so it stays clear of a centred photo wallpaper. Its size, position and strength (40% light, 28% dark) are set at the top of `Sources/DesktopFeatures/WatermarkPresentation.swift`.
 
-The package opens in review mode. Explore the appearance, launcher and companion controls first. Wallpaper and folder changes require unlocking desktop controls and confirming the individual previews. Dock and native menu bar controls use guided steps in System Settings. Application icon overlays are scoped to the A-Worthy launcher.
+If nothing is turned on yet, the app opens on **Set up**. That page asks for one confirmation, then turns on what you ticked. On the **Desktop** page, wallpaper and folder changes require unlocking desktop controls and confirming the individual previews. Dock and native menu bar controls use guided steps in System Settings. Application icon overlays are scoped to the A-Worthy launcher.
+
+## Handover for the next developer or agent
+
+Last updated 26 December 2026. Update this section whenever you open, merge or close a pull request.
+
+### Where the work stands
+
+| Work | Branch | State |
+| --- | --- | --- |
+| A picture for each of desktops 1 to 3 | `wallpaper-per-desktop` (pull request 65) | Draft. Built and tested on macOS 27.3. Nobody has tried it with real wallpapers yet. |
+| Set up page, visible version number, install script, this section | `claude/peaceful-mccarthy-9x7tmp` | Draft, based on the branch above. Built and tested on macOS 27.3. Nobody has pressed **Turn on** or installed into `/Applications` yet. |
+
+Merge pull request 65 first. Then change the base of the second pull request to `main`. The owner decides when to merge.
+
+### Remaining checks
+
+These change the live desktop, so ask the owner before each one.
+
+1. Quit the running app and run `./scripts/install-app.sh`. Confirm the sidebar shows the new version number. If the earlier copy sits outside `/Applications`, add `--retire "/path/to/A-Worthy Desktop.app"`.
+2. Check what opens the app at login. The owner's Mac has a launch agent, `sg.aworthy.desktop.login.plist`, that this repository does not create. If it opens the earlier copy, point it at `/Applications`.
+3. Open **Set up**, press **Set up my desktop** and confirm. Check that the dock, top bar and lessons appear, and that **Restore** removes them.
+4. Choose three pictures and work through the wallpaper steps in [Workspace docks](docs/workspace-docks.md#a-picture-for-each-desktop).
+
+### How to work on the code
+
+1. Use a Mac with macOS 27.2 or later. Linux cannot compile the app.
+2. Branch from `main`, or from the branch your change depends on.
+3. Run `./scripts/test.sh`. It checks the shell scripts, runs the Python tests and then the Swift tests. One Swift test, `folderIconRoundTripOnDisposableCheckoutFolder`, is skipped by default.
+4. Run `./scripts/package-app.sh "dist/my-change/A-Worthy Desktop.app"`. It refuses to overwrite an existing app.
+5. Run the built app's smoke test. It uses a temporary folder and does not touch the desktop.
+
+   ```sh
+   "dist/my-change/A-Worthy Desktop.app/Contents/MacOS/AWorthyDesktop" --smoke-test "$(mktemp -d)"
+   ```
+
+6. Render each page you changed in light and dark. The command is under [Install and check](#install-and-check).
+7. Raise `CFBundleShortVersionString` and `CFBundleVersion` in both `Packaging/App-Info.plist` and `Packaging/Widget-Info.plist`. The owner tells copies apart by this number.
+8. Open a draft pull request and list what you did not test.
+
+### Where things are
+
+| Folder | Contents |
+| --- | --- |
+| `Sources/DesktopCore` | Rules with no AppKit code. Put new logic here so it can be tested. |
+| `Sources/DesktopIntegrations` | Wallpaper and folder icon changes, with backups |
+| `Sources/DesktopFeatures` | Dock, top bar, launcher, companion and lessons. `DesktopFeaturesController` holds their settings. |
+| `Sources/AWorthyDesktop` | The manager window. `DesktopModel` connects the pages to the features. To add a page, add a case to `DesktopPage` and to `pageContent` in `DesktopWindow.swift`. |
+| `tests` | Swift, Python and shell tests |
+
+### Things that go wrong
+
+- Without `private-assets/theme`, the app builds with no mascots or logo. Git ignores that folder, so copy it from the owner's Mac.
+- `@State` does not compile with Command Line Tools alone. Copy the `ViewState` alias at the top of `DesktopWindow.swift`.
+- Do not lay out a hosting view inside `DesktopFeaturesController.init`. The app aborts at launch.
+- Do not call `QLPreviewView.close()`. Set `previewItem` to `nil`.
+- Turning the A-Worthy dock on rewrites the macOS Dock settings and restarts the Dock. Use `demo: true` in tests and previews.
+- Two copies of the app share one bundle identifier and one settings folder. Run one at a time.
+
+More of these are in `.clawness/memory.md`.
 
 ## Documentation
 

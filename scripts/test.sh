@@ -3,8 +3,9 @@ set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
-for script in scripts/*.sh tests/audit-macos-tests.sh; do /bin/bash -n "$script"; done
+for script in scripts/*.sh tests/*.sh; do /bin/bash -n "$script"; done
 /bin/bash tests/audit-macos-tests.sh
+/bin/bash tests/install-app-tests.sh
 
 /usr/bin/python3 -I -B tests/test_inbox_renewal.py
 
