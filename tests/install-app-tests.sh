@@ -6,7 +6,8 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 root=$(mktemp -d "${TMPDIR:-/tmp}/aworthy-install-tests.XXXXXXXX")
 trap 'rm -rf "$root"' EXIT
 
-mkdir -p "$root/bin" "$root/install"
+export HOME="$root/home"
+mkdir -p "$root/bin" "$root/install" "$HOME/Library/LaunchAgents"
 # pgrep is replaced so a real running copy does not affect the test. codesign cannot sign fixtures.
 printf '#!/bin/bash\n[[ -e "%s/running" ]]\n' "$root" > "$root/bin/pgrep"
 printf '#!/bin/bash\n[[ ! -e "%s/bad-signature" ]]\n' "$root" > "$root/bin/codesign"
@@ -53,7 +54,31 @@ if install_app --app "$root/v3.app" --retire "$root/other.app"; then die "retire
 if install_app --app "$root/v3.app" --retire "$target"; then die "retired the installed copy"; fi
 [[ "$(version "$target")" == 0.2.0 && "$(backups)" == 0 ]] || die "a refused install changed something"
 
+# Test the owner's login path shape using only disposable files.
+login="$HOME/Library/LaunchAgents/sg.aworthy.desktop.login.plist"
+plutil -create xml1 "$login"
+plutil -insert ProgramArguments -array "$login"
+plutil -insert ProgramArguments.0 -string /usr/bin/open "$login"
+plutil -insert ProgramArguments.1 -string "-g" "$login"
+plutil -insert ProgramArguments.2 -string "$root/old.app" "$login"
+if install_app --app "$root/v3.app" --retire "$root/old.app"; then die "retired the login app"; fi
+grep -q 'login item opens' "$root/output" || die "login explanation"
+[[ -d "$root/old.app" && "$(version "$target")" == 0.2.0 && "$(backups)" == 0 ]] || die "login guard moved files"
+plutil -remove ProgramArguments.2 "$login"
+plutil -insert ProgramArguments.2 -string "$target" "$login"
+cp "$login" "$root/original.plist"
+
+pairing="$HOME/Library/Application Support/A-Worthy Desktop/InboxRenewal"
+mkdir -p "$pairing" "$root/v3.app/Contents/Resources"
+echo '{}' > "$pairing/config.json"
+echo 'test' > "$root/v3.app/Contents/Resources/inbox_renewal.py"
+if install_app --app "$root/v3.app"; then die "dropped background service"; fi
+grep -q 'missing inbox_service.py' "$root/output" || die "renewal explanation"
+[[ "$(version "$target")" == 0.2.0 && "$(backups)" == 0 ]] || die "renewal guard moved files"
+echo 'test' > "$root/v3.app/Contents/Resources/inbox_service.py"
 install_app --app "$root/v3.app" --retire "$root/old.app" || die "update"
+cmp "$login" "$root/original.plist" || die "in-place update changed login item"
+[[ -s "$target/Contents/Resources/inbox_service.py" ]] || die "missing installed worker"
 [[ "$(version "$target")" == 0.3.0 && "$(backups)" == 2 && ! -e "$root/old.app" && -d "$root/v3.app" ]] || die "update result"
 kept=$(find "$root/backups" -maxdepth 1 -name 'A-Worthy Desktop 0.2.0 (13) *.backup')
 [[ -n "$kept" && "$(version "$kept")" == 0.2.0 ]] || die "backup of the earlier copy"

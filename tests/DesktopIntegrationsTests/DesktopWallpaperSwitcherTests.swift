@@ -13,6 +13,7 @@ private final class FakeDesk: WallpaperDesk {
     var active = 1
     var pictures: [Int: URL]
     var writes = 0
+    var failNextWrite = false
 
     init(_ pictures: [Int: URL]) { self.pictures = pictures }
 
@@ -22,6 +23,10 @@ private final class FakeDesk: WallpaperDesk {
     }
 
     func show(_ url: URL, options: [NSWorkspace.DesktopImageOptionKey: Any]) throws {
+        if failNextWrite {
+            failNextWrite = false
+            throw IntegrationFailure.blocked("Wallpaper change failed.")
+        }
         pictures[active] = url
         writes += 1
     }
@@ -94,6 +99,37 @@ private func makePicture(_ name: String, gray: CGFloat, in root: URL) throws -> 
     #expect(desk.writes == 4)
     #expect(!restarted.settings.hasChanges)
     #expect(restarted.note == nil)
+}
+
+@MainActor @Test(arguments: [false, true])
+func failedReplacementKeepsTheOriginalUnlessTheUserChangedPictures(manualChange: Bool) throws {
+    let root = try makeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let original = try makePicture("original", gray: 0.1, in: root)
+    let first = try makePicture("first", gray: 0.4, in: root)
+    let replacement = try makePicture("replacement", gray: 0.7, in: root)
+    let storage = root.appendingPathComponent("desktop-wallpapers.json")
+    let media = root.appendingPathComponent("Wallpapers", isDirectory: true)
+    let desk = FakeDesk([1: original])
+    let switcher = DesktopWallpaperSwitcher(storageURL: storage, mediaDirectory: media, desk: desk)
+    try switcher.choose(imageAt: first, for: 1)
+    try switcher.setEnabled(true)
+    desk.open(1, with: switcher)
+    try switcher.choose(imageAt: replacement, for: 1)
+    let beforeFailure = switcher.settings
+    desk.failNextWrite = true
+    desk.open(1, with: switcher)
+    #expect(switcher.note != nil)
+    #expect(desk.writes == 1)
+
+    let restarted = DesktopWallpaperSwitcher(storageURL: storage, mediaDirectory: media, desk: desk)
+    #expect(restarted.settings == beforeFailure)
+    let expected = manualChange ? try makePicture("manual", gray: 0.9, in: root) : original
+    if manualChange { desk.pictures[1] = expected }
+    try restarted.setEnabled(false)
+    desk.open(1, with: restarted)
+    #expect(desk.pictures[1]?.path == expected.path)
+    #expect(!restarted.settings.hasChanges)
 }
 
 @MainActor @Test func aDesktopWhosePictureCannotBePutBackIsLeftAlone() throws {

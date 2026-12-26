@@ -1,4 +1,4 @@
-# A-Worthy Inbox 3.0.1 for iPhone
+# A-Worthy Inbox 3.1 for iPhone
 
 The yellow bell identifies A-Worthy Inbox. Each new alert names the source app and includes its matching mascot as a thumbnail. The nine sources are WhatsApp, Telegram, Messages, Mail, Facebook, Instagram, ChatGPT, Claude and Rednote (小红书). iOS controls thumbnail visibility and placement. The optional Lock Screen widget opens the inbox without displaying message text or an unread count.
 
@@ -12,7 +12,7 @@ Opening a preview or tapping a live alert marks that preview read and clears its
 
 The original apps do not send read receipts through this shortcut. To catch up manually, choose **Briefings and inbox actions → Mark filtered alerts as read**. The optional Shortcuts action **Mark A-Worthy previews read** takes one app and updates existing previews for that source, leaving future snoozes alone. Use it only when you want to acknowledge all current previews for that app. It never changes messages or unread flags in the original app.
 
-## Using Inbox 3.0
+## Using Inbox 3.1
 
 - **Smart order** puts starred conversations first, then Family, Teaching, Administration, Development, Social, Other and Promotions. Choose **By date** or **By app** to switch back. An existing By app preference is preserved.
 - Tap the coloured label on a preview to assign its conversation to a category. **Automatic** restores on-device keyword and app matching. Family is manual. Rules apply to every notification with the same app and title. Check for shared names before muting.
@@ -22,6 +22,8 @@ The original apps do not send read receipts through this shortcut. To catch up m
 - The bell menu offers a 60 or 90 minute **Teaching timer**. Only VIPs can interrupt through incoming A-Worthy banners during that period. At the end, the previous mode resumes. Tap the class notification or open **Clipboard → Class recap** to review received previews. The last lesson remains available until another starts. Choose **End now** to finish early. The regular Teaching mode continues to use the app list below.
 - **Clipboard → Daily briefing** opens a live overview. Tap a count or category to narrow the list. Optional daily reminders at 8 am and 8 pm open this view. Turn either on under **Gear → Rules**. Times use the local clock.
 - Under **Gear → Rules**, temporarily mute Promotions or hide names and text on new A-Worthy notifications. Turning on private previews also protects pending snoozes. Already delivered alerts stay unchanged. A conversation mute overrides VIP. VIPs bypass a general Promotions mute. Original app notifications are managed separately in iOS.
+- **Gear → Health** shows the last automatic clear time, how many previews changed to read, and the last measured delivery for each app. Zero means the clear ran with no unread matches. A blank means no measurement yet. Timing starts when Inbox receives the Shortcut payload and ends at recorded iOS delivery. It excludes delays before import and snoozes. Only times and counts are saved for these checks.
+- If an alert finishes posting while its app is being cleared, Inbox withdraws that individual alert. Later messages and future snoozes keep their own identifiers.
 - **Gear → Health** compares sources that have sent previews to local samples. A sample tests only Inbox delivery. A real import confirms receipt in Inbox. A banner request confirms acceptance by iOS. Neither proves that you saw a banner.
 - To add a Home Screen widget, touch and hold an empty space, choose **Edit → Add Widget** and search for **A-Worthy Inbox**. The small size shows your four busiest sources and the medium size shows all nine. Counts refer to unread Inbox previews. The widget uses a local [shared keychain group](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps) for counts and update time only. [WidgetKit refresh timing](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date) can delay changes. The Lock Screen widget stays a private launcher.
 
@@ -44,7 +46,7 @@ The bell menu starts in **All alerts**. You can change it at any time. VIPs pass
 | Administration | Mail, Messages, WhatsApp |
 | Personal | WhatsApp, Telegram, Messages, Facebook, Instagram, Rednote |
 
-Open the gear and select **Health** to see the last real import, banner status, any last failure, profile expiry and renewal reminder. The reminder is scheduled 48 hours before the embedded development profile expires when the date is available and alerts are authorised. A request accepted by iOS does not guarantee a visible alert. **Tests** shows samples separately. **Shortcuts** controls incoming previews.
+Open the gear and select **Health** to see the last real import, banner status, any last failure, profile expiry and renewal reminder. The standard signing reminder runs 48 hours before expiry. After the paired Mac enables automatic renewal on this build, Inbox schedules a fallback at 24 hours to give the Mac a day to renew first. Reminders require permission and a valid expiry date. A request accepted by iOS does not guarantee a visible alert. **Tests** shows samples separately. **Shortcuts** controls incoming previews.
 
 ## Prepare a checkout
 
@@ -97,7 +99,7 @@ Delivery check looks for a sample with the correct notification text, source and
 
 For a fresh device test, use **Clear test alerts** and confirm all rows say **No sample** before starting. Leave the samples in Notification Centre until you refresh the results. Opening or clearing one can remove it from the delivery check.
 
-Debug builds support a one-time Xcode launch variable, `AW_INBOX_SAMPLE_CHECK`. Use `verify` to schedule and cancel a synthetic snooze and check the renewal reminder, `report` to check retained samples, `run` to request alert access and schedule missing samples, or `clear` to remove only test alerts. A lowercase key such as `rednote` schedules just that sample if missing. The app writes results to `Library/Caches/AW-SampleCheck.json`. These include sample names, exact image comparisons, time, settings and an aggregate count of forwarded alerts with matching attachment identifiers. The report contains no message content or real alert IDs. If the phone sleeps during the check, launch again with `report` after the last sample. Verify the timestamp. An ordinary launch leaves the previous report unchanged and schedules no tests.
+Debug builds support a one-time Xcode launch variable, `AW_INBOX_SAMPLE_CHECK`. Use `verify` to exercise all nine sources in a temporary store, schedule and cancel a synthetic snooze and check the renewal reminder, `report` to check retained samples, `run` to request alert access and schedule missing samples, or `clear` to remove only test alerts. A lowercase key such as `rednote` schedules just that sample if missing. The app writes results to `Library/Caches/AW-SampleCheck.json`. These include sample names, exact image comparisons, time, settings and an aggregate count of forwarded alerts with matching attachment identifiers. The report contains no message content or real alert IDs. If the phone sleeps during the check, launch again with `report` after the last sample. Verify the timestamp. An ordinary launch leaves the previous report unchanged and schedules no tests.
 
 ## Connect Shortcuts when ready
 
@@ -126,3 +128,5 @@ The **Open Rednote** button uses [Rednote’s home link](https://pages.xiaohongs
 Use Xcode Run again for a fresh build. Alternatively, after selecting the Personal Team in the project, **Install on iPhone Air.command** builds, verifies signing, prints the actual app and widget expiry dates and tries to install on a single paired Air. It uses the signing team configured in Xcode. It stops if it cannot identify a unique connected Air. The helper cannot renew an account, change Developer Mode, grant trust or guarantee that Apple will issue a fresh seven-day profile before the current one expires.
 
 The Mac tests run with **Tests/run.sh**. They use synthetic data in temporary folders, create notification requests without sending them, and try an unsigned iOS build only when the iPhoneOS SDK is available. **Tests/render.sh** renders sample layouts on macOS. The resulting PNGs in Previews are Mac renders of the SwiftUI views. They do not establish iPhone delivery or demonstrate iOS system banners.
+
+Launch the paired Debug app with `AW_INBOX_AUTO_RENEW=1` to select the 24-hour fallback, or `0` for the 48-hour manual reminder. This flag only changes reminder timing. The Mac manages renewal independently. A successful automatic renewal sets the paired flag when it refreshes the reminder.

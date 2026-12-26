@@ -11,6 +11,7 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,10 @@ TARGETS = (APP, APP + ".widget")
 PROJECT = "A-Worthy Inbox.xcodeproj"
 WINDOW = 48 * 3600
 RETRY = 2 * 3600
+# A phone can be visible to Xcode while a lock or trust prompt blocks installation.
+LINK_BACKOFF = 10 * 60
+UNLOCK = "Unlock your iPhone Air and keep it connected to finish installing."
+PAIR = "Check the paired iPhone Air and enable Developer Mode before trying again."
 CONNECT = "Connect your paired iPhone Air by Wi-Fi or cable and unlock it."
 SIGN = "Check the Personal Team in Xcode and your internet connection."
 UNKNOWN = "Couldn’t verify both Inbox profiles on the phone. Check the installation in Xcode."
@@ -33,6 +38,15 @@ UNKNOWN = "Couldn’t verify both Inbox profiles on the phone. Check the install
 
 class RenewalError(Exception):
     pass
+
+
+class Paused(Exception):
+    pass
+
+
+def ensure_enabled():
+    if (ROOT / "paused").exists():
+        raise Paused()
 
 
 def require(condition, reason):
@@ -59,7 +73,7 @@ def verify_device(details, device):
     require(hw.get("udid") == device and hw.get("marketingName") == "iPhone Air" and
             hw.get("reality") == "physical" and
             details.get("connectionProperties", {}).get("pairingState") == "paired" and
-            details.get("deviceProperties", {}).get("developerModeStatus") == "enabled", CONNECT)
+            details.get("deviceProperties", {}).get("developerModeStatus") == "enabled", PAIR)
 
 
 def verify_install(records, expected, team):
@@ -91,21 +105,36 @@ def run(args, failure, timeout=30):
         raise RenewalError(failure) from exc
 
 
-def phone(device, action, *args, timeout=20, failure=CONNECT):
+def phone(device, action, *args, timeout=20, failure=CONNECT, retry=True):
     cmd = ["/usr/bin/xcrun", "devicectl", "device", *action.split(), "--device", device,
            "--timeout", str(timeout), "--json-output", "-", *args]
     try:
-        return json.loads(run(cmd, failure, timeout + 10))["result"]
+        return json.loads(run(cmd, failure, timeout + (10 if retry else 2)))["result"]
     except RenewalError:
         # The first connection to a sleeping wireless phone sometimes times out.
-        if not action.startswith("info ") and action != "profile list":
+        if not retry or (not action.startswith("info ") and action != "profile list"):
             raise
         return json.loads(run(cmd, failure, timeout + 10))["result"]
 
 
-def inspect_phone(cfg):
+def device_id(cfg):
     device = cfg["device"]
-    require(re.fullmatch(r"[0-9a-fA-F][0-9a-fA-F-]{15,48}", device), CONNECT)
+    require(re.fullmatch(r"[0-9a-fA-F][0-9a-fA-F-]{15,48}", device), PAIR)
+    return device
+
+
+def reachable(cfg):
+    # Read only the paired device details. No app listing, signing, builds or installs.
+    try:
+        device = device_id(cfg)
+        verify_device(phone(device, "info details", timeout=5, retry=False), device)
+        return True
+    except (RenewalError, KeyError, TypeError, AttributeError, ValueError):
+        return False
+
+
+def inspect_phone(cfg):
+    device = device_id(cfg)
     verify_device(phone(device, "info details"), device)
     apps = phone(device, "info apps", "--bundle-id", APP)["apps"]
     require(len(apps) == 1 and apps[0].get("bundleIdentifier") == APP and
@@ -222,12 +251,12 @@ def complete(cfg, records):
     cfg["profiles"] = cfg.pop("pending")
     save("config.json", cfg)
     shutil.rmtree(ROOT / "Ready.app", ignore_errors=True)
-    # Refresh Inbox's 48-hour reminder without bringing its window to the front.
+    # Paired devices get a 24-hour fallback reminder. Do not raise the app window.
     try:
         # This build's report path refreshes the reminder even when the scene is inactive.
         # It never schedules samples and the report stays on the phone.
         phone(cfg["device"], "process launch", "--no-activate", "--environment-variables",
-              json.dumps({"AW_INBOX_SAMPLE_CHECK": "report"}), APP)
+              json.dumps({"AW_INBOX_SAMPLE_CHECK": "report", "AW_INBOX_AUTO_RENEW": "1"}), APP)
     except (RenewalError, ValueError, KeyError):
         return "Renewed both profiles. Open A-Worthy Inbox once to refresh its reminder."
     return "Renewed and verified the app and widget on your iPhone Air."
@@ -246,6 +275,7 @@ def check(cfg, force=False):
         verify_install(records, cfg["profiles"], cfg["team"])
     if not force and "pending" not in cfg and not due(cfg["profiles"], time.time()):
         return "App and widget verified. Desktop will check again two days before expiry."
+    ensure_enabled()
     ready = ROOT / "Ready.app"
     if ready.exists() and "pending" in cfg and advanced(cfg["profiles"], cfg["pending"], time.time()):
         cached = inspect_build(ready, cfg["device"], cfg["team"])
@@ -263,9 +293,85 @@ def check(cfg, force=False):
         save("config.json", cfg)
     # Recheck the device and installed version before sending the signed update.
     inspect_phone(cfg)
-    phone(cfg["device"], "install app", str(ready), timeout=100,
-          failure="Unlock your iPhone Air and keep it connected to finish installing.")
+    ensure_enabled()
+    phone(cfg["device"], "install app", str(ready), timeout=100, failure=UNLOCK)
     return complete(cfg, inspect_phone(cfg))
+
+
+def previous_status():
+    try:
+        report = json.loads((ROOT / "status.json").read_bytes())
+        if (isinstance(report, dict) and isinstance(report.get("ok"), bool) and
+                all(isinstance(report.get(k), (int, float)) for k in ("expiry", "checked", "nextCheck"))):
+            return report
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def record_link(report, online, now):
+    report.update(reachable=online, reachabilityChecked=now)
+    if online:
+        report["lastReachable"] = now
+
+
+def probe(cfg, report):
+    online = reachable(cfg)
+    if report:
+        record_link(report, online, time.time())
+        ensure_enabled()
+        save("status.json", report)
+    return online
+
+
+def take_check_request():
+    # Consume a single local request under worker.lock. Its contents are never used.
+    path = ROOT / "check-requested"
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return False
+        path.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def background_action(cfg, report, now):
+    """Choose a full check, a single cheap reconnection probe, or no device contact."""
+    expiry = earliest(cfg["profiles"])
+    needed = due(cfg["profiles"], now) or "pending" in cfg
+    if not report or report["expiry"] != expiry or report["ok"] or report["checked"] > now:
+        return "check" if needed else None
+    # A failed manual check shortly before the renewal window cannot postpone renewal.
+    if now >= report["nextCheck"] or report["checked"] < expiry - WINDOW <= now:
+        return "check"
+    if needed and report.get("status") == "waiting" and now >= report.get("retryOnLinkAfter", 0):
+        return "probe"
+    return None
+
+
+def report_result(cfg, previous, ok, message, recovered):
+    now = time.time()
+    expiry = earliest(cfg["profiles"])
+    waiting = not ok and message in (CONNECT, UNLOCK)
+    report = dict(checked=now, expiry=expiry, nextCheck=expiry - WINDOW if ok else now + RETRY,
+                  ok=ok, message=message, status="healthy" if ok else "waiting" if waiting else "attention")
+    for key in ("lastSuccess", "lastReachable", "reachable", "reachabilityChecked"):
+        if key in previous:
+            report[key] = previous[key]
+    if previous.get("ok"):  # Migrate a report saved by the original Mac scheduler.
+        report.setdefault("lastSuccess", previous["checked"])
+        report.setdefault("lastReachable", previous["checked"])
+    if ok:
+        report["lastSuccess"] = now
+        record_link(report, True, now)
+    elif waiting:
+        record_link(report, False, now)
+        if recovered or message == UNLOCK:
+            report["retryOnLinkAfter"] = now + LINK_BACKOFF
+    elif message == PAIR:
+        record_link(report, False, now)
+    save("status.json", report)
 
 
 def main():
@@ -274,9 +380,16 @@ def main():
     mode.add_argument("--configure", nargs=3, metavar=("PROJECT", "SIGNED_APP", "DEVICE"))
     mode.add_argument("--renew-now", action="store_true", help="Explicit early device test")
     mode.add_argument("--check", action="store_true", help="Verify now, even outside the renewal window")
+    mode.add_argument("--background", action="store_true", help="Check on schedule and retry on reconnect")
+    mode.add_argument("--probe", action="store_true", help="Check only paired iPhone reachability")
     opts = parser.parse_args()
     os.umask(0o077)
-    ROOT.mkdir(parents=True, exist_ok=True)
+    if opts.configure:
+        ROOT.mkdir(parents=True, exist_ok=True)
+    elif (ROOT / "paused").exists() or not (ROOT / "config.json").is_file():
+        if not opts.background:
+            print("Automatic renewal is off or has not been configured.")
+        return 0
     with (ROOT / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -284,30 +397,43 @@ def main():
             print("An Inbox check is already in progress.")
             return 2
         cfg = None
+        recovered = False
+        previous = previous_status()
         try:
             if opts.configure:
                 source, signed, device = opts.configure
                 cfg = configure(Path(source), Path(signed), device)
                 message = "Verified A-Worthy Inbox and its widget on this iPhone Air."
             else:
-                if (ROOT / "paused").exists():
-                    print("Automatic renewal is off.")
-                    return 0
-                cfg = json.loads((ROOT / "config.json").read_bytes())
-                if not (opts.check or opts.renew_now or due(cfg["profiles"], time.time()) or "pending" in cfg):
+                ensure_enabled()
+                settings = json.loads((ROOT / "config.json").read_bytes())
+                expiry = earliest(settings["profiles"])
+                require(isinstance(expiry, (int, float)), SIGN)
+                cfg = settings
+                if opts.probe:
+                    return 0 if probe(cfg, previous) else 1
+                if opts.background:
+                    action = "check" if take_check_request() else background_action(cfg, previous, time.time())
+                    if not action:
+                        return 0
+                    if action == "probe":
+                        if not probe(cfg, previous):
+                            return 0
+                        recovered = True
+                elif not (opts.check or opts.renew_now or due(cfg["profiles"], time.time()) or "pending" in cfg):
                     print("Outside the renewal window. No connection needed.")
                     return 0
+                ensure_enabled()
                 message = check(cfg, opts.renew_now)
             ok = True
+        except Paused:
+            return 0
         except RenewalError as exc:
             message, ok = str(exc), False
         except (OSError, KeyError, TypeError, IndexError, ValueError, plistlib.InvalidFileException, zipfile.BadZipFile):
             message, ok = "Check Xcode and the private Inbox build on this Mac.", False
         if cfg:
-            now = time.time()
-            expiry = earliest(cfg["profiles"])
-            retry = expiry - WINDOW if ok else now + RETRY
-            save("status.json", dict(checked=now, expiry=expiry, nextCheck=retry, ok=ok, message=message))
+            report_result(cfg, previous, ok, message, recovered)
         print(message)
         return 0 if ok else 1
 

@@ -47,12 +47,14 @@ final class TopBarPresentation: NSObject {
     private var hiddenForFullScreen = false
     private let windowPlacement = LauncherWindowPlacement()
     private let desktopPhoto: LauncherPhoto?
+    private let renewal: InboxRenewalIndicator?
     private var fitWindows = false
     /// Control-Option-1 and on, one per app button. Identifiers from 10 keep clear of the launcher (1)
     /// and teaching (2) shortcuts.
     private var appHotkeys: [GlobalHotkey] = []
 
-    init(settingsDirectory: URL?) {
+    init(settingsDirectory: URL?, renewal: InboxRenewalIndicator?) {
+        self.renewal = renewal
         desktopPhoto = LauncherPhoto(directory: settingsDirectory)
         super.init()
     }
@@ -79,7 +81,7 @@ final class TopBarPresentation: NSObject {
             if let screen = NSScreen.main ?? NSScreen.screens.first { displayID = Self.id(of: screen) }
             let status = TopBarStatus()
             let host = TopBarHostingView(rootView: LiveTopBar(
-                palette: palette, status: status, agenda: agenda, brandMark: brandMark, lessons: lessons, workspace: workspace, inbox: inbox,
+                palette: palette, status: status, agenda: agenda, brandMark: brandMark, lessons: lessons, workspace: workspace, renewal: renewal, inbox: inbox,
                 openManager: openManager, openLauncher: openLauncher
             ))
             let panel = TopBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -105,7 +107,7 @@ final class TopBarPresentation: NSObject {
         } else if let status {
             // Keep the observers and panel while theme colors change.
             host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
-                                        lessons: lessons, workspace: workspace, inbox: inbox, openManager: openManager, openLauncher: openLauncher)
+                                        lessons: lessons, workspace: workspace, renewal: renewal, inbox: inbox, openManager: openManager, openLauncher: openLauncher)
             updateWindowPlacement()
         }
     }
@@ -321,6 +323,7 @@ private struct LiveTopBar: View {
     let brandMark: NSImage?
     let lessons: LessonActions?
     let workspace: WorkspacePreferences?
+    let renewal: InboxRenewalIndicator?
     let inbox: () -> Void
     let openManager: () -> Void
     let openLauncher: () -> Void
@@ -338,7 +341,7 @@ private struct LiveTopBar: View {
             TopBarContent(palette: palette, connectedViaWiFi: status.connectedViaWiFi,
                           batteryPercent: status.batteryPercent, charging: status.charging,
                           date: entry.date, openManager: openManager, openLauncher: openLauncher,
-                          agenda: snapshot, brandMark: brandMark, lessons: lessons, split: status.split, workspace: workspace, inbox: inbox)
+                          agenda: snapshot, brandMark: brandMark, lessons: lessons, split: status.split, workspace: workspace, renewal: renewal, inbox: inbox)
         }
     }
 }
@@ -368,6 +371,7 @@ private struct TopBarContent: View {
     /// The clear area between the two groups on a display with a camera.
     var split: ClosedRange<CGFloat>? = nil
     var workspace: WorkspacePreferences? = nil
+    var renewal: InboxRenewalIndicator? = nil
     var inbox: () -> Void = {}
 
     private var ink: Color { Color(nsColor: palette.foreground) }
@@ -489,6 +493,7 @@ private struct TopBarContent: View {
         if let workspace {
             WorkspaceSwitcher(settings: workspace, compact: compact, inbox: inbox, topBar: true)
         }
+        if let renewal { InboxRenewalButton(indicator: renewal, palette: palette) }
         statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: true)
             .accessibilityLabel(wifiLabel)
         if let batteryPercent {

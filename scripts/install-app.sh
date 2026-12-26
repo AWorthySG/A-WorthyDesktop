@@ -48,6 +48,34 @@ require_quit() {
     fi
 }
 
+# A login LaunchAgent can reference the earlier bundle directly, even if
+# Desktop's own login-item switch is off. Never strand it or rewrite it silently.
+require_safe_retirement() {
+    local plist="$HOME/Library/LaunchAgents/sg.aworthy.desktop.login.plist" arg i=0
+    [[ -n "$retire" && -f "$plist" ]] || return 0
+    /usr/bin/plutil -lint -- "$plist" >/dev/null || fail "Cannot verify the A-Worthy login item."
+    while arg=$(/usr/bin/plutil -extract "ProgramArguments.$i" raw -o - "$plist" 2>/dev/null); do
+        if [[ "$arg" -ef "$retire" || "$arg" -ef "$retire/Contents/MacOS/AWorthyDesktop" ]]; then
+            fail "The login item opens $retire. Update that copy in place with AWORTHY_INSTALL_DIR set to its parent folder and omit --retire, or migrate the login item first."
+        fi
+        i=$((i+1))
+    done
+}
+
+# Replacing a paired installation with the older Set up build would silently
+# remove the launcher indicator and the background worker update path.
+require_renewal_resources() {
+    local candidate="$1" helper
+    if [[ -f "$HOME/Library/Application Support/A-Worthy Desktop/InboxRenewal/config.json" ||
+          -f "$target/Contents/Resources/inbox_service.py" ||
+          ( -n "$retire" && -f "$retire/Contents/Resources/inbox_service.py" ) ]]; then
+        for helper in inbox_service.py inbox_renewal.py; do
+            [[ -s "$candidate/Contents/Resources/$helper" ]] ||
+                fail "This build is missing $helper. Choose the combined A-Worthy Desktop build to preserve Inbox renewal."
+        done
+    fi
+}
+
 # The backup loses its .app ending, so macOS cannot open it in place of the installed copy.
 back_up() {
     local label base number=1
@@ -70,6 +98,8 @@ if [[ -n "$retire" ]]; then
     [[ ! "$retire" -ef "$target" ]] || fail "--retire names the installed copy, which is backed up already."
 fi
 
+require_safe_retirement
+
 work=$(mktemp -d "${TMPDIR:-/tmp}/aworthy-install.XXXXXXXX")
 staging=$(mktemp -d "$install_dir/.aworthy-install.XXXXXXXX")
 trap 'rm -rf "$work" "$staging"' EXIT
@@ -84,10 +114,12 @@ if [[ -n "$retire" && "$retire" -ef "$source_app" ]]; then fail "--app and --ret
 staged="$staging/$name.app"
 /usr/bin/ditto "$source_app" "$staged"
 codesign --verify --deep --strict "$staged"
+require_renewal_resources "$staged"
 "$staged/Contents/MacOS/AWorthyDesktop" --smoke-test "$work/smoke-test" >&2
 
 # The build takes minutes, so check again before anything moves.
 require_quit
+require_safe_retirement
 mkdir -p "$backup_dir"
 backup=""
 if [[ -e "$target" ]]; then back_up "$target"; fi

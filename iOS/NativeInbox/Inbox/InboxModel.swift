@@ -14,19 +14,21 @@ struct InboxAlerts {
     var badge: () async -> Void
     var delivered: () async -> Set<UUID> = { [] }
 
-    static func identifiers(_ ids: Set<UUID>) -> [String] {
-        ids.map { Banner.livePrefix + $0.uuidString }
+    static func identifiers(_ ids: Set<UUID>, includeReminders: Bool = true) -> [String] {
+        let live = ids.map { Banner.livePrefix + $0.uuidString }
+        return includeReminders ? live + ids.map { Banner.reminderPrefix + $0.uuidString } : live
     }
 
     static let local = InboxAlerts(schedule: { entry, delay in
         let prefs = try await InboxStore.shared.preferences()
-        try await Delivery.post(Banner(entry, privatePreview: prefs.privacy), after: delay)
+        try await Delivery.post(Banner(entry, privatePreview: prefs.privacy, reminder: true), after: delay)
     }, remove: { ids, cancelPending in
         guard !ids.isEmpty else { return }
-        let names = identifiers(ids)
         let center = UNUserNotificationCenter.current()
-        if cancelPending { center.removePendingNotificationRequests(withIdentifiers: names) }
-        center.removeDeliveredNotifications(withIdentifiers: names)
+        // Always cancel queued live posts. Only explicit cancellation/dismissal
+        // should cancel a future snooze, including one from an earlier build.
+        center.removePendingNotificationRequests(withIdentifiers: identifiers(ids, includeReminders: cancelPending))
+        center.removeDeliveredNotifications(withIdentifiers: identifiers(ids))
     }, badge: Delivery.updateBadge, delivered: {
         let shown = await UNUserNotificationCenter.current().deliveredNotifications()
         return Set(shown.compactMap { Banner.entryID($0.request.identifier) })

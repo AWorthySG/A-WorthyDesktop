@@ -23,7 +23,20 @@ struct InboxRenewalView: View {
                             .font(DesktopTypography.font(14, weight: 750))
                             .disabled(controller.busy)
                     }
-                    Text("Starting 48 hours before expiry, this Mac tries to renew the app and widget when your iPhone is connected by Wi-Fi or cable.")
+                    if controller.enabled && !controller.installing {
+                        if controller.background {
+                            Label("Runs in the background even after you quit Desktop", systemImage: "checkmark.circle.fill")
+                                .font(DesktopTypography.font(13, weight: 750))
+                        } else {
+                            HStack {
+                                Text(controller.serviceError ? "Check Background Items in System Settings." : "Desktop must stay open.")
+                                Spacer()
+                                Button("Enable background renewal") { controller.refreshService(install: true) }
+                                    .buttonStyle(StickerButton(design: design))
+                            }.font(DesktopTypography.font(13, weight: 750))
+                        }
+                    }
+                    Text("Renewal starts 48 hours before expiry. Keep your Mac signed in and your iPhone nearby on Wi-Fi or USB.")
                         .font(DesktopTypography.font(13))
                         .foregroundStyle(design.color("text-sec"))
                         .fixedSize(horizontal: false, vertical: true)

@@ -1,6 +1,6 @@
 # A-Worthy Desktop
 
-A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 or later. It brings the A-Worthy Education design system to a themed launcher, menu bar panel, widgets and an animated desktop companion. It also has a keyboard shortcut for the launcher, folder, document and website shortcuts, work modes, a Today agenda from Calendar and Reminders, and an option to open at login. Version 0.3.0 adds a **Set up** page that turns the main features on together, and shows the version number in the sidebar. **Restore original appearance** returns A-Worthy changes to their saved state and shows any manual restore steps.
+A native SwiftUI and AppKit theme manager for Apple silicon Macs on macOS 27.2 or later. It brings the A-Worthy Education design system to a themed launcher, menu bar panel, widgets and an animated desktop companion. It also has a keyboard shortcut for the launcher, folder, document and website shortcuts, work modes, a Today agenda from Calendar and Reminders, and an option to open at login. Version 0.3.1 (15) combines the **Set up** page, separate workspace wallpapers and visible version number with the Inbox status bell and background renewal. The iPhone companion remains at 3.1 (8). **Restore original appearance** returns A-Worthy changes to their saved state and shows any manual restore steps.
 
 Taking over this project? Start with the [handover section](#handover-for-the-next-developer-or-agent).
 
@@ -14,7 +14,11 @@ The [Home Screen kit](iOS/HomeScreens/README.md) covers four layouts and a share
 
 ### Automatic renewal on a paired Mac
 
-Under **Companion → A-Worthy Inbox · iPhone Air**, Auto-renew shows the earliest verified expiry and next check. Close the manager window freely. Leave A-Worthy Desktop running and the Mac signed into Xcode. The first attempt starts 48 hours before the earlier of the two signing expiries, or when the Mac next wakes or starts Desktop. The phone must be reachable over Wi-Fi or USB. Unlock it if requested. An unsuccessful check retries every two hours. During the last day a Mac reminder offers another try. **Check now** verifies the phone immediately and performs a due renewal.
+Click the bell beside Wi-Fi to see the paired iPhone Air’s last contact, expiry and next check. Opening the panel requests a brief reachability check. **Check now** verifies the app and widget on that phone and only installs a renewal when due. A green check indicates a successful renewal check. A clock means another attempt is pending. An exclamation mark means the schedule needs attention.
+
+In **Companion → A-Worthy Inbox · iPhone Air**, choose **Enable background renewal** to keep checking even when Desktop quits. The per-user job runs while signed in to the Mac. Leave Xcode signed in and the iPhone reachable over Wi-Fi or USB. The Mac starts trying 48 hours before the earlier of the app and widget expiries. If unreachable, it checks for a connection every two minutes while renewal is due. A failed reconnection or locked install waits ten minutes before another connection attempt. Full retries run every two hours. The worker does not contact the phone during ordinary idle checks. Unlock the phone or sign in if prompted.
+
+Switch off **Auto-renew** to pause both the Desktop and background workers. To remove just the background job, run `/usr/bin/python3 -I -B Packaging/inbox_service.py --remove` from this checkout. The job uses a private copy of the bundled worker, refreshed when Desktop runs, and a per-user LaunchAgent named `sg.aworthy.desktop.inbox-renewal`. No administrator login is required.
 
 The card appears after one-time pairing. To pair or replace the approved release, use the prepared personal project, its signed app bundle currently installed on the phone and the physical Air’s identifier from Xcode. From the repo root, run the following with those three values set.
 
@@ -93,9 +97,15 @@ Quit A-Worthy Desktop with ⌘Q, then run:
 
 The script builds the app, runs its smoke test and installs it as `/Applications/A-Worthy Desktop.app`. It moves the earlier copy to `~/Library/Application Support/A-Worthy Desktop Backups`. If the app is running or a check fails, it stops and leaves the installed copy in place. It does not open the new copy.
 
-If you keep an old copy outside Applications, add `--retire "/path/to/A-Worthy Desktop.app"` to move it into the backups folder as well. To install an app you have already packaged, add `--app "/path/to/A-Worthy Desktop.app"`.
+To update an existing copy outside Applications, check which copy opens at login first. When a login item uses the current location, keep that path. Set `current` to the full path of the app already installed and `built` to the signed combined build.
 
-To go back to an earlier version, quit the app, move the installed copy away, then move the backup to `/Applications` and rename it `A-Worthy Desktop.app`.
+```sh
+AWORTHY_INSTALL_DIR="$(dirname "$current")" ./scripts/install-app.sh --app "$built"
+```
+
+Use `--retire "/path/to/A-Worthy Desktop.app"` only for an unused copy. The installer refuses to retire the target of the A-Worthy login agent or replace a paired installation with a build missing the renewal helpers. It leaves the login agent and Inbox pairing untouched.
+
+To go back to an earlier version, quit the app, move the installed copy aside, then restore the backup under the original name at the same path.
 
 `package-app.sh` builds without installing and writes `dist/A-Worthy Desktop.app`. Crash reports appear in `~/Library/Logs/DiagnosticReports` as `AWorthyDesktop-*.ips`.
 
@@ -118,21 +128,21 @@ Last updated 26 December 2026. Update this section whenever you open, merge or c
 
 ### Where the work stands
 
-| Work | Branch | State |
-| --- | --- | --- |
-| A picture for each of desktops 1 to 3 | `wallpaper-per-desktop` (pull request 65) | Draft. Built and tested on macOS 27.3. Nobody has tried it with real wallpapers yet. |
-| Set up page, visible version number, install script, this section | `claude/peaceful-mccarthy-9x7tmp` | Draft, based on the branch above. Built and tested on macOS 27.3. Nobody has pressed **Turn on** or installed into `/Applications` yet. |
+| Source | Included in 0.3.1 (15) |
+| --- | --- |
+| `wallpaper-per-desktop` · #65 · `73d5424` | Separate pictures for Teaching, Development and Administration |
+| `claude/peaceful-mccarthy-9x7tmp` · #66 · `74adcc1` | Set up, version display, installer and handover |
+| `codex/inbox-reliability` · `b08b485` | Inbox 3.1, nine-app diagnostics, alert cleanup, status bell and independent renewal |
+| `codex/desktop-reconciled` | Preserves the login path and renewal helpers, handles the Companion startup link and keeps the original wallpaper available after a failed change |
 
-Merge pull request 65 first. Then change the base of the second pull request to `main`. The owner decides when to merge.
+The combined branch includes both draft heads and the Inbox commit. The two draft branches alone lack the independent renewal helper. When preparing a release, compare the final tree to this branch. If the drafts are squash-merged separately, use their resulting content as the base and carry over the remaining changes only. Keep the private theme and signing settings out of Git.
 
 ### Remaining checks
 
-These change the live desktop, so ask the owner before each one.
-
-1. Quit the running app and run `./scripts/install-app.sh`. Confirm the sidebar shows the new version number. If the earlier copy sits outside `/Applications`, add `--retire "/path/to/A-Worthy Desktop.app"`.
-2. Check what opens the app at login. The owner's Mac has a launch agent, `sg.aworthy.desktop.login.plist`, that this repository does not create. If it opens the earlier copy, point it at `/Applications`.
-3. Open **Set up**, press **Set up my desktop** and confirm. Check that the dock, top bar and lessons appear, and that **Restore** removes them.
-4. Choose three pictures and work through the wallpaper steps in [Workspace docks](docs/workspace-docks.md#a-picture-for-each-desktop).
+1. For a live upgrade, verify the existing app's path, signing identity and login item. Keep the login location stable using the in-place update above. Confirm the sidebar reports 0.3.1 (15).
+2. Check that the bell beside Wi-Fi opens **Companion**, shows the paired iPhone, and that the separate renewal service is healthy. Desktop setup should leave these settings unchanged.
+3. The live **Turn on** confirmation can restart the Dock or request access to calendars, notifications and reminders. Review the selected features first.
+4. To test actual wallpaper switching, choose a picture for each desktop and follow [Workspace docks](docs/workspace-docks.md#a-picture-for-each-desktop). Preview mode and automated tests use temporary data.
 
 ### How to work on the code
 
