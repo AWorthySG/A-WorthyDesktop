@@ -61,12 +61,17 @@ final class TopBarPresentation: NSObject {
 
     private func registerAppHotkeys() {
         guard appHotkeys.isEmpty else { return }
-        for (index, app) in QuickApps.installed.enumerated() {
+        for index in 0..<StripPins.count {
             guard let keyCode = QuickAppShortcut.keyCode(at: index), let label = QuickAppShortcut.label(at: index) else { break }
             let hotkey = GlobalHotkey(identifier: UInt32(10 + index))
             // A combination another app already holds is skipped; the button still works.
-            try? hotkey.register(keyCode: keyCode, modifiers: QuickAppShortcut.modifiers, label: label) {
-                QuickApps.open(app)
+            try? hotkey.register(keyCode: keyCode, modifiers: QuickAppShortcut.modifiers, label: label) { [weak self] in
+                // Resolve the *current* slot at invocation. A desktop change or
+                // a drag never needs to unregister and re-register hot keys.
+                guard let bar = self?.host?.rootView else { return }
+                let style = SmartLauncherPreferences.shared
+                let layout = style.layout(desktop: bar.status.desktop)
+                StripApplications.open(style.row(layout)[index], inbox: bar.inbox, classFiles: bar.classFiles)
             }
             appHotkeys.append(hotkey)
         }
@@ -74,14 +79,15 @@ final class TopBarPresentation: NSObject {
 
     func show(palette: DesktopFeaturesPalette, fitWindows: Bool, agenda: AgendaProvider?, brandMark: NSImage? = nil,
               lessons: LessonActions? = nil, workspace: WorkspacePreferences? = nil,
-              inbox: @escaping () -> Void = {},
+              inbox: @escaping () -> Void = {}, classFiles: @escaping () -> Void = {},
               openManager: @escaping () -> Void, openLauncher: @escaping () -> Void) {
         self.fitWindows = fitWindows
         if panel == nil {
             if let screen = NSScreen.main ?? NSScreen.screens.first { displayID = Self.id(of: screen) }
             let status = TopBarStatus()
+            status.track(workspace)
             let host = TopBarHostingView(rootView: LiveTopBar(
-                palette: palette, status: status, agenda: agenda, brandMark: brandMark, lessons: lessons, workspace: workspace, renewal: renewal, inbox: inbox,
+                palette: palette, status: status, agenda: agenda, brandMark: brandMark, lessons: lessons, workspace: workspace, renewal: renewal, inbox: inbox, classFiles: classFiles,
                 openManager: openManager, openLauncher: openLauncher
             ))
             let panel = TopBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -106,8 +112,9 @@ final class TopBarPresentation: NSObject {
             registerAppHotkeys()
         } else if let status {
             // Keep the observers and panel while theme colors change.
+            status.track(workspace)
             host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
-                                        lessons: lessons, workspace: workspace, renewal: renewal, inbox: inbox, openManager: openManager, openLauncher: openLauncher)
+                                        lessons: lessons, workspace: workspace, renewal: renewal, inbox: inbox, classFiles: classFiles, openManager: openManager, openLauncher: openLauncher)
             updateWindowPlacement()
         }
     }
@@ -117,6 +124,7 @@ final class TopBarPresentation: NSObject {
         guard let panel else { return }
         if hidden {
             desktopPhoto?.update(nil)
+            WindowProjectManager.shared.setLauncher(nil)
             windowPlacement.update(nil)
             revealTimer?.invalidate()
             revealTimer = nil
@@ -142,9 +150,11 @@ final class TopBarPresentation: NSObject {
 
     func hide() {
         desktopPhoto?.update(nil)
+        WindowProjectManager.shared.setLauncher(nil)
         windowPlacement.update(nil)
         guard let panel else { return }
         status?.stop()
+        status?.stopTracking()
         appHotkeys.forEach { $0.unregister() }
         appHotkeys = []
         revealTimer?.invalidate()
@@ -197,6 +207,7 @@ final class TopBarPresentation: NSObject {
     }
 
     private func updateWindowPlacement() {
+        WindowProjectManager.shared.setLauncher(hiddenForFullScreen || panel?.isVisible != true ? nil : panel?.frame)
         guard fitWindows, !hiddenForFullScreen, let panel, panel.isVisible, let screen = panel.screen else {
             windowPlacement.update(nil)
             return
@@ -267,6 +278,36 @@ private final class TopBarStatus: ObservableObject {
     private var monitor: NWPathMonitor?
     private var batteryTimer: Timer?
     private var generation = UUID()
+    @Published private(set) var desktop: Int?
+    private weak var bound: WorkspacePreferences?
+    private var updates: AnyCancellable?
+    private var fallback: DesktopSpaceObserver?
+
+    /// Reuse the Dock's event-driven desktop observer. If the Dock is disabled,
+    /// keep the launcher independent, with its own observer and no polling.
+    func track(_ workspace: WorkspacePreferences?) {
+        if workspace === bound, updates != nil || fallback != nil { return }
+        stopTracking()
+        if let workspace {
+            bound = workspace
+            updates = workspace.$desktop.removeDuplicates().sink { [weak self] number in
+                if let number { self?.desktop = number }
+            }
+        } else {
+            let observer = DesktopSpaceObserver()
+            observer.start { [weak self] number in
+                if let number { self?.desktop = number }
+            }
+            fallback = observer
+        }
+    }
+
+    func stopTracking() {
+        updates = nil
+        bound = nil
+        fallback?.stop()
+        fallback = nil
+    }
 
     func start() {
         guard monitor == nil else { return }
@@ -325,6 +366,7 @@ private struct LiveTopBar: View {
     let workspace: WorkspacePreferences?
     let renewal: InboxRenewalIndicator?
     let inbox: () -> Void
+    let classFiles: () -> Void
     let openManager: () -> Void
     let openLauncher: () -> Void
 
@@ -341,7 +383,8 @@ private struct LiveTopBar: View {
             TopBarContent(palette: palette, connectedViaWiFi: status.connectedViaWiFi,
                           batteryPercent: status.batteryPercent, charging: status.charging,
                           date: entry.date, openManager: openManager, openLauncher: openLauncher,
-                          agenda: snapshot, brandMark: brandMark, lessons: lessons, split: status.split, workspace: workspace, renewal: renewal, inbox: inbox)
+                          agenda: snapshot, brandMark: brandMark, lessons: lessons, split: status.split, workspace: workspace, renewal: renewal,
+                          inbox: inbox, classFiles: classFiles, desktop: status.desktop)
         }
     }
 }
@@ -373,6 +416,15 @@ private struct TopBarContent: View {
     var workspace: WorkspacePreferences? = nil
     var renewal: InboxRenewalIndicator? = nil
     var inbox: () -> Void = {}
+    var classFiles: () -> Void = {}
+    var desktop: Int?
+    @ObservedObject var style = SmartLauncherPreferences.shared
+    @ObservedObject var privacy = DesktopPrivacy.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var layout: DockWorkspace { style.layout(desktop: desktop) }
+    private var shortcuts: [String] { style.row(layout) }
+    private var animated: Bool { style.animations && !reduceMotion }
 
     private var ink: Color { Color(nsColor: palette.foreground) }
     private var paper: Color { Color(nsColor: palette.surface) }
@@ -397,11 +449,12 @@ private struct TopBarContent: View {
         .colorScheme(palette.dark ? .dark : .light)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("A-Worthy top bar")
+        .animation(animated ? .easeInOut(duration: 0.18) : nil, value: shortcuts)
     }
 
     private var fullBody: some View {
         ViewThatFits(in: .horizontal) {
-            row(compact: false)
+            if !style.compact { row(compact: false) }
             row(compact: true)
             row(compact: true, groupApps: true)
             ScrollView(.horizontal) { row(compact: true, groupApps: true) }.scrollIndicators(.hidden)
@@ -410,7 +463,7 @@ private struct TopBarContent: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { casing(radius: 16, shadow: CGSize(width: 2, height: 3)) }
         .padding(.horizontal, 3)
-        .padding(.vertical, 3)
+        .padding(.vertical, style.compact ? 7 : 3)
     }
 
     private func row(compact: Bool, groupApps: Bool = false) -> some View {
@@ -442,15 +495,17 @@ private struct TopBarContent: View {
 
     private func half<Content: View>(spacing: CGFloat = 8, @ViewBuilder content: (Detail) -> Content) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: spacing) { content(.full) }.fixedSize(horizontal: true, vertical: false)
-            HStack(spacing: min(spacing, 7)) { content(.condensed) }.fixedSize(horizontal: true, vertical: false)
+            if !style.compact {
+                HStack(spacing: spacing) { content(.full) }.fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: min(spacing, 7)) { content(.condensed) }.fixedSize(horizontal: true, vertical: false)
+            }
             HStack(spacing: min(spacing, 7)) { content(.icons) }.fixedSize(horizontal: true, vertical: false)
             ScrollView(.horizontal) {
                 HStack(spacing: 7) { content(.icons) }
             }.scrollIndicators(.hidden)
         }
         .padding(.horizontal, 9)
-        .frame(height: TopBarLayout.height - 4)
+        .frame(height: TopBarLayout.height - (style.compact ? 14 : 4))
         .background { casing(radius: 16, shadow: CGSize(width: 1, height: 1.5)) }
     }
 
@@ -459,6 +514,9 @@ private struct TopBarContent: View {
         return ZStack {
             shape.fill(palette.shadow).offset(shadow)
             shape.fill(paper)
+            if style.gradients {
+                shape.fill(style.gradient(for: .automatic(desktop: desktop), date: date, dark: palette.dark))
+            }
             shape.strokeBorder(palette.outline, lineWidth: split == nil ? 2 : 1.5)
         }
     }
@@ -470,8 +528,8 @@ private struct TopBarContent: View {
         action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
         if groupApps {
             Menu {
-                ForEach(QuickApps.installed) { app in
-                    Button(app.name) { QuickApps.open(app) }
+                ForEach(shortcuts, id: \.self) { pin in
+                    Button(StripPins.title(pin)) { StripApplications.open(pin, inbox: inbox, classFiles: classFiles) }
                 }
             } label: {
                 Label("Apps", systemImage: "square.grid.2x2.fill")
@@ -479,8 +537,8 @@ private struct TopBarContent: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         } else {
-            ForEach(Array(QuickApps.installed.enumerated()), id: \.element.id) { index, app in
-                quickAppButton(app, shortcut: QuickAppShortcut.label(at: index))
+            ForEach(Array(shortcuts.enumerated()), id: \.element) { index, pin in
+                quickAppButton(pin, index: index)
             }
         }
         if let agenda, let lessons, let lesson = agenda.joinableEvent(at: date), let link = lesson.joinURL {
@@ -493,7 +551,16 @@ private struct TopBarContent: View {
         if let workspace {
             WorkspaceSwitcher(settings: workspace, compact: compact, inbox: inbox, topBar: true)
         }
-        if let renewal { InboxRenewalButton(indicator: renewal, palette: palette) }
+        if privacy.policy.active {
+            Button(action: DesktopPrivacy.toggle) {
+                chip(tint: wifiInk, square: true) {
+                    Image(systemName: "eye.slash.fill").font(.system(size: 20, weight: .bold))
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Classroom privacy on")
+            .help("Turn off classroom privacy")
+        } else if let renewal { InboxRenewalButton(indicator: renewal, palette: palette) }
         statusChip(.wifi, title: "Wi-Fi", color: wifiInk, compact: true)
             .accessibilityLabel(wifiLabel)
         if let batteryPercent {
@@ -504,7 +571,7 @@ private struct TopBarContent: View {
         }
         chip {
             Text(TopBarClock.text(for: date, compact: compact, stacked: stacked))
-                .font(TopBarTypography.font(16, weight: 850))
+                .font(TopBarTypography.font(style.captionSize, weight: 850))
                 .multilineTextAlignment(.center)
                 .monospacedDigit()
                 .fixedSize()
@@ -519,7 +586,7 @@ private struct TopBarContent: View {
         Button { open(link) } label: {
             HStack(spacing: 5) {
                 Image(systemName: "video.fill").font(.system(size: 18, weight: .bold))
-                if !compact { Text("Join").font(TopBarTypography.font(16, weight: 900)) }
+                if !compact { Text("Join").font(TopBarTypography.font(style.captionSize, weight: 900)) }
             }
             .foregroundStyle(paper)
             .padding(.horizontal, 10)
@@ -528,29 +595,23 @@ private struct TopBarContent: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Join " + lesson.title)
-        .help("Open the lesson link for " + lesson.title)
+        .accessibilityLabel(privacy.policy.active ? "Join lesson" : "Join " + lesson.title)
+        .help(privacy.policy.active ? "Open the lesson link" : "Open the lesson link for " + lesson.title)
     }
 
     /// Give the sticker most of the button face, keeping the whole square clickable.
-    private func quickAppButton(_ app: QuickApps.App, shortcut: String?) -> some View {
-        let side = TopBarLayout.appButtonSide
-        return Button { QuickApps.open(app) } label: {
-            chip(square: true, side: side) {
-                if let sticker = DockStickers.shared[app.name] {
-                    Image(nsImage: sticker).resizable().interpolation(.high).scaledToFit()
-                        .frame(width: side, height: side)
-                } else if app.isWebsite {
-                    AWorthyIcon(kind: .school, dark: palette.dark).frame(width: side - 8, height: side - 8)
-                } else {
-                    Image(nsImage: app.icon).resizable().interpolation(.high).scaledToFit()
-                        .frame(width: side - 4, height: side - 4)
-                }
+    private func quickAppButton(_ pin: String, index: Int) -> some View {
+        let title = StripPins.title(pin)
+        let shortcut = QuickAppShortcut.label(at: index)
+        return Button { StripApplications.open(pin, inbox: inbox, classFiles: classFiles) } label: {
+            chip(square: true, side: style.iconSide) {
+                StripSticker(pin: pin, side: style.iconSide)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Open " + app.name)
-        .help("Open " + app.name + (shortcut.map { " (\($0))" } ?? ""))
+        .accessibilityLabel("Open " + title)
+        .help("Open " + title + (shortcut.map { " (\($0))" } ?? ""))
+        .modifier(StripPinEditing(style: style, layout: layout, index: index))
     }
 
     /// Every button and status in the bar shares one sticker-chip look: paper, ink outline and a
@@ -588,7 +649,7 @@ private struct TopBarContent: View {
                 .accessibilityHidden(true)
             if !compact {
                 Text("A-Worthy")
-                    .font(TopBarTypography.font(19, weight: 950))
+                    .font(TopBarTypography.font(style.captionSize + 3, weight: 950))
                     .fixedSize()
             }
         }
@@ -598,11 +659,11 @@ private struct TopBarContent: View {
     private func action(_ icon: TopBarGlyph.Kind, title: String, compact: Bool, invoke: @escaping () -> Void) -> some View {
         Button(action: invoke) {
             chip(tint: compact ? nil : palette.focus, square: compact,
-                 side: icon == .search ? TopBarLayout.appButtonSide : TopBarLayout.buttonSide) {
+                 side: icon == .search ? style.iconSide : TopBarLayout.buttonSide) {
                 HStack(spacing: 6) {
                     symbol(icon, color: palette.focus)
                     if !compact {
-                        Text(title).font(TopBarTypography.font(16, weight: 850)).fixedSize()
+                        Text(title).font(TopBarTypography.font(style.captionSize, weight: 850)).fixedSize()
                     }
                 }
             }
@@ -618,7 +679,7 @@ private struct TopBarContent: View {
                 symbol(icon, color: color)
                 if !compact {
                     Text(title)
-                        .font(TopBarTypography.font(16, weight: 850))
+                        .font(TopBarTypography.font(style.captionSize, weight: 850))
                         .monospacedDigit()
                         .fixedSize()
                 }
@@ -911,7 +972,11 @@ enum SettingsMenu {
         let own = NSMenuItem(title: "A-Worthy Settings…", action: #selector(Target.run(_:)), keyEquivalent: "")
         own.image = NSImage(systemSymbolName: "swatchpalette", accessibilityDescription: nil)
         own.representedObject = Target.Box(openManager)
-        for item in [system, own] {
+        let privacy = NSMenuItem(title: DesktopPrivacy.active ? "Turn off classroom privacy" : "Turn on classroom privacy",
+                                 action: #selector(Target.run(_:)), keyEquivalent: "")
+        privacy.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: nil)
+        privacy.representedObject = Target.Box { DesktopPrivacy.toggle() }
+        for item in [system, own, privacy] {
             item.target = Target.shared
             menu.addItem(item)
         }

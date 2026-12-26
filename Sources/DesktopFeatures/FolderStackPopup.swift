@@ -100,7 +100,7 @@ enum FolderStackPopup {
 
     /// Shows a picture of the window beside the pop-up while the pointer is over its row.
     static func preview(_ window: AppWindows.Listed?) {
-        guard let window, let key = window.preview, let frame = panel?.frame else { return WindowPreview.hide() }
+        guard !DesktopPrivacy.active, let window, let key = window.preview, let frame = panel?.frame else { return WindowPreview.hide() }
         WindowPreview.show(key, beside: frame)
     }
 
@@ -454,7 +454,7 @@ enum AppWindows {
         }
     }
 
-    static let browsers: Set<String> = ["com.apple.Safari", "com.google.Chrome"]
+    nonisolated static let browsers: Set<String> = ["com.apple.Safari", "com.google.Chrome"]
 
     /// The app's open windows, as the pop-up lists them.
     static func listed(_ bundleID: String) -> [Listed] {
@@ -790,7 +790,7 @@ enum FilePreview {
             return
         }
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-        guard FilePreviewRule.shouldPreview(url, isFolder: isFolder) else { return }
+        guard !DesktopPrivacy.active, FilePreviewRule.shouldPreview(url, isFolder: isFolder) else { return }
         showing = url
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         pending = Task { @MainActor in

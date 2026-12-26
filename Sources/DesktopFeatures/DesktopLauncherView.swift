@@ -50,6 +50,7 @@ enum LauncherItem: Identifiable {
 
 /// One row in the Spotlight-style results.
 enum SearchRow: Identifiable {
+    case command(DesktopCommand)
     case launcher(LauncherItem)
     case file(SpotlightHit)
     case calculation(String, String)
@@ -58,6 +59,7 @@ enum SearchRow: Identifiable {
 
     var id: String {
         switch self {
+        case .command(let command): "action:" + command.title
         case .launcher(let item): "launcher:" + item.id.uuidString
         case .file(let hit): "file:" + hit.id
         case .calculation: "calculation"
@@ -68,6 +70,7 @@ enum SearchRow: Identifiable {
 
     var title: String {
         switch self {
+        case .command(let command): command.title
         case .launcher(let item): item.name
         case .file(let hit): hit.name
         case .calculation(_, let result): "= " + result
@@ -78,6 +81,7 @@ enum SearchRow: Identifiable {
 
     var detail: String? {
         switch self {
+        case .command(let command): command.detail
         case .file(let hit):
             hit.url.deletingLastPathComponent().path.replacingOccurrences(of: URL.homeDirectory.path, with: "~")
         case .calculation: "Press Return to copy"
@@ -158,6 +162,25 @@ public struct DesktopLauncherView: View {
 
     private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var actions: [DesktopCommand] {
+        guard !search.isEmpty, controller.liveControls else { return [] }
+        let projects = DesktopPrivacy.active ? [] : DesktopProjects.names
+        if search.hasPrefix(">") || search.lowercased() == "commands" {
+            let term = search.hasPrefix(">") ? String(search.dropFirst()).trimmingCharacters(in: .whitespaces) : ""
+            let samples = DesktopCommand.examples + projects.map { "resume " + $0 }
+            return samples.compactMap { text in
+                guard let action = DesktopCommand.parse(text, projects: projects),
+                      term.isEmpty || text.localizedStandardContains(term) || action.title.localizedStandardContains(term)
+                      else { return nil }
+                return action
+            }
+        }
+        return DesktopCommand.parse(search, projects: projects).map { [$0] } ?? []
+    }
+    private var commandMode: Bool {
+        controller.liveControls && (search.hasPrefix(">") || search.lowercased() == "commands" || !actions.isEmpty)
+    }
+
     private var results: [LauncherItem] {
         let applications = controller.applications.filter {
             (search.isEmpty || $0.name.localizedStandardContains(search))
@@ -173,8 +196,11 @@ public struct DesktopLauncherView: View {
             if let reminder = QuickReminder.parse(search) { return [.reminder(reminder)] }
             if search.isEmpty, controller.agendaVisible,
                let lesson = controller.agendaSnapshot.joinableEvent(at: Date()), let link = lesson.joinURL {
-                extras.append(.join(lesson, link))
+                var entry = lesson
+                if DesktopPrivacy.active { entry.title = "lesson" }
+                extras.append(.join(entry, link))
             }
+            if DesktopPrivacy.active { return extras + applications.map(LauncherItem.app) }
             // "tidy" offers to file the desktop's screenshots away.
             if search.count >= 3, "tidy desktop".hasPrefix(search.lowercased()) || search.lowercased().hasPrefix("tidy") {
                 let count = controller.desktopCaptureCount()
@@ -194,7 +220,7 @@ public struct DesktopLauncherView: View {
 
     /// Typing searches like Spotlight; a "remind …" line stays a reminder.
     private var spotlightMode: Bool {
-        !search.isEmpty && QuickReminder.parse(search) == nil
+        !search.isEmpty && !commandMode && QuickReminder.parse(search) == nil
     }
 
     private var spotlightSections: [SpotlightSection] {
@@ -202,7 +228,7 @@ public struct DesktopLauncherView: View {
         let launcherItems = results
         let launcherPaths = Set(controller.applications.compactMap { $0.applicationURL()?.standardizedFileURL.path }
             + controller.shortcuts.filter { $0.kind != .website }.map(\.location))
-        var files = searcher.hits.filter { !launcherPaths.contains($0.url.standardizedFileURL.path) }
+        var files = searcher.hits.filter { (!DesktopPrivacy.active || $0.category == .applications) && !launcherPaths.contains($0.url.standardizedFileURL.path) }
 
         // Top Hit: the best-scoring launcher item or file, as Spotlight picks one.
         let launcherScores = launcherItems.map { item -> (LauncherItem, Double) in
@@ -254,6 +280,9 @@ public struct DesktopLauncherView: View {
 
     /// Rows shown while typing: Spotlight results, or the reminder a "remind …" line will add.
     private var listSections: [SpotlightSection] {
+        if commandMode {
+            return [SpotlightSection(title: actions.isEmpty ? "No matching command" : "Commands", rows: actions.map(SearchRow.command))]
+        }
         if spotlightMode { return spotlightSections }
         guard !search.isEmpty, !results.isEmpty else { return [] }
         return [SpotlightSection(title: "Reminder", rows: results.map(SearchRow.launcher))]
@@ -307,6 +336,11 @@ public struct DesktopLauncherView: View {
         .tint(Color(nsColor: palette.accent))
         .preferredColorScheme(controller.palette.map { $0.dark ? .dark : .light })
         .onAppear(perform: startSearch)
+        .onReceive(NotificationCenter.default.publisher(for: .desktopPrivacyChanged)) { _ in
+            searcher.stop()
+            query = ""
+            spotlightSelection = nil
+        }
         // Each time the launcher opens, by shortcut or menu, it starts on an empty Spotlight search bar.
         .onChange(of: controller.launcherOpenCount) { startSearch() }
         .onChange(of: panelHeight, initial: true) { controller.fitLauncher(height: panelHeight) }
@@ -356,6 +390,14 @@ public struct DesktopLauncherView: View {
                 .onKeyPress(.rightArrow) { searching ? .ignored : moveSelection(by: 1) }
                 .onKeyPress(.leftArrow) { searching ? .ignored : moveSelection(by: -1) }
             if searcher.searching { ProgressView().controlSize(.small) }
+            if controller.liveControls {
+                Button {
+                    query = ">"
+                    searchFocused = true
+                } label: { Image(systemName: "command.square").font(.title2) }
+                .buttonStyle(.plain).help("Browse commands · type >")
+                .accessibilityLabel("Browse commands")
+            }
             modeMenu
             addMenu
         }
@@ -491,6 +533,17 @@ public struct DesktopLauncherView: View {
     @ViewBuilder
     private func spotlightPreview(_ row: SearchRow) -> some View {
         switch row {
+        case .command(let command):
+            VStack(alignment: .leading, spacing: 14) {
+                Image(systemName: "command.square").font(.largeTitle).foregroundStyle(palette.focus)
+                Text(command.title).font(featureFont(size: 20, weight: .heavy))
+                Text(command.detail).font(featureFont(size: 14))
+                if DesktopPrivacy.active && command.needsFiles {
+                    Text("Turn off classroom privacy to browse files.").foregroundStyle(palette.focus)
+                }
+                Spacer()
+                Label("Press Return to run", systemImage: "return").foregroundStyle(.secondary)
+            }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         case .calculation(let expression, let result):
             VStack(alignment: .leading, spacing: 8) {
                 Text(expression + " =").font(featureFont(size: 15)).foregroundStyle(.secondary)
@@ -517,7 +570,7 @@ public struct DesktopLauncherView: View {
             .padding(18)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         default:
-            if let url = row.fileURL {
+            if let url = row.fileURL, !DesktopPrivacy.active {
                 VStack(spacing: 0) {
                     QuickLookPreview(url: url).id(url)
                     Text(url.deletingLastPathComponent().path.replacingOccurrences(of: URL.homeDirectory.path, with: "~"))
@@ -543,6 +596,7 @@ public struct DesktopLauncherView: View {
             case .studentFolder(_, let url): NSWorkspace.shared.icon(forFile: url.path)
             case .tidyDesktop: NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil) ?? NSImage()
             }
+        case .command: return NSImage(systemSymbolName: "command.square", accessibilityDescription: nil) ?? NSImage()
         case .file(let hit): return NSWorkspace.shared.icon(forFile: hit.url.path)
         case .calculation: return NSImage(systemSymbolName: "equal.square.fill", accessibilityDescription: nil) ?? NSImage()
         case .definition: return NSImage(systemSymbolName: "character.book.closed.fill", accessibilityDescription: nil) ?? NSImage()
@@ -551,8 +605,9 @@ public struct DesktopLauncherView: View {
     }
 
     private func open(_ row: SearchRow) {
-        controller.recordSearchChoice(query: search, resultID: row.id)
+        if !commandMode && !DesktopPrivacy.active { controller.recordSearchChoice(query: search, resultID: row.id) }
         switch row {
+        case .command(let action): controller.execute(action)
         case .launcher(let item): open(item)
         case .file(let hit): controller.openSearchResult(hit.url)
         case .calculation(_, let result):
@@ -862,7 +917,8 @@ struct StatusPanel: View {
                     systemImage: "sparkles"
                 ) { controller.setMascotVisible(!controller.mascotVisible) }
             }
-            if controller.agendaVisible {
+            ClassroomMenuItem()
+            if controller.agendaVisible && !DesktopPrivacy.active {
                 Divider()
                 StatusAgenda(agenda: controller.agenda, palette: palette, actions: controller.lessonActions)
             }

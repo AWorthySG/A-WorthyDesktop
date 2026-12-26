@@ -34,6 +34,7 @@ final class LauncherWindowPlacement: NSObject {
 
     func update(_ next: LauncherWindowLayout?) {
         guard layout != next else { return }
+        if next != nil { WindowProjectManager.shared.beginPlacement() }
         let workspace = NSWorkspace.shared.notificationCenter
         if layout == nil {
             for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
@@ -65,6 +66,7 @@ final class LauncherWindowPlacement: NSObject {
               !(window is NSPanel), window.level == .normal, window.isOnActiveSpace,
               window.styleMask.contains(.titled), !window.styleMask.contains(.fullScreen),
               !window.isMiniaturized, window.isMovable, window.sheetParent == nil,
+              WindowProjectManager.shared.permits(bundle: Bundle.main.bundleIdentifier, id: window.windowNumber),
               let target = layout.frame(for: window.frame, resizable: window.styleMask.contains(.resizable)),
               target.height >= window.minSize.height else { return }
         window.setFrame(target, display: true)
@@ -74,6 +76,7 @@ final class LauncherWindowPlacement: NSObject {
         disconnect()
         guard layout != nil, let app = NSWorkspace.shared.frontmostApplication,
               app.activationPolicy == .regular, app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              !WindowProjectManager.shared.excluded(app.bundleIdentifier),
               DockBadgeReader.isAllowed else { return }
         let client = FrontWindowAccess(pid: app.processIdentifier) { [weak self] in self?.scheduleFit() }
         self.client = client
@@ -102,7 +105,7 @@ final class LauncherWindowPlacement: NSObject {
                       !DesktopPanelVisibility.shouldHide(for: NSApp.currentSystemPresentationOptions),
                       let mainTop = NSScreen.screens.first?.frame.maxY else { return }
                 if NSEvent.pressedMouseButtons == 0 {
-                    await client.fitFocusedWindow(in: layout, mainTop: mainTop)
+                    await client.fitFocusedWindow(in: layout, mainTop: mainTop, bundle: front.bundleIdentifier)
                 }
             }
         }
@@ -110,7 +113,7 @@ final class LauncherWindowPlacement: NSObject {
 }
 
 /// A slow application's Accessibility calls must never stall the launcher or Dock.
-private actor FrontWindowAccess {
+actor FrontWindowAccess {
     let pid: pid_t
     private let app: AXUIElement
     private let changed: @MainActor @Sendable () -> Void
@@ -151,40 +154,83 @@ private actor FrontWindowAccess {
         return Events(source: AXObserverGetRunLoopSource(result))
     }
 
-    func fitFocusedWindow(in layout: LauncherWindowLayout, mainTop: CGFloat) {
+    func fitFocusedWindow(in layout: LauncherWindowLayout, mainTop: CGFloat, bundle: String?) async {
         guard !Task.isCancelled, let focused = value(app, kAXFocusedWindowAttribute) ?? value(app, kAXMainWindowAttribute),
               CFGetTypeID(focused) == AXUIElementGetTypeID() else { return }
         let window = focused as! AXUIElement
+        guard let original = standardFrame(window, mainTop: mainTop),
+              layout.display.contains(CGPoint(x: original.midX, y: original.midY)) else { return }
+        let id = DesktopWindow.id(pid: pid, serverFrame: serverRect(original, mainTop: mainTop))
+        let target = await MainActor.run { () -> CGRect? in
+            guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  NSEvent.pressedMouseButtons == 0 else { return nil }
+            return WindowProjectManager.shared.fit(window: original, bundle: bundle, id: id, layout: layout)
+        }
+        guard let target, !Task.isCancelled, frame(window, mainTop: mainTop)?.matches(original) == true else { return }
+        _ = move(window, from: original, to: target, mainTop: mainTop)
+    }
+
+    /// Explicit commands only. Match the visible rectangle and refuse ambiguity
+    /// (including duplicate tab groups) rather than moving a different window.
+    func apply(_ candidate: DesktopWindow, target: CGRect, mainTop: CGFloat) -> Bool {
+        guard !Task.isCancelled,
+              let raw = value(app, kAXWindowsAttribute) as? [AXUIElement] else { return false }
+        var match: AXUIElement?
+        for window in raw.prefix(40) {
+            guard !Task.isCancelled else { return false }
+            if standardFrame(window, mainTop: mainTop)?.matches(candidate.frame) == true {
+                if match != nil { return false }
+                match = window
+            }
+        }
+        guard let match,
+              DesktopWindow.id(pid: pid, serverFrame: serverRect(candidate.frame, mainTop: mainTop)) == candidate.id
+              else { return false }
+        return move(match, from: candidate.frame, to: target, mainTop: mainTop)
+    }
+
+    private func serverRect(_ rect: CGRect, mainTop: CGFloat) -> CGRect {
+        CGRect(x: rect.minX, y: mainTop - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    private func standardFrame(_ window: AXUIElement, mainTop: CGFloat) -> CGRect? {
         AXUIElementSetMessagingTimeout(window, 0.15)
         guard value(window, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
               value(window, kAXMinimizedAttribute) as? Bool != true,
               value(window, kAXModalAttribute) as? Bool != true,
-              value(window, "AXFullScreen") as? Bool != true else { return }
+              value(window, "AXFullScreen") as? Bool != true else { return nil }
+        return frame(window, mainTop: mainTop)
+    }
 
+    private func frame(_ window: AXUIElement, mainTop: CGFloat) -> CGRect? {
         var position = CGPoint.zero
         var size = CGSize.zero
         guard read(window, kAXPositionAttribute, .cgPoint, into: &position),
-              read(window, kAXSizeAttribute, .cgSize, into: &size) else { return }
-        let original = TopBarReveal.screenRect(fromWindowServer: CGRect(origin: position, size: size),
-                                                mainDisplayHeight: mainTop)
-        guard let target = layout.frame(for: original, resizable: true),
-              writable(window, kAXPositionAttribute), !Task.isCancelled else { return }
-        let shrinking = target.height < size.height
-        if shrinking {
+              read(window, kAXSizeAttribute, .cgSize, into: &size) else { return nil }
+        return TopBarReveal.screenRect(fromWindowServer: CGRect(origin: position, size: size),
+                                       mainDisplayHeight: mainTop)
+    }
+
+    private func move(_ window: AXUIElement, from original: CGRect, to target: CGRect, mainTop: CGFloat) -> Bool {
+        if target.matches(original) { return true }
+        let resize = target.size != original.size
+        guard !Task.isCancelled, writable(window, kAXPositionAttribute) else { return false }
+        if resize {
             guard writable(window, kAXSizeAttribute), !Task.isCancelled,
-                  write(window, kAXSizeAttribute, .cgSize, target.size) else { return }
-            // An app may clamp the height to a minimum that would put its bottom offscreen.
+                  write(window, kAXSizeAttribute, .cgSize, target.size) else { return false }
             var actual = CGSize.zero
             guard read(window, kAXSizeAttribute, .cgSize, into: &actual),
-                  actual.height <= target.height + 0.5 else {
-                _ = write(window, kAXSizeAttribute, .cgSize, size)
-                return
+                  abs(actual.height - target.height) <= 1, abs(actual.width - target.width) <= 1 else {
+                _ = write(window, kAXSizeAttribute, .cgSize, original.size)
+                return false
             }
         }
-        let origin = CGPoint(x: position.x, y: mainTop - target.maxY)
+        let origin = serverRect(target, mainTop: mainTop).origin
         if Task.isCancelled || !write(window, kAXPositionAttribute, .cgPoint, origin) {
-            if shrinking { _ = write(window, kAXSizeAttribute, .cgSize, size) }
+            if resize { _ = write(window, kAXSizeAttribute, .cgSize, original.size) }
+            return false
         }
+        return true
     }
 
     private func value(_ element: AXUIElement, _ key: String) -> CFTypeRef? {

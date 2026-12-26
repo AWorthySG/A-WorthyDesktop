@@ -23,6 +23,12 @@ final class InboxRenewalController: ObservableObject {
     private var files: DispatchSourceFileSystemObject?
     private var wake: AnyCancellable?
     private var retryAfter = Date.distantPast
+    @Published var urgentAlerts = UserDefaults.standard.bool(forKey: "ShowInboxRenewalPanel") {
+        didSet {
+            UserDefaults.standard.set(urgentAlerts, forKey: "ShowInboxRenewalPanel")
+            if !urgentAlerts { dismissWarning() }
+        }
+    }
     private var notice: NSPanel?
     private let alertKey = "inboxRenewalLastWarning"
     private var report: Report?
@@ -221,6 +227,7 @@ final class InboxRenewalController: ObservableObject {
 
     // A non-activating reminder works even without macOS notification permission.
     private func warnIfNeeded(_ message: String) {
+        guard urgentAlerts, !ClassroomControls.isActive else { return }
         if let last = UserDefaults.standard.object(forKey: alertKey) as? Date,
            Date.now.timeIntervalSince(last) < 12 * 3600 { return }
         guard let screen = NSScreen.main else { return }

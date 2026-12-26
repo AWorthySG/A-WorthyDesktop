@@ -101,3 +101,17 @@ struct InboxListing {
         hasOpenSubject = opened
     }
 }
+
+extension InboxListing {
+    /// Keep all peers visible when one name in the group matches the query.
+    init(duplicates: [[InboxFile]], search: String) {
+        var items: [InboxFile] = []
+        for (index, group) in duplicates.enumerated() where group.contains(where: { $0.matches(.all, search: search) }) {
+            for var file in group {
+                file.relativeFolder = "Match \(index + 1) · \(group.count) copies"
+                items.append(file)
+            }
+        }
+        self.init(files: items)
+    }
+}

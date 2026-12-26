@@ -220,6 +220,77 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
     /// Call after the desktop picture may have changed, so the framed launcher photo follows it.
     public func desktopPictureChanged() { topBar.refreshDesktopPhoto() }
 
+    @objc private func privacyChanged() {
+        objectWillChange.send()
+        dock.workspaceModel.objectWillChange.send()
+        topBar.refreshDesktopPhoto()
+        if DesktopPrivacy.active {
+            lastError = nil
+            notice = nil
+            statusPopover?.performClose(nil)
+        }
+    }
+
+    public func repairPanels() {
+        guard !demoMode else { return }
+        if topBarVisible { synchronizeTopBar() }
+        if dockVisible {
+            dock.show(palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
+        }
+        panelVisibility?.repair()
+    }
+
+    private func openClassFiles() {
+        guard !demoMode else { return }
+        if let folder = dock.workspaceModel.lessonStudentFolder ?? lessonFolder ?? dock.workspaceModel.materialsFolder ?? studentFoldersRoot,
+           FileManager.default.fileExists(atPath: folder.path), NSWorkspace.shared.open(folder) { return }
+        dock.workspaceModel.chooseTeachingFolder()
+    }
+
+    var liveControls: Bool { !demoMode }
+
+    func execute(_ command: DesktopCommand) {
+        guard !demoMode else { return }
+        let model = dock.workspaceModel
+        if command.needsFiles && DesktopPrivacy.active {
+            lastError = "Turn off classroom privacy to browse files."
+            return
+        }
+        lastError = nil
+        func inbox(_ request: InboxCommand) {
+            hideLauncher()
+            model.inbox.prepare(request)
+            showInbox()
+        }
+        switch command {
+        case .split: hideLauncher(); DesktopProjects.arrange()
+        case .restoreLayout: hideLauncher(); DesktopProjects.restoreLayout()
+        case .saveLayout: hideLauncher(); DesktopProjects.saveLayout()
+        case .shield(let on): hideLauncher(); DesktopPrivacy.shared.set(on)
+        case .repair: hideLauncher(); repairPanels()
+        case .project(let name):
+            guard DesktopProjects.resume(name) else {
+                lastError = "Check the project targets in Workspaces."
+                return
+            }
+            hideLauncher()
+        case .teach(let minutes):
+            guard dockVisible else { lastError = "Turn on the A-Worthy Dock before starting Teach."; return }
+            guard !model.teaching else { lastError = "A lesson is already running."; return }
+            hideLauncher()
+            model.beginLesson(minutes: minutes)
+        case .stopTeaching:
+            guard model.teaching else { lastError = "No lesson is running."; return }
+            hideLauncher()
+            model.toggleTeaching()
+        case .duplicates: inbox(.duplicates)
+        case .shelf: inbox(.shelf)
+        case .favourites: inbox(.favourites)
+        case .outputs(let days, let only, let term): inbox(.outputs(daysAgo: days, claudeOnly: only, search: term))
+        case .documents(let days, let term): inbox(.recent(daysAgo: days, search: term))
+        }
+    }
+
     public func showInbox() {
         guard !demoMode else { return }
         dock.workspaceModel.showInbox(palette: palette ?? .standard(dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
@@ -328,6 +399,9 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
                                      renewal: renewal)
         super.init()
         if !demoMode {
+            DesktopPrivacy.shared.start()
+            NotificationCenter.default.addObserver(self, selector: #selector(privacyChanged),
+                name: .desktopPrivacyChanged, object: nil)
             panelVisibility = DesktopPanelVisibility { [weak self] hidden in
                 self?.topBar.setHiddenForFullScreen(hidden)
                 self?.dock.setHiddenForFullScreen(hidden)
@@ -350,7 +424,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             MainActor.assumeIsolated { self?.objectWillChange.send() }
         }
         scheduleUpdates = agenda.$snapshot.dropFirst().sink { [weak self] snapshot in
-            MainActor.assumeIsolated { self?.evaluateLessons(events: snapshot.events) }
+            MainActor.assumeIsolated { _ = self?.evaluateLessons(events: snapshot.events) }
         }
         // SwiftUI builds this controller inside a view-graph update (@StateObject). Laying out the
         // top bar's hosting view synchronously there aborts in AttributeGraph, so wait one turn.
@@ -688,7 +762,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             nudged.insert(event.occurrenceKey)
             guard !demoMode else { continue }
             notifier.post(event, folder: folder(for: event))
-            if mascotVisible { mascot.playBurst() }
+            if mascotVisible && SmartLauncherPreferences.shared.animations { mascot.playBurst() }
         }
         return due
     }
@@ -1256,6 +1330,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             lessons: lessonActions,
             workspace: dockVisible ? workspacePreferences : nil,
             inbox: { [weak self] in self?.showInbox() },
+            classFiles: { [weak self] in self?.openClassFiles() },
             openManager: { [weak self] in self?.onOpenManager?() },
             openLauncher: { [weak self] in self?.showLauncher() }
         )

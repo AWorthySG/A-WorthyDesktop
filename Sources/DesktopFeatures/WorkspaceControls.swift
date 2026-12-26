@@ -127,6 +127,7 @@ struct WorkspaceChoices: View {
 }
 
 struct WorkspaceSwitcher: View {
+    @ObservedObject private var privacy = DesktopPrivacy.shared
     @ObservedObject var settings: WorkspacePreferences
     let compact: Bool
     let inbox: () -> Void
@@ -136,10 +137,12 @@ struct WorkspaceSwitcher: View {
         let menu = Menu {
             WorkspaceChoices(settings: settings)
             Divider()
+            ClassroomMenuItem()
+            Menu("Windows & projects") { WindowProjectsMenu() }
             Button("Open A-Worthy Shitbox", action: inbox)
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: "rectangle.3.group.fill")
+                Image(systemName: privacy.policy.active ? "checkmark.shield.fill" : "rectangle.3.group.fill")
                 if !compact {
                     Text(settings.title)
                 } else if let desktop = settings.desktop, settings.manual == nil {

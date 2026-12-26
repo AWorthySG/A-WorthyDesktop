@@ -11,7 +11,7 @@ In **Companion → Menu bar**, turn on **Use the A-Worthy dock**. Under **Dock l
 
 The custom Dock follows the active Space. Moving between desktops leaves existing windows, timers, calendar preferences and launcher favourites alone. It leaves the wallpaper alone too, unless you turn on **A picture for each desktop**. **Teach** still starts or ends a timed session and can hide unrelated windows. Selecting the Teaching layout alone does neither. GitHub and Drive open on the web.
 
-The launcher strip and A-Worthy menu bar item use the caption-free Education logo, including on a login launch with the manager closed. The mark adapts to light and dark appearances. The 60-point strip has 44-point buttons with 40-point app stickers. Press Control–Option–1 through Control–Option–6 to use those shortcuts in the order shown. On a narrower display the strip shortens labels, stacks the date above the time, or groups the app shortcuts in **Apps**. It keeps the same button size after a restart.
+The launcher strip and A-Worthy menu bar item use the caption-free Education logo, including on a login launch with the manager closed. The mark adapts to light and dark appearances. The strip has six adjustable shortcuts for each desktop. See [Workspaces](workspaces.md) to change them. Press Control–Option–1 through Control–Option–6 to use those shortcuts in the order shown. On a narrower display the strip shortens labels, stacks the date above the time, or groups the app shortcuts in **Apps**. It keeps the same button size after a restart.
 
 ### Keep windows below the launcher
 
@@ -19,7 +19,7 @@ In **Companion → Menu bar**, enable **Show A-Worthy top bar** and **Keep windo
 
 When you open an app, create a window or bring a window forward, A-Worthy leaves a six-point gap below the launcher. It preserves the window’s width and horizontal position and only reduces its height if it would extend past the usable bottom edge. An auto-hidden Dock leaves that space available. Windows already below the launcher stay where they are.
 
-You can still drag and resize windows. A-Worthy checks again when you bring a window forward. It skips full-screen windows, dialogs, floating panels and windows on other displays. Some apps restrict moving or resizing their windows. Turning the setting off stops future adjustments and leaves current positions in place.
+You can still drag and resize windows. By default A-Worthy fits new windows once. Turn off **Only position newly opened windows** in Workspaces to check again on focus. It skips full-screen windows, dialogs, floating panels and windows on other displays. Some apps restrict moving or resizing their windows. Turning the setting off stops future adjustments and leaves current positions in place.
 
 ### Full screen and ordinary desktops
 
@@ -74,9 +74,9 @@ For a background upgrade while an app is full-screen, pass `--desktop-only --res
 ### File a worksheet
 
 1. Click **Shitbox** in the Dock or choose **Open A-Worthy Shitbox** from the layout menu. With A-Worthy Desktop active, press **⇧⌘I**. Use **⌘R** to refresh.
-2. Search by file name or choose Downloads, Telegram, Claude Outputs, Screenshots, Photos, PDFs or Documents. Select a file for Quick Look. The preview takes about 56% of the window. For a larger view of a portrait page, drag the bottom edge of the window down. **Finder** reveals the original.
+2. Search by file name or choose Downloads, Telegram, Claude Outputs, Screenshots, Photos, PDFs or Documents. Select a file for Quick Look. The preview takes about 56% of the window. Drag the divider left to enlarge the preview or drag the bottom edge of the window down for a taller page. **Finder** reveals the original.
 3. Choose **Copy to folder** and check the destination shown. The active student folder is offered when available. Materials uses the selected teaching folder or the class folder from your earlier lesson setup. Right-click **Class** or **Shitbox** to choose a teaching folder. You can also pick another folder for just this copy.
-4. **Rename** keeps the extension. **Undo** can reverse the latest successful copy or rename during this app session. Undoing a copy moves the unchanged duplicate to the Bin after confirmation. A modified or replaced file is protected. Existing files are never overwritten.
+4. **Rename** keeps the extension. **Undo** can reverse a successful copy or rename from this session. Tools lists up to 30 recent changes. Undoing a copy moves the unchanged duplicate to the Bin after confirmation. A modified or replaced file is protected. Existing files are never overwritten.
 5. **Copy & Open Whiteboard** puts the file on the clipboard. Paste with **⌘V** in Whiteboard if it accepts that file type.
 
 The combined view includes up to 100 recent files per direct source. Telegram covers local files in Downloads/Telegram Desktop. Screenshots include the configured capture folder, its three newest monthly folders and Desktop captures. Recent documents come from a local Spotlight search of your home folder for supported formats edited in the last 30 days. Results depend on indexing and folder access. An unavailable source can be skipped. No organiser action uploads files or automatically moves them.

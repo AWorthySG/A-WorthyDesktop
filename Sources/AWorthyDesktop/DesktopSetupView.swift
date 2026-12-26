@@ -39,6 +39,8 @@ struct DesktopSetupView: View {
                     }
                 }
             }
+            DesktopMonitorCard(design: design, isDemo: model.isDemo, features: controller,
+                               renewal: model.inboxRenewal.indicator)
             StickerCard(design: design) {
                 VStack(alignment: .leading, spacing: 12) {
                     DesktopWallpapersView(model: model, design: design, choosingOnly: !model.desktopWallpapers.enabled)
