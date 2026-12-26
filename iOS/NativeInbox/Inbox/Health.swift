@@ -1,7 +1,7 @@
 import Foundation
 import UserNotifications
 
-/// The health record holds timestamps and outcomes only. Test alerts bypass this path.
+/// Local diagnostics hold dates, durations, counts and outcomes only. Samples bypass this path.
 enum InboxHealth {
     enum Outcome: String, Codable, Sendable {
         case imported, requested, held, failed
@@ -45,17 +45,76 @@ enum InboxHealth {
         if updated { NotificationCenter.default.post(name: changed, object: nil) }
     }
 
-    // Times start when Shortcuts hands us the preview. A snooze can reuse the original
-    // notification ID even after its due date, so exclude every such receipt.
-    static func deliveryLags(entries: [InboxEntry], delivered: [(UUID, Date)]) -> [TimeInterval] {
+    struct Clear: Codable, Equatable {
+        let date: Date
+        let count: Int
+    }
+
+    struct DeliveryTime: Codable, Equatable {
+        let date: Date
+        let seconds: TimeInterval
+    }
+
+    private static func clearKey(_ source: Source) -> String { "health.clear.v1." + source.rawValue }
+    private static func deliveryKey(_ source: Source) -> String { "health.delivery.v1." + source.rawValue }
+
+    static func lastClear(_ source: Source, defaults: UserDefaults = .standard) -> Clear? {
+        guard let data = defaults.data(forKey: clearKey(source)) else { return nil }
+        return try? JSONDecoder().decode(Clear.self, from: data)
+    }
+
+    static func lastDelivery(_ source: Source, defaults: UserDefaults = .standard) -> DeliveryTime? {
+        guard let data = defaults.data(forKey: deliveryKey(source)) else { return nil }
+        return try? JSONDecoder().decode(DeliveryTime.self, from: data)
+    }
+
+    static func recordClear(_ source: Source, at date: Date, count: Int, defaults: UserDefaults = .standard) {
+        guard count >= 0, date.timeIntervalSinceReferenceDate.isFinite else { return }
+        let updated = lock.withLock { () -> Bool in
+            guard date > (lastClear(source, defaults: defaults)?.date ?? .distantPast),
+                  let data = try? JSONEncoder().encode(Clear(date: date, count: count)) else { return false }
+            defaults.set(data, forKey: clearKey(source))
+            return true
+        }
+        if updated { NotificationCenter.default.post(name: changed, object: nil) }
+    }
+
+    // Match by receipt only in memory. Never persist an ID, title, sender or content.
+    // Exclude snoozes even when already due, and ignore samples and clock skew.
+    private static func timings(entries: [InboxEntry], delivered: [(UUID, Date)]) -> [(Source, DeliveryTime)] {
         guard !delivered.isEmpty else { return [] }
-        var imports = [UUID: Date]()
-        for entry in entries where entry.snoozedUntil == nil { imports[entry.id] = entry.date }
-        return delivered.compactMap { id, date -> TimeInterval? in
-            guard let start = imports[id] else { return nil }
+        var imports = [UUID: (Source, Date)]()
+        for entry in entries where entry.snoozedUntil == nil { imports[entry.id] = (entry.source, entry.date) }
+        return delivered.compactMap { id, date in
+            guard let (source, start) = imports[id] else { return nil }
             let seconds = date.timeIntervalSince(start)
-            return seconds.isFinite && seconds >= 0 ? seconds : nil
-        }.sorted()
+            guard seconds.isFinite && seconds >= 0 else { return nil }
+            return (source, DeliveryTime(date: date, seconds: seconds))
+        }
+    }
+
+    static func deliveryLags(entries: [InboxEntry], delivered: [(UUID, Date)]) -> [TimeInterval] {
+        timings(entries: entries, delivered: delivered).map { $0.1.seconds }.sorted()
+    }
+
+    // Keep one most recent confirmed measurement per app even after its alerts
+    // are cleared. A successful banner request alone is not evidence of delivery.
+    @discardableResult
+    static func observeDeliveries(entries: [InboxEntry], delivered: [(UUID, Date)],
+                                  defaults: UserDefaults = .standard) -> [TimeInterval] {
+        let measured = timings(entries: entries, delivered: delivered)
+        var latest = [Source: DeliveryTime]()
+        for (source, measurement) in measured where measurement.date > (latest[source]?.date ?? .distantPast) {
+            latest[source] = measurement
+        }
+        lock.withLock {
+            for (source, measurement) in latest {
+                guard measurement.date > (lastDelivery(source, defaults: defaults)?.date ?? .distantPast),
+                      let data = try? JSONEncoder().encode(measurement) else { continue }
+                defaults.set(data, forKey: deliveryKey(source))
+            }
+        }
+        return measured.map { $0.1.seconds }.sorted()
     }
 
     static let renewalID = "inbox.renewal"
@@ -77,14 +136,22 @@ enum InboxHealth {
         return date
     }
 
-    static func reminderDate(for expiry: Date) -> Date { expiry.addingTimeInterval(-48 * 60 * 60) }
+    // A paired Mac starts at 48 h. Leave one day for automatic retries before warning.
+    static let pairedKey = "Inbox.renewal.pairedMac"
+    static var paired: Bool { UserDefaults.standard.bool(forKey: pairedKey) }
+
+    static func reminderDate(for expiry: Date, paired: Bool = InboxHealth.paired) -> Date {
+        expiry.addingTimeInterval(paired ? -86_400 : -172_800)
+    }
 
     static func reminder(for expiry: Date, now: Date) -> UNNotificationRequest? {
         let date = reminderDate(for: expiry)
         guard date > now else { return nil }
         let content = UNMutableNotificationContent()
-        content.title = "Renew A-Worthy Inbox"
-        content.body = "Your build expires in two days. Reinstall it from your Mac with the same signing team and app ID."
+        content.title = paired ? "Check Inbox renewal" : "Renew A-Worthy Inbox"
+        content.body = paired
+            ? "Less than a day left. Connect your iPhone to your Mac and check Auto-renew in A-Worthy Desktop."
+            : "Your build expires in two days. Reinstall it from your Mac with the same signing team and app ID."
         // Anchor the reminder to an absolute instant, even across travel and daylight saving.
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -103,6 +170,10 @@ enum InboxHealth {
     static func renewIfNeeded() async {
         #if os(iOS)
         let center = UNUserNotificationCenter.current()
+        // A previously delivered warning belongs to the old build after a verified update.
+        if let expiry, reminderDate(for: expiry) > Date() {
+            center.removeDeliveredNotifications(withIdentifiers: [renewalID])
+        }
         let pending = await center.pendingNotificationRequests().first { $0.identifier == renewalID }
         guard let expiry, let request = reminder(for: expiry, now: Date()) else {
             if pending != nil { center.removePendingNotificationRequests(withIdentifiers: [renewalID]) }

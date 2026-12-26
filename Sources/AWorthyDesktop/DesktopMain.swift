@@ -55,7 +55,13 @@ private struct AWorthyDesktopApplication: App {
                 .modifier(ManagerWindowHooks(model: model))
                 .preferredColorScheme(model.appearance == .system ? nil : model.appearance == .dark ? .dark : .light)
                 .onOpenURL { url in
-                    if url.scheme == "aworthydesktop", url.host == "themes" { model.page = .themes }
+                    if url.scheme == "aworthydesktop" {
+                        switch url.host {
+                        case "themes": model.page = .themes
+                        case "companion": model.page = .companion
+                        default: break
+                        }
+                    }
                     if let title = LessonFolderLink.eventTitle(in: url) { model.features.openLessonFolder(titled: title) }
                 }
         }

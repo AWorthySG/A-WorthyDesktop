@@ -51,6 +51,23 @@ struct HealthTests {
         precondition(skewed == [0])
         print("PASS  Import-to-delivery timing excludes snoozes, unmatched IDs and negative intervals")
 
+        for source in Source.allCases {
+            Health.recordClear(source, at: nextDate, count: 0, defaults: defaults)
+            Health.recordClear(source, at: date, count: 42, defaults: defaults)
+            precondition(Health.lastClear(source, defaults: defaults) == Health.Clear(date: nextDate, count: 0))
+            let alert = InboxEntry(source: source, title: "Private", subtitle: "", body: "", date: date)
+            let observed = Health.observeDeliveries(entries: [alert, snoozed],
+                delivered: [(alert.id, after), (snoozed.id, after), (UUID(), date)], defaults: defaults)
+            precondition(observed == [2])
+            Health.observeDeliveries(entries: [alert], delivered: [(alert.id, nextDate)], defaults: defaults)
+            precondition(Health.lastDelivery(source, defaults: defaults) == Health.DeliveryTime(date: after, seconds: 2))
+        }
+        for (key, value) in defaults.persistentDomain(forName: suite)! where key.hasPrefix("health.clear.") || key.hasPrefix("health.delivery.") {
+            let fields = try JSONSerialization.jsonObject(with: value as! Data) as! [String: Any]
+            precondition(Set(fields.keys) == ["date", key.hasPrefix("health.clear.") ? "count" : "seconds"])
+        }
+        print("PASS  Per-app last confirmed delivery and auto-clear count, out-of-order protection and metadata only")
+
         // A wrapped XML fixture contains no real signing information.
         let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.up))
         let expiry = now.addingTimeInterval(7 * 86400)
@@ -63,6 +80,8 @@ struct HealthTests {
         precondition(Health.expiration(in: Data("<plist><dict></dict></plist>".utf8)) == nil)
         precondition(Health.expiration(in: Data("<plist><dict><key>ExpirationDate</key><string>bad</string></dict></plist>".utf8)) == nil)
 
+        precondition(Health.reminderDate(for: expiry, paired: true) == expiry.addingTimeInterval(-86400))
+        precondition(Health.reminderDate(for: expiry, paired: false) == expiry.addingTimeInterval(-172800))
         let reminder = Health.reminderDate(for: expiry)
         precondition(expiry.timeIntervalSince(reminder) == 48 * 60 * 60)
         precondition(Health.reminder(for: expiry, now: reminder) == nil)
@@ -76,6 +95,6 @@ struct HealthTests {
         precondition(renewed.identifier == request.identifier)
         let other = UNNotificationRequest(identifier: "other", content: request.content, trigger: request.trigger)
         precondition(!Health.matches(other, expiry: expiry))
-        print("PASS  Profile expiry parsing, unavailable or expired profiles and 48-hour reminder identity")
+        print("PASS  Profile expiry parsing, unavailable or expired profiles and paired and manual reminder timing")
     }
 }

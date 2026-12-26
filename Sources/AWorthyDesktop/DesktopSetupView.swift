@@ -24,7 +24,7 @@ struct DesktopSetupView: View {
             StickerCard(design: design) {
                 VStack(alignment: .leading, spacing: 16) {
                     CardTitle(title: "Set up my desktop", symbol: "checklist", design: design, mascot: "mascot-home")
-                    caption("Tick what you want, then press the button. This page only turns features on. Use Restore to turn them all off again.")
+                    caption("Select the desktop features you want to turn on. Your existing settings and iPhone renewal stay in place.")
                     ForEach(DesktopSetup.Feature.allCases) { feature in row(feature) }
                     HStack(spacing: 12) {
                         Button("Set up my desktop") { confirming = true }
@@ -40,7 +40,14 @@ struct DesktopSetupView: View {
                 }
             }
             StickerCard(design: design) {
-                DesktopWallpapersView(model: model, design: design, choosingOnly: !model.desktopWallpapers.enabled)
+                VStack(alignment: .leading, spacing: 12) {
+                    DesktopWallpapersView(model: model, design: design, choosingOnly: !model.desktopWallpapers.enabled)
+                    if model.desktopWallpapers.enabled && !model.desktopActionsUnlocked {
+                        caption("Enable desktop controls on Desktop surfaces to change or restore these pictures.")
+                        Button("Open Desktop surfaces") { model.page = .surfaces }
+                            .buttonStyle(StickerButton(design: design))
+                    }
+                }
             }
             StickerCard(design: design) { thisCopy }
         }
@@ -119,9 +126,15 @@ struct DesktopSetupView: View {
                 .font(DesktopTypography.font(14, weight: 700))
                 .textSelection(.enabled)
             caption(Bundle.main.bundleURL.path)
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
-                .buttonStyle(StickerButton(design: design))
-                .disabled(model.isDemo)
+            HStack {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+                    .buttonStyle(StickerButton(design: design))
+                    .disabled(model.isDemo)
+                if model.inboxRenewal.isConfigured {
+                    Button("Manage iPhone renewal") { model.page = .companion }
+                        .buttonStyle(StickerButton(design: design))
+                }
+            }
         }
     }
 

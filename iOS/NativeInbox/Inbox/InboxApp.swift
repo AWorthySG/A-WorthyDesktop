@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().setNotificationCategories([InboxAction.notificationCategory])
         #if DEBUG
+        if let automatic = ProcessInfo.processInfo.environment["AW_INBOX_AUTO_RENEW"],
+           automatic == "1" || automatic == "0" {
+            UserDefaults.standard.set(automatic == "1", forKey: InboxHealth.pairedKey)
+        }
         if let mode = ProcessInfo.processInfo.environment["AW_INBOX_SAMPLE_CHECK"],
            mode == "run" || mode == "verify" || mode == "report" || mode == "clear" || Source(rawValue: mode) != nil {
             Task { @MainActor in await SampleCheck.perform(mode: mode) }
@@ -80,7 +84,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let center = UNUserNotificationCenter.current()
         let entry = InboxEntry(source: .telegram, title: "Snooze check", subtitle: "", body: "Sample")
         let hidden = (try? await InboxStore.shared.preferences().privacy) ?? true
-        let banner = Banner(entry, privatePreview: hidden)
+        let banner = Banner(entry, privatePreview: hidden, reminder: true)
         defer { InboxAlerts.local.remove([entry.id], true) }
         do {
             try await InboxAlerts.local.schedule(entry, 900)
@@ -88,7 +92,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             guard let request = pending.first(where: { $0.identifier == banner.id }),
                   banner.matches(request), request.content.categoryIdentifier == InboxAction.category,
                   (request.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval == 900 else { return false }
-            let protected = Banner(entry, privatePreview: true)
+            let protected = Banner(entry, privatePreview: true, reminder: true)
             try await Delivery.post(protected, after: 900)
             let revised = await center.pendingNotificationRequests().filter { $0.identifier == banner.id }
             guard revised.count == 1, protected.matches(revised[0]), revised[0].content.subtitle.isEmpty,
@@ -99,10 +103,54 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         } catch { return false }
     }
 
+    // Use an isolated store and preferences for an on-device race check. No real
+    // alert, widget count, Shortcuts rule or read flag is modified by this check.
+    nonisolated private static func checkSources() async -> Int {
+        let suite = "inbox.test." + UUID().uuidString
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        guard let prefs = UserDefaults(suiteName: suite) else { return 0 }
+        defer {
+            prefs.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = InboxStore(directory: folder)
+        var passed = 0
+        do {
+            for source in Source.allCases {
+                var posted: String?
+                var withdrawn: String?
+                var removed = Set<UUID>()
+                let cutoff = Date().addingTimeInterval(3)
+                let later = InboxEntry(source: source, title: "New", subtitle: "", body: "",
+                                       date: cutoff.addingTimeInterval(1))
+                let snooze = InboxEntry(source: source, title: "Later", subtitle: "", body: "",
+                                        date: Date(), snoozedUntil: cutoff.addingTimeInterval(900))
+                try await store.insert(snooze)
+                let sample = source.bundleID + "|AW2|Demo|AW2||AW2|Check"
+                try await Delivery.receive(sample, enabled: true, store: store,
+                                           retract: { withdrawn = $0 }) { banner in
+                    posted = banner.id
+                    guard let id = Banner.entryID(banner.id) else { return }
+                    try await store.insert(later)
+                    try await Delivery.acknowledge(source, through: cutoff, store: store, defaults: prefs,
+                        delivered: { [(id, cutoff)] }, remove: { removed = $0 })
+                }
+                guard let posted, posted == withdrawn, let id = Banner.entryID(posted),
+                      removed == [id], try await store.entry(later.id)?.read == false,
+                      try await store.entry(snooze.id)?.isSnoozed(at: cutoff) == true,
+                      InboxHealth.lastClear(source, defaults: prefs)?.count == 1,
+                      InboxHealth.lastDelivery(source, defaults: prefs) != nil else { continue }
+                passed += 1
+            }
+        } catch { return passed }
+        return passed
+    }
+
     static func perform(mode: String) async {
         let center = UNUserNotificationCenter.current()
         if mode == "clear" { Delivery.clearSamples() }
         await InboxHealth.renewIfNeeded()
+        let verifiedSources = mode == "verify" ? await checkSources() : 0
         let snooze = mode == "verify" ? await checkReminder() : false
         func report(_ state: String) async -> [Source] {
             let settings = await center.notificationSettings()
@@ -164,6 +212,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 "snoozeChecked": mode == "verify", "snoozePassed": snooze,
                 "badges": settings.badgeSetting == .enabled, "quickActions": actions,
                 "expiryFound": InboxHealth.expiry != nil, "renewalScheduled": renewal,
+                "renewalLeadHours": InboxHealth.paired ? 24 : 48,
+                "healthRows": Source.allCases.count, "isolatedChecks": verifiedSources,
+                "sourcesWithClear": Source.allCases.filter { InboxHealth.lastClear($0) != nil }.count,
+                "sourcesWithDelivery": Source.allCases.filter { InboxHealth.lastDelivery($0) != nil }.count,
                 "currentMode": prefs?.mode.rawValue ?? "unavailable",
                 "time": Date().timeIntervalSince1970, "state": state,
                 "authorized": settings.authorizationStatus == .authorized,

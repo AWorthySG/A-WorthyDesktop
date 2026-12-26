@@ -1,29 +1,40 @@
 import AppKit
 import Combine
+import DesktopFeatures
 import SwiftUI
 
-/// Only the Mac explicitly paired with this installation has a local renewal config.
-/// The signed helper does Xcode work out of process. Nothing polls the phone between checks.
+/// The optional LaunchAgent and this controller use the same private records and worker lock.
 @MainActor
 final class InboxRenewalController: ObservableObject {
     private struct Report: Decodable {
         let checked, expiry, nextCheck: TimeInterval
         let ok: Bool
         let message: String
+        let status: String?
+        let reachable: Bool?
+        let reachabilityChecked, lastReachable, lastSuccess: TimeInterval?
     }
 
+    let indicator = InboxRenewalIndicator()
     private let folder: URL
     private let demo: Bool
     private var paused: URL { folder.appending(path: "paused") }
     private var timer: Timer?
+    private var files: DispatchSourceFileSystemObject?
     private var wake: AnyCancellable?
     private var retryAfter = Date.distantPast
     private var notice: NSPanel?
     private let alertKey = "inboxRenewalLastWarning"
+    private var report: Report?
+    private var probing = false
+    private var lastProbe = Date.distantPast
     var bell: URL { folder.appending(path: "bell.png") }
     let isConfigured: Bool
     @Published private(set) var enabled = false
     @Published private(set) var busy = false
+    @Published private(set) var background = false
+    @Published private(set) var installing = false
+    @Published private(set) var serviceError = false
     @Published private(set) var status = ""
     @Published private(set) var expiry: Date?
     @Published private(set) var lastCheck: Date?
@@ -34,14 +45,46 @@ final class InboxRenewalController: ObservableObject {
         folder = root.appending(path: "InboxRenewal", directoryHint: .isDirectory)
         isConfigured = FileManager.default.fileExists(atPath: folder.appending(path: "config.json").path)
         guard isConfigured else { return }
-        enabled = !FileManager.default.fileExists(atPath: paused.path)
         loadStatus()
         guard !demo else { return }
+        // Watch the directory because the worker replaces the file atomically.
+        let fd = open(folder.path, O_EVTONLY | O_CLOEXEC)
+        if fd >= 0 {
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+            source.setEventHandler { [weak self] in
+                Task { @MainActor in
+                    self?.loadStatus()
+                    self?.schedule()
+                }
+            }
+            source.setCancelHandler { close(fd) }
+            files = source
+            source.resume()
+        }
         wake = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
             .sink { [weak self] _ in
-                Task { @MainActor in self?.schedule() }
+                Task { @MainActor in
+                    self?.loadStatus()
+                    self?.schedule()
+                    self?.refreshService()
+                }
             }
+        refreshService()
         schedule()
+    }
+
+    func refreshService(install: Bool = false) {
+        guard !demo, isConfigured, !installing else { return }
+        installing = true
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                Self.run("inbox_service", install ? "--install" : "--refresh")
+            }.value
+            background = result == 0
+            serviceError = install && !background
+            installing = false
+            publish()
+        }
     }
 
     func setEnabled(_ on: Bool) {
@@ -49,86 +92,131 @@ final class InboxRenewalController: ObservableObject {
         do {
             if on {
                 try FileManager.default.removeItem(at: paused)
+                retryAfter = .distantPast
             } else {
                 try Data().write(to: paused, options: .atomic)
                 dismissWarning()
             }
-            enabled = on
             loadStatus()
             schedule()
         } catch {
             status = "Couldn’t save this setting. Check access to A-Worthy Desktop’s data folder."
+            publish()
         }
     }
 
+    private func publish() {
+        let state: InboxRenewalIndicator.State
+        if !enabled { state = .paused }
+        else if let report {
+            if report.expiry <= Date.now.timeIntervalSince1970 { state = .attention }
+            else if report.ok { state = .healthy }
+            else if report.status == "waiting" { state = .waiting }
+            else { state = .attention }
+        } else { state = .unknown }
+        let fresh = (report?.reachabilityChecked ?? 0) >= Date.now.timeIntervalSince1970 - 120
+        let seen = report?.lastReachable ?? report?.lastSuccess ?? (report?.ok == true ? report?.checked : nil)
+        indicator.snapshot = .init(state: state, message: status, expiry: expiry, checked: lastCheck,
+            nextCheck: enabled ? nextCheck : nil, reachable: fresh ? report?.reachable : nil,
+            lastSeen: seen.map(Date.init(timeIntervalSince1970:)), busy: busy || probing)
+    }
+
     private func loadStatus() {
+        defer { publish() }
+        enabled = !FileManager.default.fileExists(atPath: paused.path)
         guard let data = try? Data(contentsOf: folder.appending(path: "status.json")),
-              let report = try? JSONDecoder().decode(Report.self, from: data) else {
+              let latest = try? JSONDecoder().decode(Report.self, from: data) else {
             status = enabled ? "Waiting for the first check." : "Automatic renewal is off."
+            report = nil
+            expiry = nil
+            lastCheck = nil
             nextCheck = nil
             return
         }
-        expiry = Date(timeIntervalSince1970: report.expiry)
-        lastCheck = Date(timeIntervalSince1970: report.checked)
-        nextCheck = Date(timeIntervalSince1970: report.nextCheck)
-        status = enabled ? report.message : "Automatic renewal is off."
+        if latest.checked != report?.checked { retryAfter = .distantPast }
+        report = latest
+        expiry = Date(timeIntervalSince1970: latest.expiry)
+        lastCheck = Date(timeIntervalSince1970: latest.checked)
+        nextCheck = Date(timeIntervalSince1970: latest.nextCheck)
+        status = enabled ? latest.message : "Automatic renewal is off."
         guard enabled, !demo else { return }
-        if report.ok {
-            dismissWarning()
-        } else if report.expiry - Date().timeIntervalSince1970 <= 86_400 {
-            warnIfNeeded(report.message)
+        if latest.ok {
+            if notice != nil || UserDefaults.standard.object(forKey: alertKey) != nil { dismissWarning() }
+        } else if latest.expiry - Date().timeIntervalSince1970 <= 86_400 {
+            warnIfNeeded(latest.message)
         }
     }
 
     private func schedule() {
         timer?.invalidate()
-        guard !demo, isConfigured, enabled, !busy else { return }
+        guard !demo, isConfigured, enabled, !busy, !probing else { return }
         let due = max(nextCheck ?? .distantPast, retryAfter)
         if due <= Date.now {
             checkNow()
             return
         }
         let check = Timer(fire: due, interval: 0, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.schedule() }
+            Task { @MainActor in
+                self?.loadStatus()
+                self?.schedule()
+            }
         }
         check.tolerance = 60
         RunLoop.main.add(check, forMode: .common)
         timer = check
     }
 
-    func checkNow() {
-        guard !demo, isConfigured, enabled, !busy else { return }
-        timer?.invalidate()
-        busy = true
-        let previous = lastCheck
+    func probe() {
+        guard !demo, isConfigured, enabled, !busy, !probing else { return }
+        loadStatus()
+        guard Date.now.timeIntervalSince(lastProbe) > 30 else { return }
+        lastProbe = Date.now
+        probing = true
+        publish()
         Task {
-            let ran = await Task.detached(priority: .utility) { Self.runWorker() }.value
+            _ = await Task.detached(priority: .utility) { Self.run("inbox_renewal", "--probe") }.value
+            probing = false
             loadStatus()
-            // A damaged/missing helper or a second running instance must never spin.
-            if !ran || lastCheck == previous || (nextCheck ?? .distantPast) <= .now {
-                retryAfter = .now.addingTimeInterval(7200)
-                nextCheck = retryAfter
-                status = "Couldn’t run the check. Desktop will retry in two hours."
-                warnIfNeeded(status)
-            } else {
-                retryAfter = .distantPast
-            }
-            busy = false
             schedule()
         }
     }
 
-    nonisolated private static func runWorker() -> Bool {
-        guard let worker = Bundle.main.url(forResource: "inbox_renewal", withExtension: "py") else { return false }
+    func checkNow() {
+        guard !demo, isConfigured, enabled, !busy, !probing else { return }
+        timer?.invalidate()
+        busy = true
+        publish()
+        let previous = lastCheck
+        Task {
+            let code = await Task.detached(priority: .utility) { Self.run("inbox_renewal", "--check") }.value
+            loadStatus()
+            if code == 2 {
+                // A concurrent agent holds the lock. Its next status write reschedules us.
+                retryAfter = .now.addingTimeInterval(120)
+                status = "A background check is in progress."
+            } else if ![0, 1].contains(code) || lastCheck == previous || (nextCheck ?? .distantPast) <= .now {
+                retryAfter = .now.addingTimeInterval(7200)
+                nextCheck = retryAfter
+                status = "Couldn’t run the check. Desktop will retry in two hours."
+                if enabled, let expiry, expiry.timeIntervalSinceNow < 86_400 { warnIfNeeded(status) }
+            }
+            busy = false
+            publish()
+            schedule()
+        }
+    }
+
+    nonisolated private static func run(_ name: String, _ action: String) -> Int32 {
+        guard let worker = Bundle.main.url(forResource: name, withExtension: "py") else { return -1 }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        process.arguments = ["-I", "-B", worker.path, "--check"]
+        process.arguments = ["-I", "-B", worker.path, action]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return false }
+        do { try process.run() } catch { return -1 }
         process.waitUntilExit()
-        return process.terminationReason == .exit && [0, 1].contains(process.terminationStatus)
+        return process.terminationReason == .exit ? process.terminationStatus : -1
     }
 
     // A non-activating reminder works even without macOS notification permission.

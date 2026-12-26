@@ -9,13 +9,14 @@
 5. **A picture for each desktop** sets a still picture on desktops 1 to 3 as you open them. It needs one display, **Show on all Spaces** turned off, and a still picture as the current wallpaper of each desktop. Check on the audited Mac that each desktop keeps its own picture, and that every desktop gets its earlier picture back after you turn the switch off and open it. See [Workspace docks](workspace-docks.md#a-picture-for-each-desktop).
 6. In **Restore**, restore saved app and desktop changes. A conflict leaves its backup in place and appears in the recovery list. Complete any guided steps there, including when the original native setting must be reselected in System Settings. Widgets can be removed through the widget gallery.
 
-## Set up page (0.3.0)
+## Set up page and Inbox (0.3.1)
 
 1. Open **Set up**. Features that are already on show **On** and cannot be unticked there.
 2. Untick one feature, press **Set up my desktop** and read the confirmation. It lists only the ticked features that are off.
 3. Press **Turn on**. The message at the top names what was turned on. The unticked feature stays off.
 4. **A picture for each desktop** needs at least one chosen picture. It stays unavailable while the single themed wallpaper is applied.
-5. Compare the version and folder under **This copy of the app** with the copy you meant to open.
+5. Compare the version and folder under **This copy of the app** with the copy you meant to open. If paired, **Manage iPhone renewal** opens Companion. The wallpaper controls link to Desktop surfaces when locked.
+6. Verify that the Inbox bell beside Wi-Fi opens renewal details. Check the version and next check in Companion after an in-place upgrade. The separate background job and the login item are independent.
 
 ## A-Worthy top bar
 

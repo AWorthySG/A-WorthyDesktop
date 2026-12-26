@@ -114,8 +114,18 @@ public final class DesktopWallpaperSwitcher {
                     backup = try original(at: current.url, options: current.options, desktop: desktop)
                 }
                 next.record(.show(picture), desktop: desktop, showing: showing, backup: backup)
+                let previous = settings
                 try save(next)
-                try desk.show(target, options: current.options)
+                do {
+                    try desk.show(target, options: current.options)
+                } catch {
+                    // Save before switching for crash recovery. If the replacement didn't take,
+                    // keep the last successful picture and its original backup for undo or retry.
+                    if let visible = try? desk.showing(), known(visible.url, desktop: desktop) != picture {
+                        try save(previous)
+                    }
+                    throw error
+                }
             case let .putBack(original):
                 let earlier = try restorable(original, desktop: desktop)
                 try desk.show(earlier.url, options: earlier.options)
