@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 /// One system-wide presentation observer for the two persistent desktop panels.
 /// A regular maximised window can fill the usable frame, even with both auto-hide
@@ -51,6 +52,8 @@ final class DesktopPanelVisibility: NSObject {
     private var observation: NSKeyValueObservation?
     private var pending: Task<Void, Never>?
     private var lastHidden: Bool?
+    private var windowCheck: Task<Void, Never>?
+    private let focusedWindow = FullScreenWindowReader()
 
     init(apply: @escaping @MainActor (Bool) -> Void) {
         self.apply = apply
@@ -81,8 +84,8 @@ final class DesktopPanelVisibility: NSObject {
     }
 
     @objc private func frontAppChanged() {
-        // A full-screen app may close or be hidden as the Space settles.
-        if lastHidden == true { refresh() }
+        // Focus can settle after the Space notification, including on entry.
+        refresh()
     }
 
     @objc private func environmentChanged() {
@@ -101,11 +104,65 @@ final class DesktopPanelVisibility: NSObject {
         }
     }
 
+    enum Action: Equatable {
+        case show, hide, checkFocus
+    }
+
+    // A newly created full-screen Space can be absent from the saved list for
+    // the entire transition. An unknown desktop alone must never hide the UI.
+    nonisolated static func action(systemFullScreen: Bool, canReadFocus: Bool,
+                                   desktop: @autoclosure () -> Int?) -> Action {
+        if systemFullScreen { return .hide }
+        if canReadFocus && desktop() == nil { return .checkFocus }
+        return .show
+    }
+
     private func refresh(reposition: Bool = false) {
-        let hidden = Self.shouldHide(for: NSApplication.shared.currentSystemPresentationOptions)
+        windowCheck?.cancel()
+        windowCheck = nil
+        let systemFullScreen = Self.shouldHide(for: NSApplication.shared.currentSystemPresentationOptions)
             || DesktopSpaceObserver.hasVisibleFullScreen()
+        let front = NSWorkspace.shared.frontmostApplication
+        // Only use the focused window when there is no ambiguity about which
+        // display it belongs to. Never prompt for Accessibility here.
+        let canReadFocus = NSScreen.screens.count == 1 && front?.activationPolicy == .regular
+            && front?.processIdentifier != ProcessInfo.processInfo.processIdentifier && AXIsProcessTrusted()
+        switch Self.action(systemFullScreen: systemFullScreen, canReadFocus: canReadFocus,
+                           desktop: DesktopSpaceObserver.currentDesktop()) {
+        case .show: present(hidden: false, reposition: reposition)
+        case .hide: present(hidden: true, reposition: reposition)
+        case .checkFocus:
+            guard let pid = front?.processIdentifier else { return }
+            windowCheck = Task { [weak self, focusedWindow] in
+                let fullScreen = await focusedWindow.isFullScreen(pid)
+                guard !Task.isCancelled, let self,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                self.present(hidden: fullScreen, reposition: reposition)
+            }
+        }
+    }
+
+    private func present(hidden: Bool, reposition: Bool) {
         guard hidden != lastHidden || (reposition && !hidden) else { return }
         lastHidden = hidden
         apply(hidden)
+    }
+}
+
+/// A slow app must never block the two desktop panels. Read only the focused
+/// window's full-screen flag, never its title or contents.
+private actor FullScreenWindowReader {
+    func isFullScreen(_ pid: pid_t) -> Bool {
+        guard !Task.isCancelled else { return false }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID(), !Task.isCancelled else { return false }
+        let window = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(window, 0.15)
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &value) == .success
+            && (value as? Bool) == true
     }
 }

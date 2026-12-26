@@ -96,3 +96,19 @@ import Testing
         #expect(!DesktopPanelVisibility.shouldHide(for: mode))
     }
 }
+
+@Test func missingFullScreenSpaceUsesFocusedWindowOnlyWhenAvailable() {
+    #expect(DesktopPanelVisibility.action(systemFullScreen: false, canReadFocus: true, desktop: nil) == .checkFocus)
+    for desktop in 1...3 {
+        #expect(DesktopPanelVisibility.action(systemFullScreen: false, canReadFocus: true, desktop: desktop) == .show)
+    }
+}
+
+@Test func systemFullScreenAndUnavailableFocusSkipDesktopLookup() {
+    func unexpected() -> Int? {
+        Issue.record("Should not inspect visible windows")
+        return nil
+    }
+    #expect(DesktopPanelVisibility.action(systemFullScreen: true, canReadFocus: true, desktop: unexpected()) == .hide)
+    #expect(DesktopPanelVisibility.action(systemFullScreen: false, canReadFocus: false, desktop: unexpected()) == .show)
+}
