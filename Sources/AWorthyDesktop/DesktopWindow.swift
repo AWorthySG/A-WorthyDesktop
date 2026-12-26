@@ -314,7 +314,8 @@ struct DesktopWindow: View {
                             .font(DesktopTypography.font(12, weight: 700))
                         Button("Review wallpaper") { model.previewWallpaper(scheme) }
                             .buttonStyle(StickerButton(design: design, primary: true))
-                            .disabled(!model.desktopActionsUnlocked || !model.oneSpaceConfirmed)
+                            .disabled(!model.desktopActionsUnlocked || !model.oneSpaceConfirmed ||
+                                      model.desktopWallpapers.enabled || model.desktopWallpapers.hasChanges)
                     }
                 }
                 StickerCard(design: design) {
@@ -330,6 +331,9 @@ struct DesktopWindow: View {
                             .disabled(!model.desktopActionsUnlocked || model.selectedFolder == nil)
                     }
                 }
+            }
+            StickerCard(design: design) {
+                DesktopWallpapersView(model: model, design: design)
             }
             StickerCard(design: design) {
                 GuidedSettingsView(model: model, design: design)
@@ -372,8 +376,16 @@ struct DesktopWindow: View {
                 VStack(alignment: .leading, spacing: 10) {
                     CardTitle(title: "Saved changes", symbol: "clock.arrow.circlepath", design: design, mascot: "mascot-resource_library")
                     FeatureRecoveryStatus(controller: model.features,
-                                          hasOtherChanges: !model.outstanding.isEmpty || !model.pendingRecovery.isEmpty,
+                                          hasOtherChanges: !model.outstanding.isEmpty || !model.pendingRecovery.isEmpty ||
+                                              model.desktopWallpapers.enabled || model.desktopWallpapers.hasChanges,
                                           design: design)
+                    if model.desktopWallpapers.enabled {
+                        Label("A picture for each desktop", systemImage: "checkmark.shield")
+                    }
+                    ForEach(model.desktopWallpapers.awaitingReturn, id: \.self) { desktop in
+                        Label("Desktop \(desktop) gets its earlier picture back when you next open it",
+                              systemImage: "clock.arrow.circlepath")
+                    }
                     ForEach(model.outstanding, id: \.self) { target in
                         Label(model.title(for: target), systemImage: "checkmark.shield")
                     }

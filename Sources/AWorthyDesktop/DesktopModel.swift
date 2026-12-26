@@ -4,6 +4,7 @@ import DesktopFeatures
 import DesktopIntegrations
 import DesktopPresentation
 import SwiftUI
+import UniformTypeIdentifiers
 import WidgetKit
 
 struct DesktopPreferences: Codable {
@@ -98,6 +99,8 @@ final class DesktopModel: ObservableObject {
     @Published var preview: ManagedPreview?
     @Published var desktopActionsUnlocked = false
     @Published var oneSpaceConfirmed = false
+    @Published private(set) var desktopWallpapers = DesktopWallpapers()
+    @Published private(set) var desktopWallpaperNote: String?
 
     let inboxRenewal: InboxRenewalController
     let features: DesktopFeaturesController
@@ -106,6 +109,9 @@ final class DesktopModel: ObservableObject {
     let isDemo: Bool
     private let root: URL
     private let wallpaper: WallpaperAdapter
+    /// Absent in preview mode, which never changes the desktop.
+    private let desktopPictures: DesktopWallpaperSwitcher?
+    private var watchingDesktops = false
     private let folderIcon = FolderIconAdapter()
     private let guided: GuidedSettingsStore
     private let preferences: PreferenceAdapter
@@ -119,6 +125,10 @@ final class DesktopModel: ObservableObject {
         self.isDemo = demo
         inboxRenewal = InboxRenewalController(root: root, demo: demo)
         wallpaper = WallpaperAdapter(mediaDirectory: root.appendingPathComponent("Wallpapers"))
+        desktopPictures = demo ? nil : DesktopWallpaperSwitcher(
+            storageURL: root.appendingPathComponent("desktop-wallpapers.json"),
+            mediaDirectory: root.appendingPathComponent("Wallpapers")
+        )
         guided = GuidedSettingsStore(directory: root.appendingPathComponent("Guided"))
         preferences = PreferenceAdapter(url: root.appendingPathComponent("appearance.json"))
         let bundledPack = bundledDirectory.flatMap { try? ThemePack.load(from: $0) }
@@ -172,6 +182,53 @@ final class DesktopModel: ObservableObject {
                 WidgetCenter.shared.reloadTimelines(ofKind: AgendaBridge.kind)
                 WidgetCenter.shared.reloadTimelines(ofKind: AgendaBridge.nextLessonKind)
             }
+        }
+        desktopPictures?.onChange = { [weak self] in self?.refreshDesktopWallpapers() }
+        refreshDesktopWallpapers()
+    }
+
+    /// Keeps the published copy current and watches desktop changes only while a picture may need changing.
+    private func refreshDesktopWallpapers() {
+        guard let desktopPictures else { return }
+        if desktopWallpapers != desktopPictures.settings { desktopWallpapers = desktopPictures.settings }
+        if desktopWallpaperNote != desktopPictures.note { desktopWallpaperNote = desktopPictures.note }
+        let needed = desktopWallpapers.enabled || desktopWallpapers.hasChanges
+        guard needed != watchingDesktops else { return }
+        watchingDesktops = needed
+        if needed {
+            features.watchDesktops { [weak self] desktop in self?.openedDesktop(desktop) }
+        } else {
+            features.stopWatchingDesktops()
+        }
+    }
+
+    private func openedDesktop(_ desktop: Int?) {
+        desktopPictures?.visit(desktop)
+        features.desktopPictureChanged()
+    }
+
+    func setDesktopWallpapers(_ enabled: Bool) {
+        perform {
+            guard let desktopPictures, desktopActionsUnlocked else { throw ModelError.desktopControlsLocked }
+            if enabled, hasWallpaperChanges { throw ModelError.themedWallpaperApplied }
+            try desktopPictures.setEnabled(enabled)
+            openedDesktop(features.currentDesktop)
+        }
+    }
+
+    func chooseDesktopPicture(_ desktop: Int) {
+        guard let desktopPictures, desktopActionsUnlocked, let url = choosePicture() else { return }
+        perform {
+            try desktopPictures.choose(imageAt: url, for: desktop)
+            openedDesktop(features.currentDesktop)
+        }
+    }
+
+    func removeDesktopPicture(_ desktop: Int) {
+        perform {
+            guard let desktopPictures, desktopActionsUnlocked else { throw ModelError.desktopControlsLocked }
+            try desktopPictures.removePicture(for: desktop)
+            openedDesktop(features.currentDesktop)
         }
     }
 
@@ -266,6 +323,7 @@ final class DesktopModel: ObservableObject {
     func previewWallpaper(_ scheme: ColorScheme) {
         perform {
             guard desktopActionsUnlocked, oneSpaceConfirmed, !isDemo else { throw ModelError.desktopConfirmation }
+            guard !desktopWallpapers.enabled, !desktopWallpapers.hasChanges else { throw ModelError.desktopPicturesInUse }
             try wallpaper.confirmSingleDesktopSpace()
             let mode = appearance.resolve(scheme)
             guard let image = resource("wallpaper-" + mode.rawValue) else { throw ModelError.missingAsset }
@@ -309,9 +367,15 @@ final class DesktopModel: ObservableObject {
             issues = try transactionStore().restoreOriginals()
             try reloadPreferences()
             try features.restoreOriginals()
+            if let desktopPictures {
+                try desktopPictures.setEnabled(false)
+                openedDesktop(features.currentDesktop)
+            }
             try updateWidget()
             let guidedRestores = guidedRecords.filter { $0.stage != .restored }
-            if issues.isEmpty {
+            if issues.isEmpty, !desktopWallpapers.awaitingReturn.isEmpty {
+                status = "App-managed appearance restored. Each remaining desktop gets its earlier picture back when you next open it."
+            } else if issues.isEmpty {
                 status = guidedRestores.isEmpty ? "Original appearance restored." :
                     "App-managed appearance restored. Finish the guided steps below."
             } else {
@@ -338,7 +402,8 @@ final class DesktopModel: ObservableObject {
 
     func openSettings() { perform { try guided.openSystemSettings() } }
     var hasManagedDesktopChanges: Bool {
-        (outstanding + pendingRecovery).contains { $0.kind == WallpaperAdapter.kind || $0.kind == FolderIconAdapter.kind }
+        desktopWallpapers.enabled || desktopWallpapers.hasChanges ||
+            (outstanding + pendingRecovery).contains { $0.kind == WallpaperAdapter.kind || $0.kind == FolderIconAdapter.kind }
     }
 
     var hasWallpaperChanges: Bool {
@@ -434,6 +499,18 @@ final class DesktopModel: ObservableObject {
         catch { status = error.localizedDescription }
     }
 
+    private func choosePicture() -> URL? {
+        guard !isDemo else { return nil }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.png, .jpeg, .heic]
+        panel.prompt = "Choose Picture"
+        panel.message = "Choose a still PNG, JPEG or HEIC picture."
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     private func chooseDirectory(prompt: String, message: String) -> URL? {
         guard !isDemo else { return nil }
         let panel = NSOpenPanel()
@@ -448,6 +525,7 @@ final class DesktopModel: ObservableObject {
 
 private enum ModelError: LocalizedError {
     case desktopConfirmation, missingAsset, missingFolder, storageUnavailable, preferenceWriteFailed
+    case desktopControlsLocked, themedWallpaperApplied, desktopPicturesInUse
 
     var errorDescription: String? {
         switch self {
@@ -456,6 +534,9 @@ private enum ModelError: LocalizedError {
         case .missingFolder: "Choose a folder first."
         case .storageUnavailable: "The local transaction store is unavailable."
         case .preferenceWriteFailed: "The appearance could not be saved. Review the recovery record."
+        case .desktopControlsLocked: "Enable desktop controls before changing desktop pictures."
+        case .themedWallpaperApplied: "Restore the themed wallpaper first. It was applied to every desktop."
+        case .desktopPicturesInUse: "Turn off A picture for each desktop first, and open each desktop once so its earlier picture returns."
         }
     }
 }
