@@ -429,6 +429,19 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         modify { $0.dockAutoHide = autoHide ? true : nil }
     }
 
+    /// Turns on several features with one save. A false value leaves that feature as it is.
+    /// Lessons means today's agenda and the notification before a lesson.
+    public func turnOn(dock: Bool, topBar: Bool, lessons: Bool) {
+        modify {
+            if dock { $0.dockVisible = true }
+            if topBar { $0.topBarVisible = true }
+            if lessons {
+                $0.agendaVisible = true
+                $0.lessonNudges = true
+            }
+        }
+    }
+
     public func setWatermarkVisible(_ visible: Bool) {
         modify { $0.watermarkVisible = visible ? true : nil }
     }

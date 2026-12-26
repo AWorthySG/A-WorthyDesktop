@@ -54,6 +54,28 @@ import DesktopCore
 }
 
 @MainActor
+@Test func turningOnSeveralFeaturesKeepsTheRestAndRestores() throws {
+    let directory = try makeTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "features.json")
+    let controller = DesktopFeaturesController(storageURL: file, demoMode: true)
+
+    controller.setDockVisible(true)
+    controller.turnOn(dock: false, topBar: true, lessons: false)
+    #expect(controller.dockVisible)
+    #expect(controller.topBarVisible)
+    #expect(!controller.agendaVisible)
+
+    controller.turnOn(dock: true, topBar: true, lessons: true)
+    let reopened = DesktopFeaturesController(storageURL: file, demoMode: true)
+    #expect(reopened.dockVisible && reopened.topBarVisible && reopened.agendaVisible && reopened.lessonNudges)
+    #expect(!reopened.autoModes)
+
+    try reopened.restoreOriginals()
+    #expect(!reopened.dockVisible && !reopened.topBarVisible && !reopened.agendaVisible && !reopened.lessonNudges)
+}
+
+@MainActor
 @Test func companionStickerSurvivesReopeningAndRestoresTheDefault() throws {
     let directory = try makeTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }

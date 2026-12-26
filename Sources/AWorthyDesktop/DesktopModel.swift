@@ -47,6 +47,7 @@ struct ManagedPreview: Identifiable {
 }
 
 enum DesktopPage: String, CaseIterable, Identifiable {
+    case setup = "Set up"
     case themes = "Themes"
     case surfaces = "Desktop surfaces"
     case launcher = "Launcher"
@@ -57,6 +58,7 @@ enum DesktopPage: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .setup: "checklist"
         case .themes: "paintpalette"
         case .surfaces: "macwindow"
         case .launcher: "square.grid.2x2"
@@ -68,6 +70,7 @@ enum DesktopPage: String, CaseIterable, Identifiable {
     /// The theme mascot icon for this page; `symbol` stands in when the theme has none.
     var sticker: String {
         switch self {
+        case .setup: "mascot-settings"
         case .themes: "mascot-subjects"
         case .surfaces: "mascot-home"
         case .launcher: "mascot-search"
@@ -107,6 +110,8 @@ final class DesktopModel: ObservableObject {
     let bundledDirectory: URL?
     private let bundledStickerURLs: [String: URL]
     let isDemo: Bool
+    /// Nil when the app runs outside a bundle.
+    let version = AppVersion(info: Bundle.main.infoDictionary ?? [:])
     private let root: URL
     private let wallpaper: WallpaperAdapter
     /// Absent in preview mode, which never changes the desktop.
@@ -185,6 +190,45 @@ final class DesktopModel: ObservableObject {
         }
         desktopPictures?.onChange = { [weak self] in self?.refreshDesktopWallpapers() }
         refreshDesktopWallpapers()
+        // A copy with nothing turned on opens where everything can be turned on.
+        if setupState.on.isEmpty { page = .setup }
+    }
+
+    var setupState: DesktopSetup.State {
+        var on = Set<DesktopSetup.Feature>()
+        if features.dockVisible { on.insert(.dock) }
+        if features.topBarVisible { on.insert(.topBar) }
+        if features.agendaVisible && features.lessonNudges { on.insert(.lessons) }
+        if desktopWallpapers.enabled { on.insert(.wallpapers) }
+        return DesktopSetup.State(on: on,
+                                  hasPicture: DesktopWallpapers.numbers.contains { desktopWallpapers.picture(for: $0) != nil },
+                                  hasThemedWallpaper: hasWallpaperChanges)
+    }
+
+    /// Turns on what the user ticked. The page asks for confirmation first, so this does not need
+    /// the desktop controls to be unlocked.
+    func setUpDesktop(_ setup: DesktopSetup) {
+        perform {
+            guard !isDemo else { throw ModelError.previewOnly }
+            let changes = setup.changes(from: setupState)
+            features.turnOn(dock: changes.contains(.dock), topBar: changes.contains(.topBar),
+                            lessons: changes.contains(.lessons))
+            var problem: String?
+            if changes.contains(.wallpapers), let desktopPictures {
+                do {
+                    try desktopPictures.setEnabled(true)
+                    openedDesktop(features.currentDesktop)
+                    refreshDesktopWallpapers()
+                } catch {
+                    problem = error.localizedDescription
+                }
+            }
+            // Report what is on now, because one feature can fail after another has started.
+            let turnedOn = changes.filter(setupState.on.contains)
+            let result = turnedOn.isEmpty ? "Nothing was turned on." :
+                "Turned on: " + turnedOn.map(\.title).joined(separator: ", ") + "."
+            status = [result, problem].compactMap { $0 }.joined(separator: " ")
+        }
     }
 
     /// Keeps the published copy current and watches desktop changes only while a picture may need changing.
@@ -217,7 +261,9 @@ final class DesktopModel: ObservableObject {
     }
 
     func chooseDesktopPicture(_ desktop: Int) {
-        guard let desktopPictures, desktopActionsUnlocked, let url = choosePicture() else { return }
+        // While the pictures are off, choosing one only saves it. No desktop changes until they are on.
+        guard let desktopPictures, desktopActionsUnlocked || !desktopWallpapers.enabled,
+              let url = choosePicture() else { return }
         perform {
             try desktopPictures.choose(imageAt: url, for: desktop)
             openedDesktop(features.currentDesktop)
@@ -226,7 +272,9 @@ final class DesktopModel: ObservableObject {
 
     func removeDesktopPicture(_ desktop: Int) {
         perform {
-            guard let desktopPictures, desktopActionsUnlocked else { throw ModelError.desktopControlsLocked }
+            guard let desktopPictures, desktopActionsUnlocked || !desktopWallpapers.enabled else {
+                throw ModelError.desktopControlsLocked
+            }
             try desktopPictures.removePicture(for: desktop)
             openedDesktop(features.currentDesktop)
         }
@@ -525,7 +573,7 @@ final class DesktopModel: ObservableObject {
 
 private enum ModelError: LocalizedError {
     case desktopConfirmation, missingAsset, missingFolder, storageUnavailable, preferenceWriteFailed
-    case desktopControlsLocked, themedWallpaperApplied, desktopPicturesInUse
+    case desktopControlsLocked, themedWallpaperApplied, desktopPicturesInUse, previewOnly
 
     var errorDescription: String? {
         switch self {
@@ -534,6 +582,7 @@ private enum ModelError: LocalizedError {
         case .missingFolder: "Choose a folder first."
         case .storageUnavailable: "The local transaction store is unavailable."
         case .preferenceWriteFailed: "The appearance could not be saved. Review the recovery record."
+        case .previewOnly: "Preview mode does not change the desktop."
         case .desktopControlsLocked: "Enable desktop controls before changing desktop pictures."
         case .themedWallpaperApplied: "Restore the themed wallpaper first. It was applied to every desktop."
         case .desktopPicturesInUse: "Turn off A picture for each desktop first, and open each desktop once so its earlier picture returns."
