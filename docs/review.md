@@ -9,6 +9,14 @@
 5. **A picture for each desktop** sets a still picture on desktops 1 to 3 as you open them. It needs one display, **Show on all Spaces** turned off, and a still picture as the current wallpaper of each desktop. Check on the audited Mac that each desktop keeps its own picture, and that every desktop gets its earlier picture back after you turn the switch off and open it. See [Workspace docks](workspace-docks.md#a-picture-for-each-desktop).
 6. In **Restore**, restore saved app and desktop changes. A conflict leaves its backup in place and appears in the recovery list. Complete any guided steps there, including when the original native setting must be reselected in System Settings. Widgets can be removed through the widget gallery.
 
+## Set up page (0.3.0)
+
+1. Open **Set up**. Features that are already on show **On** and cannot be unticked there.
+2. Untick one feature, press **Set up my desktop** and read the confirmation. It lists only the ticked features that are off.
+3. Press **Turn on**. The message at the top names what was turned on. The unticked feature stays off.
+4. **A picture for each desktop** needs at least one chosen picture. It stays unavailable while the single themed wallpaper is applied.
+5. Compare the version and folder under **This copy of the app** with the copy you meant to open.
+
 ## A-Worthy top bar
 
 In **Companion**, enable **Show A-Worthy top bar**. The app places its own Nunito strip below the macOS menu bar with network and battery status, a clock, launcher search and a shortcut to the A-Worthy Theme Manager. The strip floats over normal windows. It steps aside when you point at a window underneath it. Check the six shortcuts, the workspace menu, battery and clock in light and dark appearances. On a MacBook with an automatically hidden menu bar, check both sides of the camera gap. The menu bar item has a separate toggle. Use **Restore original appearance** to restore your saved A-Worthy controls.
