@@ -154,6 +154,7 @@ final class WindowProjectManager: ObservableObject {
         var change = settings
         action(&change)
         do {
+            if Bundle.main.bundleIdentifier == "sg.aworthy.desktop" { WorkspaceSnapshots.shared.checkpoint("Before editing layouts") }
             try change.save(to: file)
             settings = change
             message = ""
@@ -184,14 +185,14 @@ final class WindowProjectManager: ObservableObject {
         return layout.frame(for: window, resizable: true)
     }
 
-    private func current() -> WindowArea? {
+    func current() -> WindowArea? {
         guard !DesktopPanelVisibility.shouldHide(for: NSApp.currentSystemPresentationOptions),
               !DesktopSpaceObserver.hasVisibleFullScreen(), let screen = NSScreen.screens.first else { return nil }
         return WindowArea(desktop: DesktopSpaceObserver.currentDesktop(), mainTop: screen.frame.maxY,
                           display: screen.frame, visible: screen.visibleFrame, launcher: launcher)
     }
 
-    private func visible(in space: WindowArea) -> [DesktopWindow] {
+    func visible(in space: WindowArea) -> [DesktopWindow] {
         DesktopWindow.visible(mainTop: space.mainTop, display: space.display, excluding: Set(settings.excluded.keys))
     }
 
@@ -219,6 +220,12 @@ final class WindowProjectManager: ObservableObject {
         let layout = visible(in: space).filter { bundles.contains($0.bundle) }.map { SavedWindow($0, in: space.area) }
         message = layout.isEmpty ? "Open a selected app on this desktop before capturing." : ""
         return layout
+    }
+
+    func snap(_ window: DesktopWindow, to target: CGRect, on space: WindowArea) {
+        guard !busy, space.area.contains(target), current()?.desktop == space.desktop,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == window.pid else { return }
+        run { await self.apply([(window, target)], space: space) }
     }
 
     func arrange() {

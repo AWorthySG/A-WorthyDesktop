@@ -275,7 +275,7 @@ private struct ClaudeHeader: View {
             HStack(spacing: 9) {
                 Image(systemName: header.expanded ? "chevron.down" : "chevron.right")
                     .font(.system(size: 11, weight: .bold)).frame(width: 12)
-                Image(systemName: isDay ? "calendar" : "folder.fill")
+                Image(systemName: header.key.versionFolder != nil ? "doc.on.doc.fill" : isDay ? "calendar" : "folder.fill")
                     .font(.system(size: isDay ? 15 : 19, weight: .semibold))
                     .foregroundStyle(isDay ? style.label.color : style.folder.color)
                     .frame(width: isDay ? 19 : 34, height: isDay ? 23 : 34)

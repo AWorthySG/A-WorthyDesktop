@@ -80,7 +80,8 @@ public enum DockReadingSize: String, CaseIterable, Sendable {
     case standard = "Standard", large = "Large", extraLarge = "Extra large"
 
     public var width: CGFloat {
-        switch self { case .standard: 108; case .large: 120; case .extraLarge: 132 }
+        let base: CGFloat = switch self { case .standard: 108; case .large: 120; case .extraLarge: 132 }
+        return base * DesktopReadability.factor
     }
 
     public var font: CGFloat {
@@ -90,7 +91,7 @@ public enum DockReadingSize: String, CaseIterable, Sendable {
     /// Two shared controls (Shitbox and More), plus the original Bin if installed.
     /// On narrow screens keep the controls and put overflow in More. Never shrink individual captions.
     public func capacity(screenWidth: CGFloat, hasBin: Bool) -> Int {
-        let slots = Int(max(0, screenWidth - 48) / (width + 8))
+        let slots = Int(max(0, screenWidth - 48 * DesktopReadability.factor) / (width + 8 * DesktopReadability.factor))
         return min(8, max(0, slots - (hasBin ? 3 : 2)))
     }
 }

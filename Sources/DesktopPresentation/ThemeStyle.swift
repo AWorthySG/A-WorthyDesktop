@@ -68,6 +68,7 @@ public enum DesktopTypography {
     public static var isBundled: Bool { baseFont != nil }
 
     public static func font(_ size: CGFloat, weight: Int = 400) -> Font {
+        let size = size * DesktopReadability.factor
         guard let baseFont else {
             return .system(size: size, weight: weight >= 800 ? .heavy : weight >= 600 ? .semibold : .regular,
                            design: .rounded)

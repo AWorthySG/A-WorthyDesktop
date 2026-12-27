@@ -51,15 +51,15 @@ public final class SmartLauncherPreferences: ObservableObject {
         static func pins(_ layout: DockWorkspace) -> String { "LauncherStrip.pins." + layout.rawValue }
     }
 
-    @Published var follow: Bool { didSet { defaults.set(follow, forKey: Key.follow) } }
-    @Published public var compact: Bool { didSet { defaults.set(compact, forKey: Key.compact) } }
-    @Published public var gradients: Bool { didSet { defaults.set(gradients, forKey: Key.gradients) } }
-    @Published public var timeOfDay: Bool { didSet { defaults.set(timeOfDay, forKey: Key.time) } }
-    @Published public var animations: Bool { didSet { defaults.set(animations, forKey: Key.animations) } }
-    @Published var icons: Int { didSet { defaults.set(icons, forKey: Key.icons) } }
-    @Published var captions: Int { didSet { defaults.set(captions, forKey: Key.captions) } }
+    @Published var follow: Bool { didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(follow, forKey: Key.follow) } }
+    @Published public var compact: Bool { didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(compact, forKey: Key.compact) } }
+    @Published public var gradients: Bool { didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(gradients, forKey: Key.gradients) } }
+    @Published public var timeOfDay: Bool { didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(timeOfDay, forKey: Key.time) } }
+    @Published public var animations: Bool { didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(animations, forKey: Key.animations) } }
+    @Published var icons: Int { didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(icons, forKey: Key.icons) } }
+    @Published var captions: Int { didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(captions, forKey: Key.captions) } }
     @Published private var pins: [DockWorkspace: [String]] = [:]
-    public var iconSide: CGFloat { compact ? 44 : CGFloat(icons) }
+    public var iconSide: CGFloat { (compact ? 44 : CGFloat(icons)) * DesktopReadability.factor }
     public var captionSize: CGFloat { compact ? 14 : CGFloat(captions) }
 
     init(defaults: UserDefaults = .standard) {
@@ -93,12 +93,14 @@ public final class SmartLauncherPreferences: ObservableObject {
             row.swapAt(previous, position)
         } else { row[position] = pin }
         pins[layout] = row
+        WorkspaceSnapshots.beforeEditing(defaults)
         defaults.set(row, forKey: Key.pins(layout))
         return true
     }
 
     func reset(_ layout: DockWorkspace) {
         pins.removeValue(forKey: layout)
+        WorkspaceSnapshots.beforeEditing(defaults)
         defaults.removeObject(forKey: Key.pins(layout))
     }
 
@@ -298,7 +300,7 @@ public struct SmartLauncherControls: View {
             Toggle("Compact layout", isOn: $style.compact)
             VStack(spacing: 6) {
                 Stepper("Launcher icons  ·  \(Int(style.iconSide)) pt", value: $style.icons, in: 44...56, step: 2)
-                Stepper("Launcher text  ·  \(Int(style.captionSize)) pt", value: $style.captions, in: 14...18)
+                Stepper("Launcher text  ·  \(Int((style.captionSize * DesktopReadability.factor).rounded())) pt", value: $style.captions, in: 14...18)
             }.disabled(style.compact)
             Toggle("Pastel gradients by desktop", isOn: $style.gradients)
             Toggle("Vary the colours in the morning, afternoon and evening", isOn: $style.timeOfDay)

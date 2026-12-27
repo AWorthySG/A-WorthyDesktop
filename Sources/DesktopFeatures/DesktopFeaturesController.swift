@@ -172,6 +172,21 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         var current = Preferences()
     }
 
+    static func validateSnapshot(_ data: Data) throws {
+        guard try JSONDecoder().decode(Settings.self, from: data).version == 1 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+    }
+
+    static func snapshotPreferences(_ incoming: Data?, preserving current: Data?) throws -> Data? {
+        guard let current else { return incoming }
+        var active = try JSONDecoder().decode(Settings.self, from: current)
+        var preferences = try incoming.map { try JSONDecoder().decode(Settings.self, from: $0).current } ?? Preferences()
+        preferences.launchAtLogin = active.current.launchAtLogin
+        active.current = preferences
+        return try JSONEncoder().encode(active)
+    }
+
     private enum FeatureError: LocalizedError {
         case invalidStorage, appLimit, invalidApplication, invalidIcon, missingMascot, unavailableApplication, demo
         case shortcutLimit, unavailableShortcut, unknownMode, lastShortcut
@@ -229,6 +244,17 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             notice = nil
             statusPopover?.performClose(nil)
         }
+    }
+
+    public func repairIfNeeded(on desktop: Int) -> Bool {
+        guard !demoMode, dockVisible, topBarVisible, NSEvent.pressedMouseButtons == 0,
+              NSScreen.screens.count == 1, !NSApp.isHidden, currentDesktop == desktop,
+              !DesktopPanelVisibility.shouldHide(for: NSApp.currentSystemPresentationOptions),
+              !DesktopSpaceObserver.hasVisibleFullScreen() else { return false }
+        // Re-register existing panels only. Never run system Dock setup, launch
+        // apps, change a Space, or focus the manager as part of recovery.
+        panelVisibility?.repair()
+        return panelVisibility != nil
     }
 
     public func repairPanels() {
@@ -399,7 +425,10 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
                                      renewal: renewal)
         super.init()
         if !demoMode {
+            DesktopReadability.load()
             DesktopPrivacy.shared.start()
+            QuickClipboard.shared.start()
+            WindowSnapController.shared.start()
             NotificationCenter.default.addObserver(self, selector: #selector(privacyChanged),
                 name: .desktopPrivacyChanged, object: nil)
             panelVisibility = DesktopPanelVisibility { [weak self] hidden in
@@ -970,6 +999,7 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
             var next = settings
             next.current = next.original
             try save(next)
+            if !demoMode { QuickClipboard.shared.disable() }
             statusPopover?.performClose(nil)
             launcherWindow?.orderOut(nil)
         } catch {
@@ -1218,6 +1248,9 @@ public final class DesktopFeaturesController: NSObject, ObservableObject {
         guard !storageBlocked else { throw FeatureError.invalidStorage }
         guard next.current != settings.current else { return }
         if let storageURL {
+            if !demoMode && storageURL.lastPathComponent == "features.json" && Bundle.main.bundleIdentifier == "sg.aworthy.desktop" {
+                WorkspaceSnapshots.shared.checkpoint("Before changing desktop settings")
+            }
             let parent = storageURL.deletingLastPathComponent()
             if !FileManager.default.fileExists(atPath: parent.path) {
                 try FileManager.default.createDirectory(

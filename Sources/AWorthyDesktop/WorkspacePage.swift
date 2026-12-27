@@ -9,9 +9,11 @@ struct WorkspacePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if !demo {
+                WorkspaceEssentials(controller: controller, design: design)
                 StickerCard(design: design) { SmartLauncherControls(controller: controller) }
                 StickerCard(design: design) { ClassroomControls() }
                 WindowProjectsCard()
+                ConfigurationCard(design: design)
             }
             StickerCard(design: design) {
                 VStack(alignment: .leading, spacing: 12) {

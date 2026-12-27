@@ -42,12 +42,19 @@ final class InboxToolkit: ObservableObject {
         defaults.set(favourites.files.map { $0.url.absoluteString }, forKey: Self.pinsKey)
     }
 
-    func applied(_ change: InboxChange, undo: Bool) {
-        guard change.kind == .rename || undo else { return }
-        let old = undo ? change.destination : change.source
-        let new: URL? = change.kind == .copy ? nil : (undo ? change.source : change.destination)
-        shelf.replace(old, with: new)
-        favourites.replace(old, with: new)
+    func applied(_ change: InboxChange, undo: Bool) { applied([change], undo: undo) }
+
+    func applied(_ changes: [InboxChange], undo: Bool) {
+        guard undo || changes.contains(where: { $0.kind == .rename }) else { return }
+        var staged = shelf, pinned = favourites
+        for change in changes {
+            let old = undo ? change.destination : change.source
+            let new: URL? = change.kind == .copy ? nil : (undo ? change.source : change.destination)
+            staged.replace(old, with: new)
+            pinned.replace(old, with: new)
+        }
+        shelf = staged
+        favourites = pinned
         savePins()
     }
 
