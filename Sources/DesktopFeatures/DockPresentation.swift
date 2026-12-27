@@ -796,6 +796,8 @@ struct DockBar: View {
     /// The height the macOS Dock holds at the bottom of the screen; the casing covers all of it.
     var reservedHeight: CGFloat = 0
     var previewLayout: DockWorkspace?
+    // A stored value lets SwiftUI invalidate the view when only text scale changes.
+    let readability = DesktopReadability.factor
     @ObservedObject private var appearance = SmartLauncherPreferences.shared
     private var readingSize: DockReadingSize { appearance.compact ? .standard : model.workspaces.size }
     private var activeLayout: DockWorkspace { previewLayout ?? model.workspaces.layout }
@@ -808,7 +810,7 @@ struct DockBar: View {
                             + (model.showsDownloadsTile ? 1 : 0))
         let separators = CGFloat((model.extras.isEmpty ? 0 : 1) + (model.webPins.isEmpty ? 0 : 1) + 2) * 14
         let fit = (screenWidth - 36 - separators) / max(count, 1) - 8
-        return min(96, max(44, fit.rounded(.down)))
+        return min(96 * DesktopReadability.factor, max(44, fit.rounded(.down)))
     }
 
     var body: some View {
@@ -1207,6 +1209,7 @@ private struct DockTile<Menu: View>: View {
     /// Off: the caption appears only while the pointer is over the tile or a file is dragged onto it.
     var showNames = true
     var expandable = false
+    var dropCaption: String? = nil
     let open: () -> Void
     let drop: DockFileDrop?
     @ViewBuilder let menu: () -> Menu
@@ -1254,7 +1257,7 @@ private struct DockTile<Menu: View>: View {
                     }
                 }
                 .frame(width: iconSize, height: iconSize, alignment: captionShown ? .top : .center)
-                .overlay(alignment: .bottom) { if captionShown { captionBar(caption).transition(.opacity) } }
+                .overlay(alignment: .bottom) { if captionShown { captionBar(state.targeted ? dropCaption ?? caption : caption).transition(.opacity) } }
                 .animation(.easeOut(duration: 0.15), value: captionShown)
                 .overlay(alignment: .topTrailing) { badge.map(badgeView) }
                 .overlay(alignment: .bottomLeading) { if warning != nil { warningView } }
@@ -1311,7 +1314,7 @@ extension DockTile {
     /// The red unread count in the icon's top corner.
     func badgeView(_ text: String) -> some View {
         Text(text)
-            .font(TopBarTypography.font(iconSize * 0.17, weight: 900))
+            .font(TopBarTypography.font(iconSize * 0.17 / DesktopReadability.factor, weight: 900))
             .foregroundStyle(.white)
             .lineLimit(1)
             .padding(.horizontal, iconSize * 0.06)
@@ -1325,7 +1328,7 @@ extension DockTile {
     /// The navy caption bar with white heavy lettering, sized like the ones drawn into the A-Worthy icons.
     func captionBar(_ text: String) -> some View {
         Text(text)
-            .font(TopBarTypography.font(readingSize?.font ?? iconSize * 0.24, weight: 950))
+            .font(TopBarTypography.font(readingSize?.font ?? iconSize * 0.24 / DesktopReadability.factor, weight: 950))
             .foregroundStyle(captionStyle.text)
             .monospacedDigit()
             .lineLimit(1)
@@ -1399,6 +1402,8 @@ final class DockPresentation: NSObject {
     private var styleUpdates: AnyCancellable?
     private var revealed = true
     private var pointerTimer: Timer?
+    private var edge = DockEdgeTracker()
+    private let handle = DockHandle()
     private var hiddenForFullScreen = false
 
     func show(palette: DesktopFeaturesPalette) {
@@ -1446,6 +1451,7 @@ final class DockPresentation: NSObject {
         guard let panel else { return }
         watchPointer()
         if hidden {
+            handle.hide()
             if model.moreOpen { model.moreOpen = false }
             if model.openStack != nil { model.openStack = nil }
             revealed = !autoHide
@@ -1462,6 +1468,7 @@ final class DockPresentation: NSObject {
     private func watchPointer() {
         pointerTimer?.invalidate()
         pointerTimer = nil
+        edge = DockEdgeTracker()
         guard !hiddenForFullScreen, autoHide, panel != nil else { return }
         pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.followPointer() }
@@ -1470,15 +1477,10 @@ final class DockPresentation: NSObject {
 
     private func followPointer() {
         guard !hiddenForFullScreen, let panel, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        let point = NSEvent.mouseLocation
-        let show: Bool
-        if revealed {
-            // Stay up while the pointer is over the dock or just above it,
-            // and while a stack's apps are popped up above it.
-            show = model.moreOpen || model.openStack != nil || panel.frame.insetBy(dx: -12, dy: -24).contains(point)
-        } else {
-            show = point.y <= screen.frame.minY + 2 && screen.frame.minX...screen.frame.maxX ~= point.x
-        }
+        let settings = model.workspaces
+        let show = edge.shouldShow(revealed: revealed, point: NSEvent.mouseLocation, screen: screen.frame,
+            panel: panel.frame, menuOpen: model.moreOpen || model.openStack != nil,
+            sensitivity: settings.sensitivity, grace: settings.grace, now: ProcessInfo.processInfo.systemUptime)
         guard show != revealed else { return }
         revealed = show
         if show { DesktopPanelVisibility.showOnDesktop(panel) }
@@ -1486,6 +1488,7 @@ final class DockPresentation: NSObject {
     }
 
     func hide() {
+        handle.hide()
         guard let panel else { return }
         pointerTimer?.invalidate()
         pointerTimer = nil
@@ -1504,8 +1507,10 @@ final class DockPresentation: NSObject {
 
     private func reposition(animated: Bool = false) {
         guard !hiddenForFullScreen, let panel, let host, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        handle.place(on: screen, show: autoHide && !revealed && model.workspaces.showsHandle)
         // The space the macOS Dock holds changes as apps start and quit; keep covering all of it.
-        if let palette, host.rootView.reservedHeight != Self.reservedHeight || host.rootView.screenWidth != Self.screenWidth {
+        if let palette, host.rootView.reservedHeight != Self.reservedHeight || host.rootView.screenWidth != Self.screenWidth
+            || host.rootView.readability != DesktopReadability.factor {
             host.rootView = DockBar(model: model, palette: palette, screenWidth: Self.screenWidth,
                                     reservedHeight: Self.reservedHeight)
         }
@@ -1625,7 +1630,8 @@ private extension DockBar {
     }
 
     var workspaceStrip: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        let scale = readability
+        return HStack(alignment: .bottom, spacing: 8 * scale) {
             ForEach(Array(tools.prefix(capacity)), id: \.self) { tool in
                 moveableTile(tool)
             }
@@ -1634,9 +1640,9 @@ private extension DockBar {
             moreTile
             if let bin { tile(bin) }
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.horizontal, 8 * scale)
+        .padding(.top, 8 * scale)
+        .padding(.bottom, 6 * scale)
         .frame(minHeight: max(0, reservedHeight - 8))
         .background {
             let casing = RoundedRectangle(cornerRadius: 26)
@@ -1648,7 +1654,7 @@ private extension DockBar {
             } else { casing.fill(Color(nsColor: palette.surface)) }
             casing.strokeBorder(palette.outline, lineWidth: 2)
         }
-        .padding(.top, 20)
+        .padding(.top, 20 * scale)
         .padding(.bottom, 4)
         .fixedSize()
         .colorScheme(palette.dark ? .dark : .light)
@@ -1780,16 +1786,8 @@ private extension DockBar {
     }
 
     var inboxTile: some View {
-        DockTile(image: DockStickers.shared["Shitbox"] ?? AWorthyIcon.image(.inbox, dark: palette.dark),
-                 name: "A-Worthy Shitbox",
-                 caption: "Shitbox", running: false, palette: palette, iconSize: iconSize,
-                 open: { model.showInbox(palette: palette) }, drop: nil) {
-            Button("Open A-Worthy Shitbox") { model.showInbox(palette: palette) }
-            Button("Show Claude Outputs") { model.showInbox(palette: palette, filter: .claudeOutputs) }
-            Button("Open Downloads") { model.open(file: .downloadsDirectory) }
-            Button("Open Screenshots Folder") { model.openScreenshotsFolder() }
-            Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
-        }
+        DockShelfTile(model: model, tools: model.inbox.tools, palette: palette, iconSize: iconSize,
+                      proof: previewLayout != nil)
     }
 
     @ViewBuilder var moreTile: some View {
@@ -1857,5 +1855,60 @@ private extension DockBar {
         .background(Color(nsColor: palette.surface))
         .foregroundStyle(Color(nsColor: palette.foreground))
         .colorScheme(palette.dark ? .dark : .light)
+    }
+}
+
+
+/// A drop stages references in the same shelf as the file browser. Only an
+/// explicit click on the counter or its menu opens a window.
+private struct DockShelfTile: View {
+    @ObservedObject var model: DockModel
+    @ObservedObject var tools: InboxToolkit
+    @ObservedObject private var privacy = DesktopPrivacy.shared
+    let palette: DesktopFeaturesPalette
+    let iconSize: CGFloat
+    let proof: Bool
+
+    private func showShelf() {
+        guard !DesktopPrivacy.active else { return }
+        model.inbox.prepare(.shelf)
+        model.showInbox(palette: palette)
+    }
+
+    var body: some View {
+        let shielded = privacy.policy.active
+        let count = tools.shelf.files.count
+        DockTile(image: DockStickers.shared["Shitbox"] ?? AWorthyIcon.image(.inbox, dark: palette.dark),
+                 name: shielded ? "A-Worthy Shitbox" : "A-Worthy Shitbox · Drop files here to add them to Shelf",
+                 caption: "Shitbox", running: false, palette: palette, iconSize: iconSize, dropCaption: "+ Shelf",
+                 open: { model.showInbox(palette: palette) },
+                 drop: shielded ? nil : .app(isBin: false, perform: model.inbox.collectFromDock)) {
+            Button("Open A-Worthy Shitbox") { model.showInbox(palette: palette) }
+            if !shielded {
+                Button("Open Shelf", systemImage: "tray.full", action: showShelf)
+            }
+            Button("Show Claude Outputs") { model.showInbox(palette: palette, filter: .claudeOutputs) }
+            Button("Open Downloads") { model.open(file: .downloadsDirectory) }
+            Button("Open Screenshots Folder") { model.openScreenshotsFolder() }
+            Button("Choose Teaching Folder…") { model.chooseTeachingFolder() }
+        }
+        .overlay(alignment: .topTrailing) {
+            if !shielded, !proof, model.workspaces.showsShelfCount, count > 0 {
+                Button(action: showShelf) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "tray.fill")
+                        Text(count > 99 ? "99+" : String(count)).monospacedDigit()
+                    }
+                    .font(TopBarTypography.font(14, weight: 900))
+                    .foregroundStyle(StickerPalette.ink)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(StickerPalette.mint, in: Capsule())
+                    .overlay(Capsule().strokeBorder(StickerPalette.ink, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+                .help("Open Shelf")
+                .accessibilityLabel("Open Shelf, \(count) files")
+            }
+        }
     }
 }

@@ -127,6 +127,19 @@ final class DesktopModel: ObservableObject {
     private let settingsTarget = DesktopTarget(kind: "appearance", identifier: "theme")
     private var saved = DesktopPreferences()
 
+    static func restoreSettingsOnLaunch(root: URL) {
+        WorkspaceSnapshots.shared.launch { bytes in
+            let adapter = PreferenceAdapter(url: root.appendingPathComponent("appearance.json"))
+            let store = try DesktopTransactionStore(directory: root.appendingPathComponent("Transactions"),
+                adapters: ["appearance": adapter, WallpaperAdapter.kind: WallpaperAdapter(mediaDirectory: root.appendingPathComponent("Wallpapers")),
+                           FolderIconAdapter.kind: FolderIconAdapter()])
+            let target = DesktopTarget(kind: "appearance", identifier: "theme")
+            guard try store.apply([DesktopChange(target: target, desired: bytes)]).isEmpty else {
+                throw ModelError.preferenceWriteFailed
+            }
+        }
+    }
+
     init(root: URL, bundledDirectory: URL?, demo: Bool) {
         self.root = root
         self.bundledDirectory = bundledDirectory
@@ -190,7 +203,8 @@ final class DesktopModel: ObservableObject {
         desktopPictures?.onChange = { [weak self] in self?.refreshDesktopWallpapers() }
         refreshDesktopWallpapers()
         if !demo {
-            DesktopHealthMonitor.start(dockEnabled: { [weak features] in features?.dockVisible == true }) { [weak features] in features?.topBarVisible == true }
+            DesktopHealthMonitor.start(repair: { [weak features] in features?.repairIfNeeded(on: $0) == true },
+                                       dockEnabled: { [weak features] in features?.dockVisible == true }) { [weak features] in features?.topBarVisible == true }
         }
         // A copy with nothing turned on opens where everything can be turned on.
         if setupState.on.isEmpty { page = .setup }
@@ -533,6 +547,7 @@ final class DesktopModel: ObservableObject {
     }
 
     private func savePreferences(_ updated: DesktopPreferences) throws {
+        if !isDemo { WorkspaceSnapshots.shared.checkpoint("Before changing appearance") }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         issues = try transactionStore().apply([

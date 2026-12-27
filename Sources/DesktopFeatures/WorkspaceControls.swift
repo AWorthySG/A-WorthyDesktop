@@ -12,17 +12,30 @@ final class WorkspacePreferences: ObservableObject {
     private static let sizeKey = "WorkspaceReadingSize"
     @Published private(set) var desktop: Int?
     @Published var manual: DockWorkspace? {
-        didSet { defaults.set(manual?.rawValue, forKey: Self.manualKey) }
+        didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(manual?.rawValue, forKey: Self.manualKey) }
     }
     @Published var size: DockReadingSize {
-        didSet { defaults.set(size.rawValue, forKey: Self.sizeKey) }
+        didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(size.rawValue, forKey: Self.sizeKey) }
+    }
+
+    @Published var sensitivity: DockEdgeDepth {
+        didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(sensitivity.rawValue, forKey: "WorkspaceRevealSensitivity") }
+    }
+    @Published var grace: DockHideDelay {
+        didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(grace.rawValue, forKey: "WorkspaceHideDelay") }
+    }
+    @Published var showsHandle: Bool {
+        didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(showsHandle, forKey: "WorkspaceShowHandle") }
+    }
+    @Published var showsShelfCount: Bool {
+        didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(showsShelfCount, forKey: "WorkspaceShowShelfCount") }
     }
 
     @Published var unlocked: Bool {
-        didSet { defaults.set(unlocked, forKey: "WorkspaceOrderUnlocked") }
+        didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(unlocked, forKey: "WorkspaceOrderUnlocked") }
     }
     @Published var magnification: Int {
-        didSet { defaults.set(magnification, forKey: "WorkspaceMagnification") }
+        didSet { WorkspaceSnapshots.beforeEditing(defaults); defaults.set(magnification, forKey: "WorkspaceMagnification") }
     }
 
     init(defaults: UserDefaults = .standard, arguments: [String] = CommandLine.arguments) {
@@ -33,6 +46,10 @@ final class WorkspacePreferences: ObservableObject {
            let n = Int(arguments[i + 1]), (1...3).contains(n) {
             desktop = n
         }
+        sensitivity = defaults.string(forKey: "WorkspaceRevealSensitivity").flatMap(DockEdgeDepth.init(rawValue:)) ?? .normal
+        grace = defaults.string(forKey: "WorkspaceHideDelay").flatMap(DockHideDelay.init(rawValue:)) ?? .normal
+        showsHandle = defaults.object(forKey: "WorkspaceShowHandle") as? Bool ?? true
+        showsShelfCount = defaults.object(forKey: "WorkspaceShowShelfCount") as? Bool ?? true
         unlocked = defaults.bool(forKey: "WorkspaceOrderUnlocked")
         let zoom = defaults.object(forKey: "WorkspaceMagnification") as? Int
         magnification = zoom.flatMap { [0, 10, 20].contains($0) ? $0 : nil } ?? 10
@@ -72,6 +89,7 @@ final class WorkspacePreferences: ObservableObject {
 
     func resetOrder() {
         objectWillChange.send()
+        WorkspaceSnapshots.beforeEditing(defaults)
         defaults.removeObject(forKey: orderKey)
     }
 
@@ -82,6 +100,7 @@ final class WorkspacePreferences: ObservableObject {
         guard let from = order.firstIndex(of: other), let to = order.firstIndex(of: destination) else { return false }
         order.swapAt(from, to)
         objectWillChange.send()
+        WorkspaceSnapshots.beforeEditing(defaults)
         defaults.set(order.map(\.rawValue), forKey: orderKey)
         return true
     }
@@ -118,9 +137,10 @@ struct WorkspaceChoices: View {
                 Text("20%").tag(20)
             }
         }
+        Menu("Auto-hide & Shelf") { DockEdgeControls(settings: settings) }
         Picker("Icon and caption size", selection: $settings.size) {
             ForEach(DockReadingSize.allCases, id: \.self) { size in
-                Text("\(size.rawValue) · \(Int(size.font)) pt").tag(size)
+                Text("\(size.rawValue) · \(Int((size.font * DesktopReadability.factor).rounded())) pt").tag(size)
             }
         }
     }
@@ -200,9 +220,16 @@ public struct DockWorkspaceControls: View {
                 .font(TopBarTypography.font(13, weight: 600)).foregroundStyle(.secondary)
             Picker("Workspace icons and captions", selection: $settings.size) {
                 ForEach(DockReadingSize.allCases, id: \.self) { size in
-                    Text("\(size.rawValue) · \(Int(size.font)) pt").tag(size)
+                    Text("\(size.rawValue) · \(Int((size.font * DesktopReadability.factor).rounded())) pt").tag(size)
                 }
             }.pickerStyle(.segmented)
+            DisclosureGroup("Auto-hide & Shelf") {
+                VStack(alignment: .leading, spacing: 8) {
+                    DockEdgeControls(settings: settings)
+                    Text("Move to the bottom edge to reveal the Dock. Drop files onto Shitbox, then click its Shelf count on any desktop. Originals stay in place.")
+                        .font(TopBarTypography.font(13, weight: 600)).foregroundStyle(.secondary)
+                }.padding(.vertical, 6)
+            }
         }.padding(.vertical, 8)
     }
 }

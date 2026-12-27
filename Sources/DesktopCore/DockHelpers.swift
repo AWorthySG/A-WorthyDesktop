@@ -541,10 +541,10 @@ public enum TopBarLayout {
     /// Space between the menu bar's strip and the top bar beneath it.
     public static let menuBarGap: Double = 2
     /// Size the controls in points independently of the camera housing.
-    public static let height: Double = 66
-    public static let buttonSide: Double = 44
+    public static var height: Double { (66 * DesktopReadability.factor).rounded() }
+    public static var buttonSide: Double { (44 * DesktopReadability.factor).rounded() }
     /// App stickers already include a transparent margin around the artwork.
-    public static let appButtonSide: Double = 52
+    public static var appButtonSide: Double { (52 * DesktopReadability.factor).rounded() }
 
     public static func placement(screen: CGRect, leftOfNotch: CGRect?, rightOfNotch: CGRect?,
                                  menuBarHides: Bool) -> Placement {

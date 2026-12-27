@@ -149,6 +149,8 @@ public struct DesktopLauncherView: View {
     @ViewState private var query = ""
     @ViewState private var selection: UUID?
     @ViewState private var addingWebsite = false
+    @ViewState private var quickTool: QuickTool?
+    @ViewState private var noteDesktop: Int?
     @StateObject private var searcher = SpotlightSearcher()
     @ViewState private var spotlightSelection: String?
 
@@ -213,9 +215,19 @@ public struct DesktopLauncherView: View {
     }
 
     private func startSearch() {
+        let request = QuickTool.request
+        QuickTool.request = nil
+        showTool(request)
+    }
+
+    private func showTool(_ tool: QuickTool?) {
         query = ""
-        // Wait one turn so the window is key before the field takes focus.
-        DispatchQueue.main.async { searchFocused = true }
+        searcher.stop()
+        quickTool = controller.liveControls && !DesktopPrivacy.active ? tool : nil
+        if quickTool == .notes {
+            noteDesktop = DesktopSpaceObserver.currentDesktop()
+        }
+        DispatchQueue.main.async { searchFocused = quickTool == nil }
     }
 
     /// Typing searches like Spotlight; a "remind …" line stays a reminder.
@@ -292,7 +304,7 @@ public struct DesktopLauncherView: View {
 
     /// The panel is short while empty and grows downward as results arrive, as Spotlight does.
     private var contentHeight: CGFloat {
-        if searching { return LauncherMetrics.resultsHeight }
+        if quickTool != nil || searching { return LauncherMetrics.resultsHeight }
         if results.isEmpty { return LauncherMetrics.emptyHeight }
         let columns = max(1, Int((LauncherMetrics.width - 28) / LauncherMetrics.tileWidth))
         let rows = (results.count + columns - 1) / columns
@@ -305,10 +317,36 @@ public struct DesktopLauncherView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            searchBar
+            if let tool = quickTool {
+                HStack(spacing: 16) {
+                    Button("Back to search", systemImage: "chevron.left", action: { showTool(nil) })
+                        .labelStyle(.iconOnly).buttonStyle(.plain).help("Back to search")
+                    Label(tool.rawValue, systemImage: tool.symbol)
+                        .font(TopBarTypography.font(22, weight: 900))
+                    Spacer()
+                    quickButtons
+                }
+                .padding(.horizontal, 24)
+                .frame(height: LauncherMetrics.searchBarHeight)
+            } else { searchBar }
             Rectangle().fill(palette.outline.opacity(palette.dark ? 0.5 : 0.18)).frame(height: 1)
             Group {
-                if searching {
+                if let tool = quickTool {
+                    if !DesktopPrivacy.active {
+                        if tool == .clips {
+                            QuickClipsView(dismiss: controller.hideLauncher)
+                        } else if let number = noteDesktop, (1...3).contains(number) {
+                            QuickNotesView(desktop: number).id(number)
+                        } else {
+                            VStack(spacing: 12) {
+                                Text("Choose a desktop for your note")
+                                ForEach(1...3, id: \.self) { number in
+                                    Button(DockWorkspace.automatic(desktop: number).rawValue) { noteDesktop = number }
+                                }
+                            }
+                        }
+                    }
+                } else if searching {
                     spotlightResults
                         .padding(.horizontal, 10)
                         .padding(.top, 6)
@@ -320,7 +358,10 @@ public struct DesktopLauncherView: View {
                 }
             }
             .frame(height: contentHeight)
-            footer
+            if quickTool == nil { footer }
+            else {
+                hint("esc", "Back to search").frame(height: LauncherMetrics.footerHeight)
+            }
         }
         .font(featureFont(size: 13))
         .frame(width: LauncherMetrics.width, height: panelHeight)
@@ -335,18 +376,21 @@ public struct DesktopLauncherView: View {
         .clipShape(RoundedRectangle(cornerRadius: LauncherMetrics.cornerRadius, style: .continuous))
         .tint(Color(nsColor: palette.accent))
         .preferredColorScheme(controller.palette.map { $0.dark ? .dark : .light })
-        .onAppear(perform: startSearch)
         .onReceive(NotificationCenter.default.publisher(for: .desktopPrivacyChanged)) { _ in
+            quickTool = nil
             searcher.stop()
             query = ""
             spotlightSelection = nil
         }
         // Each time the launcher opens, by shortcut or menu, it starts on an empty Spotlight search bar.
-        .onChange(of: controller.launcherOpenCount) { startSearch() }
+        .onChange(of: controller.launcherOpenCount, initial: true) {
+            if controller.launcherOpenCount > 0 || !controller.liveControls { startSearch() }
+        }
         .onChange(of: panelHeight, initial: true) { controller.fitLauncher(height: panelHeight) }
         .onExitCommand {
             // Escape clears the search first, then closes, as in Spotlight.
-            if query.isEmpty { controller.hideLauncher() } else { query = "" }
+            if quickTool != nil { showTool(nil) }
+            else if query.isEmpty { controller.hideLauncher() } else { query = "" }
         }
         .onChange(of: query) {
             // A new search highlights its Top Hit until the arrow keys pick another row.
@@ -366,6 +410,18 @@ public struct DesktopLauncherView: View {
         }
         .sheet(isPresented: $addingWebsite) {
             WebsiteShortcutForm(controller: controller, palette: palette, isPresented: $addingWebsite)
+        }
+    }
+
+    @ViewBuilder private var quickButtons: some View {
+        if controller.liveControls && !DesktopPrivacy.active {
+            ForEach(QuickTool.allCases) { tool in
+                Button(tool.rawValue, systemImage: tool.symbol) { showTool(tool) }
+                    .font(.title2).buttonStyle(.plain).labelStyle(.iconOnly)
+                    .foregroundStyle(quickTool == tool ? palette.focus : Color(nsColor: palette.foreground))
+                    .disabled(quickTool == tool)
+                    .help(tool.rawValue)
+            }
         }
     }
 
@@ -398,6 +454,7 @@ public struct DesktopLauncherView: View {
                 .buttonStyle(.plain).help("Browse commands · type >")
                 .accessibilityLabel("Browse commands")
             }
+            quickButtons
             modeMenu
             addMenu
         }

@@ -28,9 +28,9 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var unavailable = ""
     @Published private(set) var notice = ""
     let tools = InboxToolkit()
-    @Published private(set) var history: [InboxChange] = []
+    @Published private(set) var history: [InboxHistoryItem] = []
     private var pendingCommand: InboxCommand?
-    var lastChange: InboxChange? { history.last }
+    var lastChange: InboxHistoryItem? { history.last }
     func prepare(_ command: InboxCommand) { pendingCommand = command }
     private var requestedDuplicates = false
     private(set) var student: URL?
@@ -120,7 +120,11 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         else { tools.findDuplicates(in: local) }
     }
 
-    func collect(_ urls: [URL]) {
+    func collect(_ urls: [URL]) { collect(urls, allowClosed: false) }
+    func collectFromDock(_ urls: [URL]) { collect(urls, allowClosed: true) }
+
+    private func collect(_ urls: [URL], allowClosed: Bool) {
+        guard !DesktopPrivacy.active, !urls.isEmpty else { return }
         Task {
             let additions = await Task.detached(priority: .userInitiated) {
                 urls.compactMap { url -> InboxFile? in
@@ -133,7 +137,7 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
                         cloudOnly: meta.ubiquitousItemDownloadingStatus == .notDownloaded)
                 }
             }.value
-            guard !DesktopPrivacy.active, window != nil else { return }
+            guard !DesktopPrivacy.active, allowClosed || window != nil else { return }
             tools.shelf.add(additions)
             notice = additions.count < urls.count ? "Only available regular files can be added to the shelf." : "Added to shelf."
         }
@@ -261,40 +265,71 @@ final class InboxPresentation: NSObject, ObservableObject, NSWindowDelegate {
         undo(lastChange)
     }
 
-    func undo(_ lastChange: InboxChange) {
+    func undo(_ item: InboxHistoryItem) {
+        guard !working, !DesktopPrivacy.active, let first = item.changes.first else { return }
         let prompt = NSAlert()
-        prompt.messageText = lastChange.kind == .rename ? "Restore the previous name?" : "Move the copy to the Bin?"
-        let path = (lastChange.destination.path as NSString).abbreviatingWithTildeInPath
-        prompt.informativeText = lastChange.kind == .rename
-            ? path + "\nPrevious name · " + lastChange.source.lastPathComponent
-            : path + "\nYour original stays in its folder."
-        prompt.addButton(withTitle: "Undo " + lastChange.kind.rawValue)
+        let renaming = item.kind == .rename
+        let count = item.changes.count
+        prompt.messageText = renaming
+            ? (count == 1 ? "Restore the previous name?" : "Restore \(count) previous names?")
+            : (count == 1 ? "Move the copy to the Bin?" : "Move \(count) copies to the Bin?")
+        let examples = item.changes.prefix(4).map { change in
+            let path = (change.destination.path as NSString).abbreviatingWithTildeInPath
+            return renaming ? path + " → " + change.source.lastPathComponent : path
+        }
+        prompt.informativeText = examples.joined(separator: "\n")
+            + (count > 4 ? "\n… and \(count - 4) more" : "")
+            + (renaming ? "" : "\nYour originals stay in their folders.")
+        prompt.addButton(withTitle: "Undo " + first.kind.rawValue)
         prompt.addButton(withTitle: "Cancel")
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        change(undoing: lastChange) { try lastChange.undo(); return nil }
+        perform(undoing: item) { InboxBatch.Outcome.undo(item.changes) }
     }
 
-    private func change(undoing: InboxChange? = nil, _ operation: @escaping @Sendable () throws -> InboxChange?) {
-        guard !working else { return }
+    func apply(_ batch: InboxBatch) { perform { batch.apply() } }
+
+    private func change(_ operation: @escaping @Sendable () throws -> InboxChange) {
+        perform {
+            do { return InboxBatch.Outcome(completed: [try operation()]) }
+            catch { return InboxBatch.Outcome(issue: error.localizedDescription) }
+        }
+    }
+
+    private func perform(undoing: InboxHistoryItem? = nil,
+                         _ operation: @escaping @Sendable () -> InboxBatch.Outcome) {
+        guard !working, !DesktopPrivacy.active else { return }
         working = true
         notice = "Working…"
         Task {
             defer { working = false }
-            do {
-                let completed = try await Task.detached(priority: .userInitiated, operation: operation).value
-                if let completed {
-                    history.append(completed)
+            let result = await Task.detached(priority: .userInitiated, operation: operation).value
+            let changes = result.completed
+            if let first = changes.first {
+                if let undoing {
+                    let completed = Set(changes.map(\.id))
+                    if let index = history.firstIndex(where: { $0.id == undoing.id }) {
+                        var remaining = history[index]
+                        remaining.changes.removeAll { completed.contains($0.id) }
+                        if remaining.changes.isEmpty { history.remove(at: index) }
+                        else { history[index] = remaining }
+                    }
+                    notice = changes.count > 1 ? "Undid changes to \(changes.count) files." : "Change undone."
+                } else {
+                    history.append(InboxHistoryItem(changes: changes))
                     if history.count > 30 { history.removeFirst() }
-                    tools.applied(completed, undo: false)
-                    notice = completed.kind == .rename ? "Renamed to \(completed.destination.lastPathComponent)"
-                        : "Copied to \((completed.destination.path as NSString).abbreviatingWithTildeInPath)"
-                } else if let undoing {
-                    history.removeAll { $0.id == undoing.id }
-                    tools.applied(undoing, undo: true)
-                    notice = "Change undone."
+                    if changes.count > 1 {
+                        notice = (first.kind == .copy ? "Copied" : "Renamed") + " \(changes.count) files."
+                    } else {
+                        notice = first.kind == .rename ? "Renamed to \(first.destination.lastPathComponent)"
+                            : "Copied to \((first.destination.path as NSString).abbreviatingWithTildeInPath)"
+                    }
                 }
+                tools.applied(changes, undo: undoing != nil)
                 if window != nil { refresh() }
-            } catch { notice = error.localizedDescription }
+            }
+            if let issue = result.issue {
+                notice = changes.isEmpty ? issue : "Stopped after \(changes.count). " + issue
+            }
         }
     }
 }
@@ -364,6 +399,8 @@ private struct InboxView: View {
     @ObservedObject var model: InboxPresentation
     @ObservedObject var tools: InboxToolkit
     @State private var hidden = DesktopPrivacy.active
+    @State private var batch: InboxBatchView.Request?
+    @AppStorage("A-Worthy.Shitbox.versions") private var versions = false
     @State private var splitStart: CGFloat?
     @State private var resizing: Double?
     @AppStorage("A-Worthy.Shitbox.listFraction") private var split = 0.44
@@ -379,6 +416,8 @@ private struct InboxView: View {
     }
 
     private var isClaude: Bool { state.command == nil && state.filter == .claudeOutputs }
+    private var canGroup: Bool { state.command == nil && ![.photos, .screenshots].contains(state.filter) }
+    private var grouping: Bool { versions && canGroup }
     private var isPhotos: Bool { state.command == nil && state.filter == .photos }
     private var scanning: Bool {
         switch state.command {
@@ -401,13 +440,17 @@ private struct InboxView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .desktopPrivacyChanged)) { _ in
             hidden = DesktopPrivacy.active
-            if hidden { model.stopExtras() }
+            if hidden { batch = nil; model.stopExtras() }
             else { tools.refreshExports() }
         }
     }
 
     private var listing: InboxListing {
         guard let command = state.command else {
+            if grouping {
+                return InboxListing(versions: isClaude ? model.claudeOutputs.files : model.files, filter: state.filter,
+                                    search: state.query, expansion: state.expansion)
+            }
             return isClaude
                 ? InboxListing(subjects: model.claudeOutputs.subjects, search: state.query, expansion: state.expansion)
                 : InboxListing(files: model.files.filter { $0.matches(state.filter, search: state.query) })
@@ -451,6 +494,10 @@ private struct InboxView: View {
         .background(Color(nsColor: palette.surface))
         .tint(palette.focus)
         .colorScheme(palette.dark ? .dark : .light)
+        .sheet(item: $batch) { request in
+            InboxBatchView(request: request, submit: model.apply)
+                .tint(palette.focus)
+        }
         .onAppear { searching = true }
         .onChange(of: state.query) { _, _ in state.resetSearchGroups() }
         .onChange(of: visible.map(\.url)) { _, visible in
@@ -466,6 +513,12 @@ private struct InboxView: View {
                     .resizable().scaledToFit().frame(width: 43, height: 43).accessibilityHidden(true)
                 Text("A-Worthy Shitbox").font(TopBarTypography.font(24, weight: 950))
                 Spacer()
+                if canGroup {
+                    Toggle(isOn: $versions) {
+                        Label("Versions", systemImage: "doc.on.doc")
+                    }.toggleStyle(.button)
+                        .help("Group matching document names and show the newest edit first. Turn off to restore the usual view.")
+                }
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(palette.focus)
                     TextField(isClaude ? "Search files and folders" : "Search file names", text: $state.query).textFieldStyle(.plain).focused($searching)
@@ -474,7 +527,7 @@ private struct InboxView: View {
                             .buttonStyle(.plain).accessibilityLabel("Clear search")
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8).frame(width: 310)
+                .padding(.horizontal, 12).padding(.vertical, 8).frame(minWidth: 160, idealWidth: 285, maxWidth: 310)
                 .background(palette.focus.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
                 Button {
                     model.refresh()
@@ -488,7 +541,7 @@ private struct InboxView: View {
                 state.filter = filter
             }), custom: state.command != nil).frame(maxWidth: .infinity)
             toolRow(selected)
-            if isClaude {
+            if isClaude && !grouping {
                 HStack(spacing: 8) {
                     Label("iCloud Drive", systemImage: "icloud").foregroundStyle(.secondary)
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
@@ -531,7 +584,7 @@ private struct InboxView: View {
             }
         } else {
             InboxFileList(rows: listing.rows, selection: $state.selection, model: model, photos: isPhotos,
-                          grouped: isClaude, dark: palette.dark) { key in
+                          grouped: isClaude && !grouping, dark: palette.dark) { key in
                 state.expansion.toggle(key)
             }
         }
@@ -566,7 +619,19 @@ private struct InboxView: View {
             VStack(spacing: 16) {
                 Image(systemName: "doc.on.doc").font(.system(size: 42)).foregroundStyle(palette.focus)
                 Text("\(selected.count) files selected").font(TopBarTypography.font(20, weight: 900))
-                Text("Drag the selection to a folder or app.").foregroundStyle(.secondary)
+                HStack {
+                    Button("Copy to folder…") {
+                        let panel = NSOpenPanel()
+                        panel.title = "Select a folder for the copies"
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.prompt = "Preview copies"
+                        guard panel.runModal() == .OK, let folder = panel.url, !DesktopPrivacy.active else { return }
+                        batch = .init(files: selected, folder: folder)
+                    }.buttonStyle(.borderedProminent)
+                    Button("Rename files…") { batch = .init(files: selected, folder: nil) }
+                }
+                Text("Review the changes before confirming.").foregroundStyle(.secondary)
                 dragHandle(selected)
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(selected.map(\.url)) }
             }
@@ -620,7 +685,7 @@ private struct InboxView: View {
                 Button("Clear shelf", action: { tools.shelf = InboxCollection() })
                 Text("The originals stay in place.").foregroundStyle(.secondary)
             }.padding()
-        } else if isClaude {
+        } else if isClaude && !grouping {
             ContentUnavailableView("Choose a subject, then a date", systemImage: "folder",
                 description: Text("Select a file to preview or drag it. Search opens matching groups automatically."))
         } else {
@@ -637,6 +702,9 @@ private struct InboxView: View {
                 if let command = state.command {
                     Text(command.title + " · " + String(count)).foregroundStyle(palette.focus)
                     Text(toolSummary(command)).foregroundStyle(.secondary).lineLimit(2)
+                } else if grouping {
+                    Text("\(count) files · \(subjects) version groups").foregroundStyle(palette.focus)
+                    Text("Latest edit first · Expand to see earlier versions").foregroundStyle(.secondary)
                 } else if isPhotos {
                     Text(count == 1 ? "1 photo" : "\(count) photos").foregroundStyle(palette.focus)
                     Text("Pictures, Desktop, Downloads, Telegram, Claude Outputs and screenshots")
@@ -724,7 +792,7 @@ private extension InboxView {
                 Section("Filing history · Undo an action") {
                     if model.history.isEmpty { Text("No changes yet") }
                     ForEach(model.history.reversed(), id: \.id) { change in
-                        Button(change.kind.rawValue + " · " + change.destination.lastPathComponent + "…") {
+                        Button(change.title + "…") {
                             model.undo(change)
                         }
                     }

@@ -9,7 +9,7 @@ import SwiftUI
 /// An off-screen render of the same controls as the desktop panel.
 @MainActor
 public struct AworthyTopBarSnapshot: View {
-    public static let height: CGFloat = TopBarLayout.height
+    public static var height: CGFloat { TopBarLayout.height }
     public static let preferredWidth: CGFloat = 1260
 
     private let palette: DesktopFeaturesPalette
@@ -115,7 +115,7 @@ final class TopBarPresentation: NSObject {
             status.track(workspace)
             host?.rootView = LiveTopBar(palette: palette, status: status, agenda: agenda, brandMark: brandMark,
                                         lessons: lessons, workspace: workspace, renewal: renewal, inbox: inbox, classFiles: classFiles, openManager: openManager, openLauncher: openLauncher)
-            updateWindowPlacement()
+            reposition()
         }
     }
 
@@ -526,6 +526,16 @@ private struct TopBarContent: View {
         brand(compact: logoOnly || compact)
         if split == nil && !logoOnly && !compact { rule }
         action(.search, title: "Launcher", compact: compact, invoke: openLauncher)
+            .contextMenu {
+                if !privacy.policy.active {
+                    ForEach(QuickTool.allCases) { tool in
+                        Button(tool.rawValue, systemImage: tool.symbol) {
+                            QuickTool.request = tool
+                            openLauncher()
+                        }
+                    }
+                }
+            }
         if groupApps {
             Menu {
                 ForEach(shortcuts, id: \.self) { pin in
@@ -724,11 +734,12 @@ enum TopBarTypography {
     }()
 
     static func font(_ size: CGFloat, weight: Int) -> Font {
-        guard base != nil else { return .system(size: size, weight: .bold, design: .rounded) }
+        guard base != nil else { return .system(size: size * DesktopReadability.factor, weight: .bold, design: .rounded) }
         return Font(native(size, weight: weight))
     }
 
     static func native(_ size: CGFloat, weight: Int) -> NSFont {
+        let size = size * DesktopReadability.factor
         guard let base else { return .boldSystemFont(ofSize: size) }
         let variation = [NSNumber(value: 0x77676874): NSNumber(value: weight)]
         let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontVariationAttribute: variation] as CFDictionary)

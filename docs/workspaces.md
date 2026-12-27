@@ -1,4 +1,4 @@
-# A-Worthy Desktop 0.4
+# A-Worthy Desktop 0.5
 
 Open **Workspaces** in the A-Worthy Desktop sidebar to adjust the launcher, classroom privacy, window behaviour and projects. To change what already appears in your Dock, use its workspace menu. Launcher order and Dock order are saved separately.
 
@@ -62,3 +62,14 @@ These are local commands. A timed lesson uses the requested length for that sess
 **Set up → Desktop monitor** observes normal use. It can stop after every desktop passes, or keep checking if you switch off that option. Use **Run again** to start a fresh checklist. New builds start fresh. If you never use full screen, the corresponding checks will stay pending. Pause at any time.
 
 The card identifies repeated panel problems, CPU at or above 25% of one core and memory at or above 500 MB sustained for 30 seconds. These are prompts to investigate. **Repair bars** reattaches enabled panels without restarting the macOS Dock. Pausing checks leaves iPhone renewal running. Renewal warnings remain in the app and bell. Urgent pop-ups are opt-in under Companion.
+
+## Workspace improvements in 0.5
+
+- **Companion → Dock layout → Auto-hide & Shelf** adjusts the reveal edge (2, 5 or 10 points), the hide delay (160, 400 or 800 ms), the pastel handle and Shelf count. The handle is a visual guide. The whole bottom edge works.
+- Drop files on **Shitbox** in any workspace. Open the mint count or right-click **Open Shelf** to take the references to another desktop. The Shelf lasts until quit. Originals stay in place.
+- **Workspaces → Reading size** adds up to 20% to the current sizes in 5% steps. Return to 100% for the previous sizes.
+- On the main display, hold Shift before dragging an app window by its title bar. The sides offer halves, corners offer quarters and the top edge or line just below the launcher offers thirds. Release the mouse over a highlighted zone. Release Shift first to cancel. This uses existing Accessibility permission, skips excluded apps and respects full screen. Some apps enforce minimum sizes.
+- Right-click **Launcher** for **Quick notes** or **Clipboard history**. Notes save locally per desktop. History needs explicit opt-in, retains up to 20 entries in memory and expires copies after 15 minutes by default. Privacy mode, sleep, disabling and quitting clear it. Password managers and marked private copies are filtered. Pause before copying any secret as unmarked sensitive data can still be captured.
+- In **Shitbox**, turn on **Versions** to group revisions by folder, base name and file type, with the latest edit first. Select several local files for batch copy or rename. Review the destinations before confirming. Undo through **Tools**. Renaming changes original filenames. Existing files are never overwritten.
+- **Set up → Desktop monitor** offers quiet bar repair during active monitoring. A stable missing panel or confirmed lost membership on the current ordinary desktop can trigger a repair after eight seconds. This skips ambiguous transitions, disabled bars and full screen. There is at most one accepted attempt per incident and three per hour. Pausing the monitor also pauses automatic repairs.
+- **Workspaces → Settings snapshots** saves local setup, appearance preferences, per-desktop picture selections, Dock and launcher preferences, project layouts and Shitbox settings. Save a named snapshot to keep it alongside the six most recent automatic checkpoints. Choose **Restore** and confirm to apply it on the next app launch. Cancel it there before quitting if needed. A pre-restore backup is made automatically. Login registration, permissions, wallpaper recovery information, the iPhone renewal agent, clipboard capture consent, notes, file contents and transaction history are separate. Referenced files must still be available.

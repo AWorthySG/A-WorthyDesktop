@@ -15,6 +15,12 @@ public enum DesktopHealthMonitor {
         set { UserDefaults.standard.set(!newValue, forKey: "DesktopMonitorContinuous") }
     }
     private static var dockEnabled: @MainActor () -> Bool = { true }
+    private static var recovery = PanelRecovery()
+    private static var repair: (@MainActor (Int) -> Bool)?
+    public static var automaticRecovery: Bool {
+        get { UserDefaults.standard.object(forKey: "WorkspaceAutoRecovery") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "WorkspaceAutoRecovery") }
+    }
     private static var target: pid_t = getpid()
     private static var build = ""
     private static var launcherEnabled: @MainActor () -> Bool = { true }
@@ -23,7 +29,8 @@ public enum DesktopHealthMonitor {
 
     public static var isEnabled: Bool { FileManager.default.fileExists(atPath: flag.path) }
 
-    public static func start(dockEnabled: @escaping @MainActor () -> Bool = { true }, launcherEnabled: @escaping @MainActor () -> Bool) {
+    public static func start(repair: (@MainActor (Int) -> Bool)? = nil, dockEnabled: @escaping @MainActor () -> Bool = { true }, launcherEnabled: @escaping @MainActor () -> Bool) {
+        self.repair = repair
         self.dockEnabled = dockEnabled
         self.launcherEnabled = launcherEnabled
         watch(pid: getpid(), version: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
@@ -90,6 +97,16 @@ public enum DesktopHealthMonitor {
                     history.report.cpuPercent = reading.cpuPercent
                     history.report.renewalEnabled = reading.renewal
                     diagnostics.record(in: &history.report, at: now, barsEnabled: launcherEnabled() && dockEnabled())
+                    let eligible = target == getpid() && automaticRecovery && dockEnabled() && launcherEnabled()
+                    if recovery.consider(sample, at: now, enabled: eligible),
+                       let number = sample.desktop {
+                        let accepted = repair?(number) == true
+                        recovery.attempted(at: now, accepted: accepted)
+                        if accepted {
+                            history.report.repairAttempts = (history.report.repairAttempts ?? 0) + 1
+                            saveIfNeeded(now: now, force: true)
+                        }
+                    }
                     if stopWhenComplete && history.report.complete {
                         saveIfNeeded(now: now, force: true)
                         setEnabled(false)
@@ -148,6 +165,7 @@ extension DesktopHealthReport {
             lines.append("A-Worthy Desktop used \(String(format: "%.1f", cpuPercent))% CPU over the last sample and \(memoryMB) MB of memory.")
         }
         if let renewalEnabled { lines.append(renewalEnabled ? "Inbox renewal is configured." : "Inbox renewal is paused.") }
+        if let repairAttempts { lines.append("Quiet bar repairs attempted: \(repairAttempts).") }
         if complete { lines.append("All three desktop checklists passed.") }
         lines.append(contentsOf: advice)
         return lines.joined(separator: "\n") + "\n"

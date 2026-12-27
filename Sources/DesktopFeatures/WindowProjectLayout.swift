@@ -51,7 +51,7 @@ struct DesktopWindow: Sendable, Equatable {
         return CGRect(dictionaryRepresentation: dict)
     }
 
-    @MainActor static func visible(mainTop: CGFloat, display: CGRect, excluding: Set<String>) -> [Self] {
+    @MainActor static func visible(mainTop: CGFloat, display: CGRect, excluding: Set<String>, draggedID: Int? = nil) -> [Self] {
         guard let rows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return [] }
         var counts = [String: Int]()
         var windows = [Self]()
@@ -62,7 +62,7 @@ struct DesktopWindow: Sendable, Equatable {
                   let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular,
                   let bundle = app.bundleIdentifier, !excluding.contains(bundle) else { continue }
             let frame = TopBarReveal.screenRect(fromWindowServer: bounds, mainDisplayHeight: mainTop)
-            guard display.contains(CGPoint(x: frame.midX, y: frame.midY)) else { continue }
+            guard display.contains(CGPoint(x: frame.midX, y: frame.midY)) || (id == draggedID && frame.intersects(display)) else { continue }
             windows.append(Self(pid: pid, id: id, bundle: bundle, index: counts[bundle, default: 0], frame: frame))
             counts[bundle, default: 0] += 1
             if windows.count >= 32 { break }

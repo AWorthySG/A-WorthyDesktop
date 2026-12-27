@@ -176,7 +176,7 @@ struct InboxChange: Sendable {
         }
     }
 
-    private struct Stamp: Equatable, Sendable {
+    struct Stamp: Equatable, Sendable {
         let volume: UInt64
         let inode: UInt64
         let date: Date
@@ -211,13 +211,18 @@ struct InboxChange: Sendable {
         }
     }
 
-    static func rename(_ file: URL, stem: String) throws -> Self {
+    static func renameTarget(_ file: URL, stem: String) throws -> URL {
         let name = stem.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains(":"),
               name.rangeOfCharacter(from: .controlCharacters) == nil else { throw Failure.invalidName }
         let ext = file.pathExtension
         let newName = ext.isEmpty ? name : name + "." + ext
-        let target = file.deletingLastPathComponent().appendingPathComponent(newName, isDirectory: false)
+        guard newName.utf8.count <= 255 else { throw CocoaError(.fileWriteInvalidFileName) }
+        return file.deletingLastPathComponent().appendingPathComponent(newName, isDirectory: false)
+    }
+
+    static func rename(_ file: URL, stem: String) throws -> Self {
+        let target = try renameTarget(file, stem: stem)
         let stamp = try Stamp(file)
         try renameExclusive(file, to: target)
         return Self(kind: .rename, source: file, destination: target, original: stamp, result: stamp)

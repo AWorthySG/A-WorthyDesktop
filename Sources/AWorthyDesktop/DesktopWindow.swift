@@ -11,6 +11,7 @@ struct DesktopWindow: View {
     @ObservedObject var model: DesktopModel
     var snapshot = false
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(DesktopReadability.key) private var readingPercent = 100
     @ViewState private var confirmRestore = false
 
     private var design: ThemeStyle { model.style(for: scheme) }
@@ -33,6 +34,7 @@ struct DesktopWindow: View {
         }
         .foregroundStyle(design.color("text"))
         .font(DesktopTypography.font(15))
+        .id(readingPercent)
         .tint(design.color("accent-ink"))
         .frame(minWidth: 860, minHeight: 630)
         .environment(\.mascotResolver, model.resource)
@@ -113,7 +115,7 @@ struct DesktopWindow: View {
                         model.page = page
                     } label: {
                         HStack(spacing: 11) {
-                            MascotIcon(model: model, sticker: page.sticker, symbol: page.symbol, size: 32)
+                            MascotIcon(model: model, sticker: page.sticker, symbol: page.symbol, size: 32 * DesktopReadability.factor)
                                 .foregroundStyle(model.page == page ? design.color("accent-ink") : design.color("text-sec"))
                             Text(page == .surfaces ? "Desktop" : page.rawValue)
                                 .font(DesktopTypography.font(14, weight: model.page == page ? 800 : 600))
@@ -156,7 +158,7 @@ struct DesktopWindow: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(width: 204)
+        .frame(width: 204 * DesktopReadability.factor)
         .background(design.color("bg-sidebar"))
         .overlay(alignment: .trailing) { Rectangle().fill(design.color("ink").opacity(0.08)).frame(width: 1) }
     }
@@ -485,8 +487,8 @@ struct StickerButton: ButtonStyle {
         configuration.label
             .font(DesktopTypography.font(13, weight: 750))
             .foregroundStyle(primary ? .white : design.color("text"))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 14 * DesktopReadability.factor)
+            .padding(.vertical, 8 * DesktopReadability.factor)
             .background(primary ? design.color("accent") : design.color("bg-muted"), in: Capsule())
             .overlay(Capsule().strokeBorder(design.color("ink").opacity(primary ? 0 : 0.08), lineWidth: 1))
             .opacity(isEnabled ? configuration.isPressed ? 0.75 : 1 : 0.45)

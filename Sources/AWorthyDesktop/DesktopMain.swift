@@ -45,6 +45,7 @@ private struct AWorthyDesktopApplication: App {
 
     init() {
         let root = URL.applicationSupportDirectory.appendingPathComponent("A-Worthy Desktop", isDirectory: true)
+        DesktopModel.restoreSettingsOnLaunch(root: root)
         _model = StateObject(wrappedValue: DesktopModel(root: root, bundledDirectory: DesktopMain.themeDirectory,
                                                         demo: false))
     }

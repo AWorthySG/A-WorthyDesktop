@@ -9,6 +9,7 @@ struct DesktopMonitorCard: View {
     @ObservedObject var features: DesktopFeaturesController
     @ObservedObject var renewal: InboxRenewalIndicator
     @State private var stopWhenComplete = DesktopHealthMonitor.stopWhenComplete
+    @State private var autoRepair = DesktopHealthMonitor.automaticRecovery
     @State private var attempted = false
     @State private var visible = false
     @State private var enabled: Bool?
@@ -40,6 +41,9 @@ struct DesktopMonitorCard: View {
                 Text("Checks run as you work. A-Worthy leaves your pointer, windows and desktops in place.")
                     .fixedSize(horizontal: false, vertical: true)
                 if !isDemo {
+                    Toggle("Repair missing bars quietly while checks run", isOn: $autoRepair)
+                        .onChange(of: autoRepair) { DesktopHealthMonitor.automaticRecovery = autoRepair }
+                    if let count = summary?.repairAttempts { Text("Quiet repair attempts · \(count)") }
                     Toggle("Stop checking after all three desktops pass", isOn: $stopWhenComplete)
                         .onChange(of: stopWhenComplete) { DesktopHealthMonitor.stopWhenComplete = stopWhenComplete }
                     if !features.topBarVisible || !features.dockVisible || !features.dockAutoHide {

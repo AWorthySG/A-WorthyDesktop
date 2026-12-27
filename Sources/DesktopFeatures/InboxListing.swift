@@ -6,6 +6,7 @@ struct InboxListing {
     struct Key: Hashable {
         let subject: String
         var day: String?
+        var versionFolder: String?
     }
 
     struct Expansion {
@@ -113,5 +114,65 @@ extension InboxListing {
             }
         }
         self.init(files: items)
+    }
+}
+
+extension InboxListing {
+    // Keep subject, folder and extension separate. Bare numbers ("Paper 2", "2026")
+    // are meaningful in class material. Only remove an explicit revision suffix.
+    private static let revision = try! NSRegularExpression(
+        pattern: #"(?i)(?:[ _.\-]+(?:(?:v(?:er(?:sion)?)?|rev(?:ision)?)[ _.\-]*\d+(?:\.\d+)*|(?:draft|final|copy|edited|updated)(?:[ _.\-]*\d+)?)|[ _.\-]*\((?:(?:v|rev|version)\s*)?\d+\))+$"#)
+    private static let dateFolder = try! NSRegularExpression(
+        pattern: #"(?i)^(?:\d{4}-\d{2}-\d{2}|\d{1,2} [a-z]+ \d{4}(?:, [a-z]+)?)$"#)
+
+    private static func family(_ file: InboxFile) -> Key? {
+        let ext = file.url.pathExtension.lowercased()
+        guard !file.url.hasDirectoryPath, InboxFile.documentTypes.contains(ext) else { return nil }
+        let stem = file.url.deletingPathExtension().lastPathComponent
+        let base = revision.stringByReplacingMatches(in: stem, range: NSRange(stem.startIndex..., in: stem),
+                                                      withTemplate: "").trimmingCharacters(in: .whitespaces)
+        guard !base.isEmpty else { return nil }
+        var folder = file.url.deletingLastPathComponent()
+        let last = folder.lastPathComponent
+        if file.source == .claudeOutputs, dateFolder.firstMatch(in: last, range: NSRange(last.startIndex..., in: last)) != nil {
+            folder.deleteLastPathComponent()
+        }
+        return Key(subject: base + "." + ext, versionFolder: folder.path)
+    }
+
+    /// A separate, optional view. Leave the newest document selectable even when
+    /// older revisions are collapsed. A query matching one revision keeps its peers.
+    init(versions files: [InboxFile], filter: InboxFile.Filter, search: String, expansion: Expansion) {
+        let ordered = files.filter { $0.matches(filter, search: "") }.sorted {
+            $0.date == $1.date ? $0.name.localizedStandardCompare($1.name) == .orderedDescending : $0.date > $1.date
+        }
+        let keyed = ordered.map { ($0, Self.family($0)) }
+        var groups = [Key: [InboxFile]]()
+        for (file, key) in keyed {
+            if let key { groups[key, default: []].append(file) }
+        }
+        var visible = [Row]()
+        var count = 0, families = 0
+        for (file, key) in keyed {
+            if let key {
+                guard let group = groups.removeValue(forKey: key),
+                      group.contains(where: { $0.matches(filter, search: search) }) else { continue }
+                count += group.count
+                if group.count > 1 {
+                    families += 1
+                    let expanded = expansion.contains(key)
+                    visible.append(.header(Header(key: key, expanded: expanded, count: group.count,
+                                                  latest: expanded ? "Newest first" : "Latest shown · Click for earlier versions")))
+                    visible += (expanded ? group : [file]).map(Row.file)
+                } else { visible.append(.file(file)) }
+            } else if file.matches(filter, search: search) {
+                visible.append(.file(file))
+                count += 1
+            }
+        }
+        rows = visible
+        fileCount = count
+        subjectCount = families
+        hasOpenSubject = false
     }
 }
